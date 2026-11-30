@@ -121,7 +121,7 @@ Remove-Item Env:RUN_SUPABASE_INTEGRATION_TESTS, Env:AUTH_TEST_EMAIL, Env:AUTH_TE
 
 The test verifies password sign-in, returned session, `profiles.role = ADMIN`, session retrieval, and sign-out. It does not create, delete, or change the Admin account.
 
-For a physical device, install an Expo Go release that supports SDK 54, connect the phone and development computer to the same network, then run:
+For a physical device, install an Expo Go release that supports SDK 58, connect the phone and development computer to the same network, then run:
 
 ```powershell
 npx expo start

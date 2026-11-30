@@ -2,7 +2,7 @@
 
 ## Phase 1 — foundation and authentication
 
-Status: Phase 1 migrations are synchronized on Supabase cloud and the first Admin profile was bootstrapped successfully. Cloud integration, device smoke test, and manual multi-role RLS verification remain to be completed.
+Status: Phase 1 migrations are synchronized on Supabase cloud, the first Admin profile was bootstrapped successfully, and the project is now on Expo SDK 58. Cloud integration, device smoke test, and manual multi-role RLS verification remain to be completed.
 
 - [x] Expo + React Native + TypeScript foundation
 - [x] Expo Router
@@ -23,7 +23,8 @@ Status: Phase 1 migrations are synchronized on Supabase cloud and the first Admi
 - [ ] Verify Login → Dashboard → Logout on a physical device
 - [ ] Verify persisted session after closing and reopening the app
 - [ ] Verify RLS/RBAC manually for ADMIN, MANAGER, and EMPLOYEE
-- [x] Verify Expo SDK 54 dependency compatibility with the installed dependency tree
+- [x] Upgrade Expo SDK 54 directly to SDK 58 with a dedicated Git branch
+- [x] Verify Expo SDK 58 dependency compatibility with the installed dependency tree
 - [x] Validate the bootstrap script syntax, existing-user resolution, and post-create profile verification
 - [x] Require exact UID and explicit confirmation before elevating an existing Authentication user
 - [x] Add deterministic tests for existing-user bootstrap and repeated runs
@@ -35,7 +36,7 @@ Status: Phase 1 migrations are synchronized on Supabase cloud and the first Admi
 
 ## Verification notes
 
-- Installed tree: Expo `54.0.38`, React Native `0.81.5`, React `19.1.0`, Expo Router `6.0.24`.
+- Installed tree: Expo SDK `58.1.22`, React Native `0.88.1`, React `19.3.0`, Expo Router `58.0.33`, React Native Reanimated `4.7.1`, React Native Worklets `0.13.0`, TypeScript `6.0.3`, Jest `30.5.2`, Jest Expo `58.0.16`, and AsyncStorage `2.2.0`.
 - `npx expo install --check` could not complete because the registry request returned `fetch failed`; it made no changes.
 - The original Phase 1 migration omitted table privileges for `service_role`; the new follow-up migration grants only `SELECT`, `INSERT`, and `UPDATE` on `public.profiles`.
 - `supabase db push --dry-run --remote` reports `upToDate: true` with no pending migrations.
@@ -50,13 +51,27 @@ Status: Phase 1 migrations are synchronized on Supabase cloud and the first Admi
 
 ## Security audit
 
-`npm audit --omit=dev` reports 17 transitive vulnerabilities (12 moderate, 5 high, 0 critical). The main paths are Expo SDK 54/build tooling (`expo`, `@expo/cli`, `glob`, `minimatch`, `postcss`), `expo-router`/`query-string`, and `image-size`. The reported fixes require major-version changes (including Expo/Expo Router upgrades), so no automatic upgrade or `npm audit fix --force` was applied. Practical Phase 1 impact is mainly during bundling/configuration and asset processing; keep dependencies pinned, avoid untrusted build inputs, and schedule an Expo-compatible upgrade before production use.
+Before upgrade, `npm audit --omit=dev` reported 17 vulnerabilities (12 moderate, 5 high, 0 critical). After SDK 58, it reports 3 moderate production vulnerabilities through `expo` → `@expo/fingerprint` → `minimatch`, with no high or critical production findings. No `npm audit fix --force` was used. The remaining findings are build/tooling transitive dependencies; keep build inputs trusted and revisit them in a future Expo-compatible maintenance update.
+
+## Expo SDK 58 upgrade
+
+- [x] Create local restore checkpoint before upgrade: commit `7f1b679` (`chore: checkpoint before Expo SDK 58 upgrade`)
+- [x] Read official Expo SDK 55–58 release notes and versioned SDK 58 references
+- [x] Create branch `upgrade/expo-sdk-58`
+- [x] Update dependencies directly from SDK 54 to SDK 58 without installing intermediate SDKs
+- [x] Run `npx expo install --fix`
+- [x] Run `npx expo-doctor@latest` (20/20 checks passed)
+- [x] Fix missing `react-native-web` required by Expo Router web Metro bundling
+- [x] Verify Metro export for web (860 modules bundled successfully)
+- [x] Preserve Supabase schema, migrations, RLS, Admin account, and mobile anon-key usage
 
 ## Current verification commands
 
 - `npm run typecheck`: passed
 - `npm run lint`: passed
 - `npm test`: passed (`6 passed`; cloud integration intentionally skipped without opt-in credentials)
+- `npx expo export --platform web --output-dir .expo/metro-smoke-sdk58`: passed
+- `npx expo config --type public`: resolved `sdkVersion: 58.0.0`, Metro web bundler, and Expo Router plugin
 - `npx supabase migration list --remote`: `202611300001` and `202612010001` Local/Remote synchronized
 - `npx supabase db push --dry-run --remote`: remote is up to date; no migration was applied by this verification
 - `git check-ignore -v .env.local`: ignored by `.gitignore`

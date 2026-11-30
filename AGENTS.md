@@ -2,7 +2,7 @@
 
 ## Scope
 
-Phase 1 is an Expo React Native MVP with Expo Router, Supabase email/password authentication, persisted sessions, and three roles: `ADMIN`, `MANAGER`, `EMPLOYEE`.
+Phase 1 is an Expo SDK 58 React Native MVP with Expo Router, Supabase email/password authentication, persisted sessions, and three roles: `ADMIN`, `MANAGER`, `EMPLOYEE`.
 
 ## Rules
 
