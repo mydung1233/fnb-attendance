@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "test": "jest --runInBand",
-    "test:integration": "jest tests/supabase.integration.test.ts --runInBand",
+    "test:integration": "jest --config jest.integration.config.js tests/supabase.integration.test.ts --runInBand",
+    "test:rls:integration": "node --env-file=.env.local scripts/run-phase1-rls-test.mjs",
     "supabase:login": "supabase login",
     "supabase:link": "supabase link --project-ref YOUR_PROJECT_REF",
     "supabase:db-push": "supabase db push"

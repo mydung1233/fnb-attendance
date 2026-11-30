@@ -63,6 +63,8 @@ The follow-up migration `202612010001_phase1_fix_service_role_grants.sql` grants
 
 The bootstrap script first resolves the requested Authentication user by a case-insensitive exact email match across all user pages. If it exists, it never calls `createUser`, never changes the password, and requires both `ADMIN_EXISTING_USER_ID=<exact UID>` and `ADMIN_CONFIRM_EXISTING_USER=YES` before updating only that user's matching `profiles` row to `ADMIN`. If no exact user exists, it creates one; a concurrent `email_exists` response is resolved through the same exact-user and explicit-confirmation path. It refuses multiple matches and never selects an arbitrary user or deletes/replaces an existing account.
 
+To reset the existing Admin password without changing its UID, email, role, or profile, use `scripts/reset-admin-password.mjs` from a trusted terminal. It verifies the fixed account identity and `ADMIN` profile, reads the new password interactively without echoing it, requires two matching entries of at least 12 characters, and requires the exact confirmation phrase before calling `updateUserById()`. Do not place the service key in mobile code or commit it; provide the server-only variables through a temporary terminal environment and clear them afterwards. The script does not run migrations or create/delete users.
+
 For an existing account, set the UID only after verifying it in the Supabase Authentication dashboard or with a trusted admin query. The confirmation variables are temporary terminal variables, not `.env.local` values:
 
 ```powershell
@@ -89,6 +91,8 @@ For `MANAGER` and `EMPLOYEE`, create users through the Supabase dashboard or a s
 
 ## Authentication integration test
 
+The integration test is opt-in and must use a dedicated non-production account. It is not considered PASS when the regular test command reports it as skipped. The test verifies sign-in, session recovery, the matching profile role, and sign-out with the publishable key only.
+
 Use a dedicated test user (not a production credential). The test uses only the public key, verifies password sign-in, session retrieval, `profiles.role = ADMIN`, and sign-out:
 
 ```powershell
@@ -103,6 +107,97 @@ Remove-Item Env:RUN_SUPABASE_INTEGRATION_TESTS, Env:AUTH_TEST_EMAIL, Env:AUTH_TE
 ```
 
 The regular `npm test` runs deterministic RBAC tests and reports this cloud integration suite as skipped until explicitly enabled. It does not use `--passWithNoTests`.
+
+## Live Phase 1 RLS/RBAC test users
+
+Creating test users is a destructive external action and is never automatic. After explicit approval, use a trusted PowerShell terminal with a temporary server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, then run:
+
+```powershell
+node scripts/create-phase1-test-users.mjs
+```
+
+The script asks for two different emails, reads both passwords without echoing them, requires passwords of at least 12 characters, and creates only after the exact confirmation `CREATE PHASE1 TEST USERS`. It refuses to overwrite existing accounts. Record the returned UIDs locally for cleanup; do not send passwords or keys in chat.
+
+Run the single interactive runner below. It asks for the three role credentials with passwords hidden, passes them only to the child Jest process, and uses the publishable key only; never use the service role key for this command:
+
+```powershell
+node --env-file=.env.local scripts/run-phase1-rls-test.mjs
+```
+
+The runner does not create or delete users. It requires the dedicated accounts to have been created first by `scripts/create-phase1-test-users.mjs`.
+
+The test checks own/other profile reads, allowed `full_name` updates, denied cross-user updates, denied role elevation, unauthenticated access, real sessions, and logout. It restores temporary names and verifies roles after mutation attempts. Clear all temporary variables immediately after the test.
+
+To delete only the two test accounts, set their recorded UIDs and obtain confirmation immediately before running:
+
+```powershell
+$env:PHASE1_TEST_MANAGER_UID = '<manager test UID>'
+$env:PHASE1_TEST_EMPLOYEE_UID = '<employee test UID>'
+node scripts/cleanup-phase1-test-users.mjs
+Remove-Item Env:PHASE1_TEST_MANAGER_UID, Env:PHASE1_TEST_EMPLOYEE_UID -ErrorAction SilentlyContinue
+```
+
+The cleanup script requires the exact confirmation `DELETE PHASE1 TEST USERS`; it does not touch the Admin account.
+
+The owner confirmed the live three-role preflight and all five RLS/RBAC tests passed, including anonymous `42501` denial and post-write integrity checks. The two temporary test users are not deleted automatically; cleanup remains a separate destructive step requiring explicit confirmation.
+
+## Reset EMPLOYEE password safely
+
+For the existing EMPLOYEE account only, [reset-employee-password.mjs](../scripts/reset-employee-password.mjs) verifies the fixed UID, exact email, confirmed-email state, and `profiles.role = EMPLOYEE` before calling `updateUserById()`. It never changes UID, email, role, or profile, and requires the exact confirmation `RESET EMPLOYEE PASSWORD`.
+
+Run locally in PowerShell. Do not paste the service key into chat or source files:
+
+```powershell
+$env:SUPABASE_URL = Read-Host 'Supabase URL'
+$serviceKeySecure = Read-Host 'Temporary Supabase service key' -AsSecureString
+$serviceKeyPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($serviceKeySecure)
+$env:SUPABASE_SERVICE_ROLE_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($serviceKeyPtr)
+[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($serviceKeyPtr)
+
+node scripts/reset-employee-password.mjs
+
+Remove-Variable serviceKeySecure -ErrorAction SilentlyContinue
+Remove-Item Env:SUPABASE_URL, Env:SUPABASE_SERVICE_ROLE_KEY -ErrorAction SilentlyContinue
+```
+
+Enter the new EMPLOYEE password twice at hidden prompts. The script changes nothing unless the password is at least 12 characters and the exact confirmation phrase is entered. Do not run this script with mobile `EXPO_PUBLIC_SUPABASE_KEY`; it requires the temporary server-only service key locally and never forwards it to the mobile app.
+
+### Windows live-runner preflight
+
+The RLS runner first performs a native Node `fetch` check against Supabase Auth, then signs in each supplied role sequentially and verifies that the session user ID matches its `profiles.id` and expected role. It stops before Jest when a credential, network, UID, or role check fails. It reports only statuses and key length; passwords, tokens, and keys are never logged.
+
+Live tests use [jest.integration.config.js](../jest.integration.config.js), whose environment is plain Node and which does not load the `jest-expo` preset. This prevents Expo/React Native fetch shims from affecting Supabase Auth's `Response.json()` handling. The normal unit-test configuration remains unchanged.
+
+Run from a real PowerShell terminal:
+
+```powershell
+node --env-file=.env.local scripts/run-phase1-rls-test.mjs
+```
+
+Enter the three emails at the prompts and paste each password only into its hidden prompt. The runner passes credentials only through the child process environment and launches Jest through `process.execPath`, so it does not depend on `npm.cmd` or `npx.cmd`.
+
+If Windows terminal paste/input still behaves unexpectedly, use temporary process-environment variables instead. This avoids raw console input entirely; the commands below never print the passwords:
+
+```powershell
+$env:RLS_ADMIN_EMAIL = 'admin@gmail.com'
+$env:RLS_MANAGER_EMAIL = Read-Host 'MANAGER test email'
+$env:RLS_EMPLOYEE_EMAIL = Read-Host 'EMPLOYEE test email'
+$adminPasswordSecure = Read-Host 'ADMIN test password' -AsSecureString
+$managerPasswordSecure = Read-Host 'MANAGER test password' -AsSecureString
+$employeePasswordSecure = Read-Host 'EMPLOYEE test password' -AsSecureString
+$adminPasswordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminPasswordSecure)
+$managerPasswordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($managerPasswordSecure)
+$employeePasswordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($employeePasswordSecure)
+$env:RLS_ADMIN_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($adminPasswordPtr)
+$env:RLS_MANAGER_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($managerPasswordPtr)
+$env:RLS_EMPLOYEE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($employeePasswordPtr)
+node --env-file=.env.local scripts/run-phase1-rls-test.mjs
+Remove-Variable adminPasswordSecure, managerPasswordSecure, employeePasswordSecure -ErrorAction SilentlyContinue
+Remove-Variable adminPasswordPtr, managerPasswordPtr, employeePasswordPtr -ErrorAction SilentlyContinue
+Remove-Item Env:RLS_ADMIN_EMAIL, Env:RLS_ADMIN_PASSWORD, Env:RLS_MANAGER_EMAIL, Env:RLS_MANAGER_PASSWORD, Env:RLS_EMPLOYEE_EMAIL, Env:RLS_EMPLOYEE_PASSWORD -ErrorAction SilentlyContinue
+```
+
+The runner requires either all six `RLS_*` variables or none. The preflight reports the Supabase Auth error code and HTTP status only; it never prints a password, token, or key.
 
 ## Admin integration test and device acceptance
 
@@ -130,6 +225,8 @@ npx expo start
 Scan the QR code. If Expo Go reports an SDK mismatch or a native-module limitation, use an Android/iOS Development Build for this SDK instead of changing the app's Expo version. Acceptance flow: Login with Admin → confirm Dashboard and `Quyền: ADMIN` → tap `Đăng xuất` → confirm Login → sign in again → background/close and reopen the app → confirm the persisted session returns to Dashboard. Never put a service/Secret key in the app; the mobile client must continue using only `EXPO_PUBLIC_SUPABASE_KEY`.
 
 ## Manual RLS/RBAC acceptance matrix
+
+This matrix is a manual/cloud acceptance item. Do not mark it complete based only on local unit tests; execute each row with separate authenticated users and record the observed result.
 
 Use separate existing test users for `ADMIN`, `MANAGER`, and `EMPLOYEE`; do not change the Admin account's password. Run each check through the signed-in app/public-key client or Supabase API with that user's session:
 
