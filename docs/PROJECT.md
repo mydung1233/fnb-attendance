@@ -33,3 +33,5 @@ Attendance business tables and workflows are intentionally out of scope for Phas
 6. Phase 6 — Notifications, Security & Production Readiness
 
 Phase 2 explicitly excludes attendance, check-in/check-out, face verification, and liveness detection. No Phase 2 code is implemented.
+
+Phase 2 implementation is now being developed on a dedicated branch from the stable Phase 1 commit. Its local draft includes branches, employees, historical branch assignments, protected role-scoped screens, and a server-only account-creation function. It is not accepted or deployed remotely until migration review, Edge Function validation, live RLS tests, and device tests are completed.

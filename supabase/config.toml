@@ -2,3 +2,6 @@ project_id = "fnb-attendance-dev"
 
 [db]
 major_version = 15
+
+[functions.admin-create-employee]
+verify_jwt = true
