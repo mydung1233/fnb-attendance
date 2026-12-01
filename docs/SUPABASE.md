@@ -199,6 +199,20 @@ Remove-Item Env:RLS_ADMIN_EMAIL, Env:RLS_ADMIN_PASSWORD, Env:RLS_MANAGER_EMAIL, 
 
 The runner requires either all six `RLS_*` variables or none. The preflight reports the Supabase Auth error code and HTTP status only; it never prints a password, token, or key.
 
+## Phase 2 local migration and backend workflow
+
+Phase 2 adds `branches`, `employees`, `branch_assignments`, and the protected `list_employee_directory` RPC in migration `202612010002_phase2_branch_employee_management.sql`. The migration keeps email in `auth.users`, names/roles in `profiles`, and business metadata in `employees`; it does not alter either Phase 1 migration.
+
+Review and dry-run the local migration:
+
+```powershell
+npx supabase db push --dry-run --remote
+```
+
+The dry-run is expected to report the Phase 2 migration as pending. Do not run `supabase db push` until explicit approval is given. The current dry-run was completed successfully and no remote migration was applied.
+
+Creation of MANAGER/EMPLOYEE Auth users is drafted in `supabase/functions/admin-create-employee/index.ts`. It requires a bearer session, verifies the caller's `ADMIN` profile, validates input, uses the server-only service key, and attempts rollback if business-row setup fails. It has not been deployed or invoked remotely. Never put its service key in the Expo app.
+
 ## Admin integration test and device acceptance
 
 Run the integration test with the already bootstrapped Admin account from a local PowerShell terminal. Enter the password only at the secure prompt; do not paste it into chat, source code, `.env.local`, or command history.
@@ -243,3 +257,17 @@ The last two rows are important: `authenticated` has no `role` column update gra
 ## First commit preparation
 
 Before the first commit, review `git status --short`, confirm `.env.local` is ignored, and stage only source, migrations, tests, and documentation. Do not stage `.env.local`, `node_modules`, `supabase/.temp`, or generated build output. The project is ready for a first commit after the manual integration/device/RLS checks above; no commit is created automatically by this workflow.
+
+## Phase 2 service-role grant correction
+
+The follow-up migration `202612010003_phase2_fix_service_role_grants.sql` grants `service_role` only `SELECT, INSERT, UPDATE` on `profiles`, `SELECT, DELETE` on `branches`, `SELECT` on `employees`, and `SELECT, DELETE` on `branch_assignments`. These match the reviewed recovery, cleanup, bootstrap, and Edge Function calls. It does not grant `ALL`, does not grant `anon` or `authenticated`, and does not modify RLS policies. The observed recovery failure was PostgreSQL `42501` while reading `branches`; Secret Key format validation passed. The owner subsequently confirmed that this migration was applied successfully.
+
+Run only this read-only check after reviewing the SQL:
+
+```powershell
+npx supabase db push --dry-run --remote=bxsnyhzcewnzkpcvumlo
+```
+
+Result before approval on 2026-12-01: PASS, `dryRun: true`, and the CLI reported exactly one pending migration, `202612010003_phase2_fix_service_role_grants.sql`; no migration was applied by that dry-run. The owner subsequently confirmed successful application of `202612010003`. No password reset or cleanup was part of the dry-run.
+
+For Windows recovery, [recover-phase2-live-test.mjs](../scripts/recover-phase2-live-test.mjs) and [run-phase2-automated-test.mjs](../scripts/run-phase2-automated-test.mjs) accept `PHASE2_ADMIN_PASSWORD`. When present, the value is used exactly as supplied; it is not trimmed and is never logged. Recovery signs in with the publishable key and verifies the ADMIN profile before resetting the four test users. Use the secure PowerShell wrapper documented in [PHASE2_ACCEPTANCE.md](./PHASE2_ACCEPTANCE.md); it removes the environment variable in `finally`.

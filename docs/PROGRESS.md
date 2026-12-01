@@ -2,7 +2,7 @@
 
 ## Phase 1 — foundation and authentication
 
-Status: Phase 1 code and migrations are synchronized with the Expo SDK 58 upgrade and the first Admin profile was bootstrapped successfully. Automated checks pass; Supabase cloud integration, device smoke test, and manual multi-role RLS verification remain explicitly pending.
+Status: Phase 1 is complete by owner-confirmed device and Supabase evidence. Phase 2 is a local implementation draft on a dedicated branch and has not been deployed.
 
 - [x] Expo + React Native + TypeScript foundation
 - [x] Expo Router
@@ -96,19 +96,111 @@ Before upgrade, `npm audit --omit=dev` reported 17 vulnerabilities (12 moderate,
 
 The previous `AuthUnknownError: "undefined" is not valid JSON` occurred while the live suite was loaded through the Expo Jest preset. The runner now uses [jest.integration.config.js](../jest.integration.config.js) with `testEnvironment: node` and no Expo setup for backend tests, while the regular unit-test configuration remains `jest-expo`.
 
-Before Jest starts, [phase1-rls-preflight.mjs](../scripts/phase1-rls-preflight.mjs) validates the public URL/key, checks native Node fetch connectivity, and sequentially verifies sign-in, matching profile UID, and expected role for ADMIN, MANAGER, and EMPLOYEE. Authentication failures stop immediately with a role-specific status-only message. Live integration/RLS remains pending until the command succeeds with real credentials.
+Before Jest starts, [phase1-rls-preflight.mjs](../scripts/phase1-rls-preflight.mjs) validates the public URL/key, checks native Node fetch connectivity, and sequentially verifies sign-in, matching profile UID, and expected role for ADMIN, MANAGER, and EMPLOYEE. Authentication failures stop immediately with a role-specific status-only message. The owner subsequently confirmed the live preflight and five-test RLS/RBAC suite passed with real credentials.
 
 ## Authentication state fix
 
 ## Final Phase 1 sign-off
 
-The owner confirmed Expo Go SDK 58 device testing at 9/9 PASS and live Supabase preflight for ADMIN, MANAGER, and EMPLOYEE plus the corrected RLS/RBAC suite at 5/5 PASS. Profile names and roles were verified restored after live tests. Temporary test-user deletion remains pending explicit confirmation; the Admin account is not part of cleanup. The acceptance commit remains pending until cleanup is authorized and completed.
+The owner confirmed Expo Go SDK 58 device testing at 9/9 PASS and live Supabase preflight for ADMIN, MANAGER, and EMPLOYEE plus the corrected RLS/RBAC suite at 5/5 PASS. Profile names and roles were verified restored after live tests. Temporary MANAGER and EMPLOYEE accounts were subsequently cleaned up by the owner; the ADMIN account was excluded and remains intact. Phase 1 acceptance was recorded at commit `272418dfe96016b4e825460b9b4fb9ca419d1c58`.
 
 The hidden input handler processes every character in a received chunk, including a pasted password followed by Enter, and handles backspace without echoing content. Auth failures include only the Supabase Auth code and HTTP status.
 
-The first real live run reached preflight successfully for all three roles and passed profile reads, profile updates, role-escalation prevention, and session/logout. Its anonymous-access assertion expected no error, while the deployed migration intentionally revokes all `profiles` privileges from `anon`; the observed `42501` was therefore the expected security behavior. The test now requires that exact code, requires no returned data, exercises anonymous UPDATE, and verifies via an authenticated ADMIN read that the target profile is unchanged. The five-test live suite remains pending until rerun.
+The first real live run reached preflight successfully for all three roles and passed profile reads, profile updates, role-escalation prevention, and session/logout. Its anonymous-access assertion expected no error, while the deployed migration intentionally revokes all `profiles` privileges from `anon`; the observed `42501` was therefore the expected security behavior. The test now requires that exact code, requires no returned data, exercises anonymous UPDATE, and verifies via an authenticated ADMIN read that the target profile is unchanged. The owner reran the corrected suite successfully at 5/5 PASS.
 
 - `onAuthStateChange` now updates only the in-memory session synchronously; it does not call Supabase APIs or await profile queries inside the callback.
 - Profile loading runs separately, validates the session user ID and one of `ADMIN`, `MANAGER`, or `EMPLOYEE`, and blocks Dashboard access when the profile is missing or invalid.
 - Login navigates to Dashboard only after `signInWithPassword` and profile loading both succeed. Logout clears session/profile state and returns to Login.
 - Added `tests/auth-state.test.ts`; current result is 13 passed with the cloud integration suite still intentionally skipped unless explicitly enabled.
+
+## Phase 2 — Branch & Employee Management
+
+Status: deployed to the owner-confirmed development project; live acceptance is intentionally pending dedicated test-data approval. Remote target is fnb-attendance-dev (bxsnyhzcewnzkpcvumlo). Phase 2 is not marked complete.
+
+- [x] Read AGENTS.md and all Phase 1 documentation
+- [x] Create dedicated Phase 2 branch from stable Phase 1 commit
+- [x] Record schema trade-offs in `docs/PHASE2_DESIGN.md`
+- [x] Add local branches, employees, and historical branch assignments migration
+- [x] Add explicit grants/revokes, RLS policies, coordinate/radius checks, and updated-at triggers
+- [x] Add protected directory RPC with server-side `auth.users.email` lookup
+- [x] Add server-only `admin-create-employee` Edge Function draft with ADMIN verification and rollback attempt
+- [x] Add protected branch/employee UI and validation tests
+- [x] Run `supabase db push --dry-run --remote` (one pending migration; no remote changes)
+- [x] Run typecheck, lint, and unit/regression tests (44 passed, 8 skipped in the latest local run)
+- [x] Isolate Edge Function dependency resolution with function-local `deno.json` and exact Supabase SDK version `2.119.2`
+- [x] Generate and verify `supabase/functions/admin-create-employee/deno.lock` from Deno 2.9.8
+- [x] Run Deno check with normal and frozen lockfile and `deno lint` for the Edge Function
+- [x] Record user-provided Expo Doctor result (20/20 checks passed)
+- [x] Record latest owner-run Expo Doctor result (20/20 checks passed; no issues detected)
+- [x] Validate and deploy Edge Function (owner-confirmed; remote list reports ACTIVE and verify_jwt true)
+- [x] Apply migration remotely after explicit approval (owner-confirmed; 202612010002 synchronized)
+- [x] Verify remote dry-run is up to date after deployment (upToDate true; no migrations pending)
+- [x] Verify RLS enabled remotely on profiles, branches, employees, and branch_assignments (owner-confirmed SQL Editor evidence)
+- [x] Record API upload limitation: deno.json and index.ts listed; deno.lock not listed
+- [x] Prepare exact-ID fixture creation, live runner, and confirmed cleanup scripts
+- [x] Add single-command Phase 2 automated fixture/test orchestration with metadata-only Git-ignored manifest
+- [x] Fix Phase 2 Node-only Jest transform and add pre-creation smoke gate
+- [x] Prepare exact-manifest password recovery runner without ADMIN reset or automatic cleanup
+- [x] Run baseline live RLS/RBAC branch-isolation tests with existing fixture `EBC7B69D8C1B` (owner-confirmed 5/5)
+- [ ] Rerun enhanced live suite with restore/history and non-admin mutation assertions
+- [ ] Run Expo Go device tests for ADMIN, MANAGER, and EMPLOYEE flows
+- [ ] Run manual duplicate/invalid/inactive/history acceptance cases
+
+## Phase 1 final status correction
+
+Historical checkpoint notes above include intermediate pending states. The final owner-confirmed Phase 1 state is device smoke test 9/9 PASS, live preflight 3/3 PASS, live RLS/RBAC 5/5 PASS, and cleanup of the temporary MANAGER and EMPLOYEE accounts. The ADMIN account was preserved. Phase 1 is recorded at commit `272418dfe96016b4e825460b9b4fb9ca419d1c58`.
+- [ ] Complete Phase 2 acceptance and create stable commit
+
+Phase 2 explicitly excludes attendance, check-in/check-out, GPS verification, shift scheduling, face verification, and liveness detection.
+
+## Phase 2 recovery validation fix
+
+The recovery and cleanup scripts now distinguish Supabase query errors, permission denial (`42501`/HTTP authorization errors), missing branches, branch-code mismatch, branch-name mismatch, and manifest mismatch. Branch validation compares the returned markers to the manifest TAG and the exact names generated by the fixture creator. No remote write was performed. The Phase 2 migration currently grants table access to `authenticated` but does not explicitly grant `SELECT` on the Phase 2 tables to `service_role`; a live service-role read is therefore required before recovery can be considered unblocked. On PowerShell, clear clipboard content with `Set-Clipboard -Value "CLEARED"`, not a null value.
+
+### Phase 2 deployment evidence (2026-12-01)
+
+- Owner confirmed migration history synchronized: 202611300001, 202612010001, 202612010002.
+- Owner confirmed RLS enabled on profiles, branches, employees, and branch_assignments.
+- Owner confirmed deployment command: npx supabase functions deploy admin-create-employee --remote=bxsnyhzcewnzkpcvumlo --use-api, with no Docker.
+- Read-only CLI verification reports admin-create-employee ACTIVE, verify_jwt true, and import_map true.
+- Read-only db push dry-run reports upToDate true and no migrations pending.
+- Read-only migration list reports local=remote for 202611300001, 202612010001, and 202612010002.
+- Owner-provided tool evidence remains recorded: Deno 2.9.8, frozen-lockfile check/lint PASS, and Expo Doctor 20/20 PASS.
+- No remote fixture data was created by this review. No cleanup was run. The primary ADMIN account and .env.local remain unchanged.
+
+## Phase 2 service-role grant correction
+
+- [x] Review Phase 1/Phase 2 grants/revokes and recovery, cleanup, and Edge Function table usage
+- [x] Identify least-privilege `service_role` requirements for all four Phase 2 tables
+- [x] Add local migration `202612010003_phase2_fix_service_role_grants.sql` without changing applied migrations
+- [x] Move recovery readline/raw-mode initialization after early validation and add regression coverage
+- [x] Run migration dry-run for `202612010003` and record the result (`dryRun: true`; exactly one pending migration; no remote change)
+- [x] Apply `202612010003` remotely after explicit owner confirmation; owner confirmed successful application
+- [ ] Re-run recovery/live acceptance after the approved migration
+
+Recovery failed with remote PostgreSQL `42501` on `branches`; Secret Key format validation passed. Fixture tag `EBC7B69D8C1B` and the existing manifest are preserved. No password reset, cleanup, fixture creation, ADMIN change, Edge Function redeploy, or Phase 3 work was performed by this correction.
+
+## Phase 2 Windows credential recovery
+
+- [x] Add exact `PHASE2_ADMIN_PASSWORD` environment input to recovery and automated runner
+- [x] Preserve password contents without trimming and report only Auth code/status
+- [x] Add regression coverage for environment password input and safe Auth diagnostics
+
+## Phase 2 final acceptance preparation
+
+- [x] Record owner-confirmed baseline cloud result: 5 tests passed, recovery exit code 0, no `UV_HANDLE_CLOSING`
+- [x] Preserve prior owner-confirmed Expo Doctor result: 20/20 checks passed
+- [ ] Re-run Expo Doctor in the current terminal environment (the latest `npx expo-doctor@latest` attempt produced no output and was interrupted after hanging)
+- [x] Record coverage and outstanding acceptance criteria in `docs/PHASE2_ACCEPTANCE.md`
+- [x] Add enhanced live assertions for Branch A restoration, assignment history, EMPLOYEE transfer denial, and MANAGER self-promotion denial
+- [x] Add local regression guards for duplicate-code indexes, coordinate/radius constraints, inactive filters, and role boundaries
+- [ ] Rerun enhanced live suite on the same fixture tag `EBC7B69D8C1B`
+- [ ] Complete Expo Go Vietnamese UI checklist for ADMIN, MANAGER, and EMPLOYEE
+- [ ] Execute explicit cleanup after all acceptance evidence is recorded
+- [ ] Create final acceptance commit
+
+- [x] Prepare unified marker-bound business acceptance runner with per-step database verification
+- [x] Prepare separate exact-marker cleanup for supplementary acceptance data
+- [x] Prepare SecureString-based temporary fixture password provisioning for Expo Go
+- [x] Fix business runner environment aliases, missing-variable diagnostics, and unified SecureString wrapper
+- [x] Add read-only network/credential preflight with safe failure classification
