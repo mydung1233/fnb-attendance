@@ -268,3 +268,17 @@ Status: COMPLETE BY OWNER ACCEPTANCE; implementation is frozen pending the owner
 - [x] IP-verification checkbox interaction
 
 Android was not physically accepted. Public IPv4 is not absolute Wi-Fi identity proof, and the in-memory tile limiter is not a whole-system quota guarantee. GPS attendance verification, trusted Wi-Fi/source-IP checks, Face Verification 1:1, and Liveness Detection remain Phase 4 scope.
+## Phase 3A — Database, Security & Scheduling Engine
+
+**COMPLETED / ACCEPTED** by the owner on `fnb-attendance-dev` (`bxsnyhzcewnzkpcvumlo`), branch `phase3/shift-scheduling`. Stable Phase 2 checkpoint is `9100cba`.
+
+- [x] Applied `202612020002_phase3_shift_scheduling.sql`. Local and remote migrations are synchronized (8/8).
+- [x] Verified 12/12 database constraints and RLS enabled on 6/6 tables.
+- [x] TypeScript, ESLint and Git diff check passed. Local Jest recorded 70 PASS and 18 SKIPPED.
+- [x] Live integration recorded 10/10 PASS in 51.713 seconds. The owner verified successful cleanup for fixture `P3A-23A4001838C1`.
+
+Parallel live tests passed. Exhaustive coverage of controlled multi-session lock-wait interleavings remains outside acceptance. Privileged maintenance outside RPCs lies outside the locking guarantee. [Phase 3A acceptance evidence](PHASE3_ACCEPTANCE.md)
+
+## Phase 3B
+
+**READY TO IMPLEMENT.** Phase 3B and Phase 3C are both unimplemented.
