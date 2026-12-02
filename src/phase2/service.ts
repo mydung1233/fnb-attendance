@@ -17,8 +17,8 @@ export async function updateBranch(id: string, input: Partial<Pick<Branch, 'name
   return supabase.from('branches').update(input).eq('id', id).select().single();
 }
 
-export async function listEmployees(filters: { searchText?: string; branchId?: string; role?: EmployeeDirectoryRow['role']; employmentType?: EmploymentType; active?: boolean; userId?: string } = {}) {
-  const result = await supabase.rpc('list_employee_directory', {
+export async function listEmployees(filters: { searchText?: string; branchId?: string; role?: EmployeeDirectoryRow['role']; employmentType?: EmploymentType; active?: boolean; userId?: string } = {}, range?: { start: number; end: number }) {
+  const query = supabase.rpc('list_employee_directory', {
     search_text: filters.searchText || null,
     branch_filter: filters.branchId || null,
     role_filter: filters.role || null,
@@ -26,7 +26,8 @@ export async function listEmployees(filters: { searchText?: string; branchId?: s
     active_filter: filters.active ?? null,
     user_filter: filters.userId || null,
   });
-  return result as { data: EmployeeDirectoryRow[] | null; error: typeof result.error };
+  const result = await (range ? query.order('user_id').range(range.start, range.end) : query);
+  return result as { data: EmployeeDirectoryRow[] | null; error: typeof result.error; status: number };
 }
 
 export async function createEmployee(input: {

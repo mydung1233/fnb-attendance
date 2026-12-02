@@ -16,6 +16,10 @@ export default function DashboardScreen() {
     <Text>{getRoleSummary(profile.role)}</Text>
     {(profile.role === 'ADMIN' || profile.role === 'MANAGER') && <Pressable accessibilityRole="button" style={styles.navButton} onPress={() => router.push('/branches')}><Text style={styles.navButtonText}>Quản lý chi nhánh</Text></Pressable>}
     {(profile.role === 'ADMIN' || profile.role === 'MANAGER') && <Pressable accessibilityRole="button" style={styles.navButton} onPress={() => router.push('/employees')}><Text style={styles.navButtonText}>Quản lý nhân viên</Text></Pressable>}
+    {(profile.role === 'ADMIN' || profile.role === 'MANAGER') && <>
+      <Pressable accessibilityRole="button" style={styles.navButton} onPress={() => router.push('./shifts')}><Text style={styles.navButtonText}>Quản lý ca làm</Text></Pressable>
+      <Pressable accessibilityRole="button" style={styles.navButton} onPress={() => router.push('./schedules')}><Text style={styles.navButtonText}>Lịch làm việc</Text></Pressable>
+    </>}
     <Text style={styles.note}>Phase 1: quản lý phiên và phân quyền cơ bản đã sẵn sàng.</Text>
     <Button title="Đăng xuất" onPress={() => void signOut()} />
   </View>;

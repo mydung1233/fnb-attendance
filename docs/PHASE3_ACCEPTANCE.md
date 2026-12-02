@@ -37,7 +37,7 @@ The owner accepted Phase 3A on Supabase and verified fixture cleanup.
 
 - Parallel live tests passed. Exhaustive coverage of controlled multi-session lock-wait interleavings remains outside this acceptance.
 - Privileged maintenance outside RPCs lies outside the locking guarantee.
-- Phase 3B is **READY TO IMPLEMENT**. Phase 3B and Phase 3C are both unimplemented.
+- See the [Phase 3B acceptance record](#phase-3b-owner-runtime-acceptance) for the current Phase 3B and Phase 3C statuses.
 
 ## Owner runbook for future authorized reruns
 
@@ -77,3 +77,50 @@ from (values
 ```
 
 The business dates should be December 2, December 3 and December 3. Run the live suite after 17:00 UTC and before 00:00 UTC to exercise the actual RPCs while Vietnam and UTC dates differ. Avoid starting a run within a few minutes of Vietnam midnight. The started-schedule case uses the test machine clock to create and wait on a near-term fixture. The accepted run passed the parallel cases. A request intentionally held across its start time is an example of an interleaving that requires a controlled multi-session SQL test.
+
+## Phase 3B owner runtime acceptance
+
+**COMPLETED / ACCEPTED** for the tested MVP scope. The owner confirmed 15/15 runtime checks on branch `phase3/shift-scheduling` with `fnb-attendance-dev` (`bxsnyhzcewnzkpcvumlo`). The stable Phase 3A checkpoint is `9e30081`.
+
+The implementation includes `/shifts` and `/schedules`, ADMIN/MANAGER management, desktop weekly and mobile daily layouts, single and atomic bulk scheduling, snapshot preservation, editing, cancellation with reason, validity warnings, Vietnamese error messages, and the Vietnam business timezone (`Asia/Ho_Chi_Minh`).
+
+### Owner-confirmed runtime results
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Desktop Web displays the weekly schedule | PASS |
+| 2 | iPhone displays the daily schedule | PASS |
+| 3 | Single scheduling succeeds | PASS |
+| 4 | Overlapping schedules for the same employee are rejected | PASS |
+| 5 | Adjacent shifts are permitted | PASS |
+| 6 | Bulk scheduling succeeds | PASS |
+| 7 | A failed bulk request rolls back the entire batch | PASS |
+| 8 | Schedule editing succeeds | PASS |
+| 9 | Schedule snapshots are preserved | PASS |
+| 10 | Note editing with an inactive shift template succeeds | PASS |
+| 11 | Cancellation with a reason succeeds | PASS |
+| 12 | Invalid schedule warnings display correctly | PASS |
+| 13 | MANAGER authorization succeeds | PASS |
+| 14 | EMPLOYEE authorization succeeds | PASS |
+| 15 | Phase 1 and Phase 2 regression checks succeed | PASS |
+
+### Automated verification
+
+| Gate | Result |
+| --- | --- |
+| TypeScript | PASS |
+| ESLint | PASS |
+| Jest | 84 PASS, 18 SKIPPED, 0 FAIL |
+| Expo Doctor | 20/20 PASS, per implementation report |
+| Git diff check | PASS |
+| Web export | SUCCESS, per implementation report |
+
+The rendering fix converts string conditions to booleans in `ScheduleForm`, `ScheduleScreen`, and `ShiftScreen` so an empty string cannot become a direct child of a React Native `View`. Two Jest regression cases cover empty and nonempty lookup errors. The owner subsequently confirmed the schedule screens on Desktop Web and iPhone.
+
+### Remaining limitations
+
+- Android runtime is **NOT TESTED**. Narrow mobile Web browser acceptance is unconfirmed.
+- Historical employee names outside the current MANAGER directory scope may fall back to the employee UUID.
+- Phase 3A concurrency limitations continue to apply. Controlled multi-session lock-wait interleavings lack exhaustive coverage, and privileged maintenance outside RPCs is outside the locking guarantee.
+- The acceptance evidence includes no inventory or cleanup confirmation for owner-created Phase 3B runtime data. Its remaining state is unknown.
+- Phase 3C is **READY TO IMPLEMENT** and **NOT IMPLEMENTED**. Employee personal scheduling and dashboard integration belong to Phase 3C.

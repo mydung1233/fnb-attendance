@@ -1,6 +1,6 @@
 # Phase 3A — Database, Security & Scheduling Engine
 
-Phase 3A adds shift templates and scheduling in migration `202612020002_phase3_shift_scheduling.sql`. Phase 3A is **COMPLETED / ACCEPTED**. The owner applied the migration on fnb-attendance-dev, confirmed 8/8 migrations synchronized and verified 10/10 live tests and fixture cleanup. Phase 3B is **READY TO IMPLEMENT**. Phase 3B and Phase 3C are both unimplemented.
+Phase 3A adds shift templates and scheduling in migration `202612020002_phase3_shift_scheduling.sql`. Phase 3A is **COMPLETED / ACCEPTED** at stable checkpoint `9e30081`. The owner applied the migration on fnb-attendance-dev, confirmed 8/8 migrations synchronized and verified 10/10 live tests and fixture cleanup. Phase 3B is **COMPLETED / ACCEPTED** for the tested MVP scope. Phase 3C is **READY TO IMPLEMENT** and **NOT IMPLEMENTED**.
 
 ## Data and validation
 
@@ -50,3 +50,28 @@ npx supabase db push --remote
 ```
 
 See the [Phase 3A acceptance record and runbook](PHASE3_ACCEPTANCE.md) for evidence, authenticated tests and cleanup.
+
+## Phase 3B application design
+
+- `/shifts` composes the shift template workspace. It supports branch and active-state selection, code/name search, format and duration checks, create/edit, and activation/deactivation. The edit payload omits branch. Deactivation keeps assigned schedules intact.
+- `/schedules` uses a seven-column, horizontally scrollable weekly calendar on desktop web and a day selector with employee groups on narrower web and native screens. It supports date navigation, employee search, status filtering, single assignment, atomic bulk assignment, details, edit, cancellation and validity warnings.
+- Both routes use the existing SessionProvider and ProtectedScreen. ADMIN selects any visible branch, including inactive branches for history and eligible cancellation. MANAGER scope is resolved from active branch rows and checked by `phase3_can_manage_branch`. A MANAGER never gets a branch selector. EMPLOYEE cannot enter the management routes. Database RLS and RPC checks are authoritative.
+- `src/phase3/service.ts` reads `shifts` and `work_schedules` under SELECT RLS and loads validity results per refresh, with pagination where needed. It combines the existing Phase 2 directory with open assignments effective on Vietnam's business date. Eligible people include active MANAGER and EMPLOYEE records and both employment types. Historical rows still display when a worker ceases to be eligible. If the directory does not expose a name in the current scope, the detail shows the ID already present in the schedule.
+- `src/phase3/types.ts` types shifts, schedule status, create/update inputs, bulk entries, snapshots, cancellation metadata and validity results. The service uses the existing Supabase client and Phase 2 employment types.
+
+| User action | Accepted RPC |
+| --- | --- |
+| Create, update or toggle template | `phase3_shift_create`, `phase3_shift_update`, `phase3_shift_set_active` |
+| Create single or bulk schedule | `phase3_work_schedule_create`, `phase3_work_schedule_bulk_create` |
+| Edit or cancel future schedule | `phase3_work_schedule_update`, `phase3_work_schedule_cancel` |
+| Read upcoming validity warnings | `phase3_list_schedule_validity` |
+
+Date arithmetic treats work dates as date-only strings, starts weeks on Monday, and displays server timestamps in Asia/Ho_Chi_Minh. Note-only and employee-only edits display the stored snapshot and omit snapshot values from the RPC. Shift, branch or date changes require confirmation of recalculation. Cancellation requires a trimmed reason of 1–500 characters. Bulk creation deduplicates employee/date pairs, previews the full batch, requires confirmation and submits at most 200 entries as one request.
+
+Errors map SQLSTATEs to Vietnamese messages for conflicts (23P01), duplicates (23505), invalid or inactive data (23514), scope/authorization (42501), invalid inputs or cutoff times (22023), and concurrent changes (40001). Session and transport failures have separate messages. Bulk errors can identify a submitted employee/date pair through sanitized detail. Network failures with an uncertain write result trigger a refresh and ask the user to check the submitted branch/date before retrying. Mutations have a pending guard and are never retried automatically.
+
+The owner confirmed 15/15 runtime checks, including the weekly schedule on Desktop Web and the daily schedule on iPhone. Android runtime is **NOT TESTED**. Narrow mobile Web acceptance is unconfirmed. Phase 3A locking and concurrency limitations continue to apply. See the [owner runtime results and separate automated verification](PHASE3_ACCEPTANCE.md#phase-3b-owner-runtime-acceptance).
+
+## Phase 3C scope
+
+Employee personal scheduling and dashboard integration are ready for implementation in Phase 3C.

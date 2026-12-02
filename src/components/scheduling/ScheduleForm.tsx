@@ -1,0 +1,130 @@
+import { useCallback, useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+import type { Branch } from '@/src/phase2/types';
+import { isWorkDate, shiftPreview } from '@/src/phase3/dates';
+import { useSchedulingData } from '@/src/phase3/hooks';
+import { listShifts, schedulingEmployees } from '@/src/phase3/service';
+import type { BulkScheduleEntry, WorkSchedule, WorkScheduleCreateInput } from '@/src/phase3/types';
+import { buildBulkEntries, refreshesSnapshot, validateSchedule } from '@/src/phase3/validation';
+import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
+import { Snapshot } from './Snapshot';
+import { Action, branchOption, Choices, Feedback, Field } from './Workspace';
+
+export type ScheduleSubmission =
+  | { kind: 'single'; input: WorkScheduleCreateInput }
+  | { kind: 'bulk'; branchId: string; shiftId: string; entries: BulkScheduleEntry[] }
+  | { kind: 'edit'; id: string; input: WorkScheduleCreateInput };
+
+export function ScheduleForm({ original, initialDate, weekDays, branch, branches, isAdmin, bulk, pending, blocked, employeeLabel, onSubmit, onClose }: {
+  original?: WorkSchedule; initialDate: string; weekDays: string[]; branch: Branch; branches: Branch[]; isAdmin: boolean;
+  bulk: boolean; pending: boolean; blocked: boolean; employeeLabel: (id: string) => string;
+  onSubmit: (submission: ScheduleSubmission, employeeLabel: (id: string) => string) => void; onClose: () => void;
+}) {
+  const [branchId, setBranchId] = useState(original?.branch_id ?? branch.id);
+  const [selected, setSelected] = useState<string[]>(original ? [original.employee_id] : []);
+  const [shiftId, setShiftId] = useState(original?.shift_id ?? '');
+  const [date, setDate] = useState(original?.work_date ?? initialDate);
+  const [dates, setDates] = useState([initialDate]);
+  const [extraDate, setExtraDate] = useState('');
+  const [note, setNote] = useState(original?.note ?? '');
+  const [error, setError] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const targetBranch = branches.find(({ id }) => id === branchId);
+
+  const load = useCallback(async () => {
+    const [shifts, directory] = await Promise.all([listShifts(branchId, true), schedulingEmployees(branchId)]);
+    return { branchId, shifts, eligible: directory.eligible };
+  }, [branchId]);
+  const lookup = useSchedulingData(load);
+  const options = targetBranch?.is_active && lookup.data?.branchId === branchId ? lookup.data : undefined;
+  const shift = options?.shifts.find(({ id }) => id === shiftId);
+  const employeeOptions = options?.eligible.map((row) => ({
+    id: row.user_id, label: `${row.full_name ?? row.employee_code} · ${row.employee_code}`,
+  })) ?? [];
+  const label = (id: string) => employeeOptions.find((item) => item.id === id)?.label ?? employeeLabel(id);
+  if (original && branchId === original.branch_id && !employeeOptions.some(({ id }) => id === original.employee_id))
+    employeeOptions.push({ id: original.employee_id, label: employeeLabel(original.employee_id) });
+  const shiftOptions = options?.shifts.map((row) => ({
+    id: row.id, label: `${row.code} · ${row.name} · ${row.start_time.slice(0, 5)}–${row.end_time.slice(0, 5)}`,
+  })) ?? [];
+  if (original && branchId === original.branch_id && !shiftOptions.some(({ id }) => id === original.shift_id))
+    shiftOptions.push({ id: original.shift_id, label: `${original.shift_code_snapshot} · Ca hiện tại (ảnh chụp)` });
+
+  const input = { branch_id: branchId, shift_id: shiftId, employee_id: selected[0] ?? '', work_date: date, note };
+  const changesSnapshot = !original || refreshesSnapshot(input, original);
+  const changesAssignment = changesSnapshot || input.employee_id !== original?.employee_id;
+  const toggle = (values: string[], value: string) => values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+  const previewDate = bulk ? [...dates].sort()[0] : date;
+  const preview = shift && previewDate && isWorkDate(previewDate) ? shiftPreview(previewDate, shift.start_time, shift.end_time) : undefined;
+  let entries: BulkScheduleEntry[] = [];
+  let bulkError = '';
+  if (bulk) {
+    try { entries = buildBulkEntries(selected, dates, note); }
+    catch (failure) { bulkError = failure instanceof Error ? failure.message : 'Dữ liệu không hợp lệ.'; }
+  }
+
+  function save() {
+    if (blocked || pending) return;
+    if (changesAssignment && (!options || selected.some((id) => !options.eligible.some((row) => row.user_id === id)))) {
+      setError('Chọn nhân viên đang được phân công tại chi nhánh hoạt động.');
+      return;
+    }
+    if (bulk && bulkError) { setError(bulkError); return; }
+    const problem = bulk ? entries.map((entry) => validateSchedule({ ...input, ...entry }, shift)).find(Boolean) :
+      validateSchedule(input, shift, original);
+    if (problem) { setError(problem); return; }
+    setError('');
+    if ((bulk || (original && changesSnapshot)) && !confirming) { setConfirming(true); return; }
+    const submission: ScheduleSubmission = bulk ? { kind: 'bulk', branchId, shiftId, entries } :
+      original ? { kind: 'edit', id: original.id, input } : { kind: 'single', input };
+    onSubmit(submission, label);
+  }
+
+  const title = bulk ? 'Phân lịch hàng loạt' : original ? 'Chỉnh sửa lịch' : 'Phân lịch';
+  if (confirming) return <View style={s.card}>
+    <Text style={s.subtitle}>{bulk ? `Xác nhận phân ${entries.length} lịch` : 'Xác nhận tính lại thông tin ca'}</Text>
+    {bulk ? <ScrollView style={s.list} nestedScrollEnabled>
+      {entries.map((entry) => <Text key={entry.employee_id + entry.work_date} style={s.body}>{label(entry.employee_id)} · {entry.work_date}</Text>)}
+    </ScrollView> : <Text style={s.body}>Thay đổi ca, chi nhánh hoặc ngày sẽ cập nhật giờ làm và ảnh chụp theo mẫu ca hiện tại.</Text>}
+    <Feedback error={error} />
+    <View style={s.row}>
+      <Action kind="primary" disabled={pending || blocked || (changesAssignment && lookup.loading)} onPress={save}>Xác nhận</Action>
+      <Action disabled={pending} onPress={() => setConfirming(false)}>Quay lại biểu mẫu</Action>
+    </View>
+  </View>;
+
+  return <View style={s.card}>
+    <Text style={s.subtitle}>{title}</Text>
+    {isAdmin ? <Choices label="Chi nhánh phân lịch"
+      options={branches.filter((item) => item.is_active || item.id === original?.branch_id).map(branchOption)}
+      selected={[branchId]} onSelect={(id) => {
+        if (id !== branchId) { setBranchId(id); setShiftId(''); setSelected([]); }
+      }} /> : <Text style={s.body}>Chi nhánh · {branch.name}</Text>}
+    <Feedback error={lookup.error || error} loading={lookup.loading} />
+    {!!lookup.error && <Action onPress={() => void lookup.refresh()}>Tải lại lựa chọn</Action>}
+    <Choices label={bulk ? 'Nhân viên được phân lịch' : 'Nhân viên'} options={employeeOptions} selected={selected}
+      onSelect={(id) => setSelected((value) => bulk ? toggle(value, id) : [id])} searchable multiple={bulk} />
+    <Choices label="Ca làm" options={shiftOptions} selected={[shiftId]} onSelect={setShiftId} />
+    {bulk ? <>
+      <Text style={s.strong}>Ngày làm việc</Text>
+      <View style={s.row}>{[...new Set([...weekDays, ...dates])].sort().map((day) =>
+        <Action key={day} kind={dates.includes(day) ? 'primary' : 'secondary'}
+          onPress={() => setDates((value) => toggle(value, day))}>{day}</Action>)}</View>
+      <Field label="Ngày khác" value={extraDate} onChange={setExtraDate} placeholder="YYYY-MM-DD" />
+      <Action onPress={() => {
+        if (!isWorkDate(extraDate)) return setError('Nhập ngày theo định dạng YYYY-MM-DD.');
+        setDates([...new Set([...dates, extraDate])]); setExtraDate(''); setError('');
+      }}>Thêm ngày</Action>
+      <Text style={s.body}>{selected.length} nhân viên × {dates.length} ngày · {selected.length * dates.length}/200 lịch</Text>
+    </> : <Field label="Ngày làm việc" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />}
+    {original && !changesSnapshot ? <Snapshot row={original} /> : shift &&
+      <Text style={s.body}>{shift.name} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)} · Nghỉ {shift.break_minutes} phút
+        {preview && preview.endDate !== previewDate ? ` · Ca qua đêm, kết thúc ngày ${preview.endDate}` : ''}
+      </Text>}
+    <Field label="Ghi chú (tối đa 500 ký tự)" value={note} onChange={setNote} multiline />
+    <View style={s.row}>
+      <Action kind="primary" disabled={pending || blocked || (changesAssignment && lookup.loading)} onPress={save}>{bulk ? 'Xem trước' : 'Lưu lịch'}</Action>
+      <Action disabled={pending} onPress={onClose}>Quay lại</Action>
+    </View>
+  </View>;
+}

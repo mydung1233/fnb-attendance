@@ -281,4 +281,13 @@ Parallel live tests passed. Exhaustive coverage of controlled multi-session lock
 
 ## Phase 3B
 
-**READY TO IMPLEMENT.** Phase 3B and Phase 3C are both unimplemented.
+**COMPLETED / ACCEPTED** for the tested MVP scope on branch `phase3/shift-scheduling`, using `fnb-attendance-dev` (`bxsnyhzcewnzkpcvumlo`). Stable Phase 3A checkpoint is `9e30081`.
+
+- Scope includes protected `/shifts` and `/schedules` routes, ADMIN/MANAGER management, desktop weekly and mobile daily layouts, single and atomic bulk scheduling, snapshot preservation, edit/cancel, validity warnings, Vietnamese error messages, and the Vietnam business timezone.
+- **Owner runtime acceptance** passed 15/15 checks, including Desktop Web and iPhone schedules, scheduling and rollback flows, authorization, and Phase 1/2 regressions.
+- **Automated verification** passed TypeScript, ESLint and Git diff check. Jest recorded 84 PASS, 18 SKIPPED and 0 FAIL, including two regression cases for the React Native Web empty-string rendering fix. The implementation report recorded Expo Doctor 20/20 PASS and successful Web export.
+- Android runtime is **NOT TESTED**. Narrow mobile Web acceptance and the remaining state of owner-created runtime data are unconfirmed. Historical employee names outside MANAGER scope may fall back to UUIDs. Phase 3A concurrency limitations still apply. [Phase 3B acceptance evidence](PHASE3_ACCEPTANCE.md#phase-3b-owner-runtime-acceptance)
+
+## Phase 3C
+
+**READY TO IMPLEMENT**. Employee personal scheduling and dashboard integration are **NOT IMPLEMENTED**.
