@@ -1,6 +1,6 @@
 # Phase 3A — Database, Security & Scheduling Engine
 
-Phase 3A adds shift templates and scheduling in migration `202612020002_phase3_shift_scheduling.sql`. Phase 3A is **COMPLETED / ACCEPTED** at stable checkpoint `9e30081`. The owner applied the migration on fnb-attendance-dev, confirmed 8/8 migrations synchronized and verified 10/10 live tests and fixture cleanup. Phase 3B is **COMPLETED / ACCEPTED** for the tested MVP scope. Phase 3C is **READY TO IMPLEMENT** and **NOT IMPLEMENTED**.
+Phase 3A adds shift templates and scheduling in migration `202612020002_phase3_shift_scheduling.sql`. Phase 3A is **COMPLETED / ACCEPTED** at stable checkpoint `9e30081`. The owner applied the migration on fnb-attendance-dev, confirmed 8/8 migrations synchronized and verified 10/10 live tests and fixture cleanup. Phase 3B is **COMPLETED / ACCEPTED** at `d51032f`. Phase 3C and the scoped Phase 3B mobile refinement are **COMPLETED / ACCEPTED** with 35/35 owner runtime checks passed. Phase 3 overall is **COMPLETED / ACCEPTED FOR TESTED MVP SCOPE**. Phase 4 is **READY FOR DESIGN AND IMPLEMENTATION**. Attendance is **NOT IMPLEMENTED**.
 
 ## Data and validation
 
@@ -70,8 +70,22 @@ Date arithmetic treats work dates as date-only strings, starts weeks on Monday, 
 
 Errors map SQLSTATEs to Vietnamese messages for conflicts (23P01), duplicates (23505), invalid or inactive data (23514), scope/authorization (42501), invalid inputs or cutoff times (22023), and concurrent changes (40001). Session and transport failures have separate messages. Bulk errors can identify a submitted employee/date pair through sanitized detail. Network failures with an uncertain write result trigger a refresh and ask the user to check the submitted branch/date before retrying. Mutations have a pending guard and are never retried automatically.
 
-The owner confirmed 15/15 runtime checks, including the weekly schedule on Desktop Web and the daily schedule on iPhone. Android runtime is **NOT TESTED**. Narrow mobile Web acceptance is unconfirmed. Phase 3A locking and concurrency limitations continue to apply. See the [owner runtime results and separate automated verification](PHASE3_ACCEPTANCE.md#phase-3b-owner-runtime-acceptance).
+The owner confirmed 15/15 Phase 3B runtime checks, including the weekly schedule on Desktop Web and the daily schedule on iPhone. Phase 3C subsequently verified the refined narrow Web layout. Android runtime is **NOT TESTED**. Phase 3A locking and concurrency limitations continue to apply. See the [owner runtime results and separate automated verification](PHASE3_ACCEPTANCE.md#phase-3b-owner-runtime-acceptance).
 
-## Phase 3C scope
+## Phase 3C personal scheduling
 
-Employee personal scheduling and dashboard integration are ready for implementation in Phase 3C.
+`/my-schedule` is a read-only route for active EMPLOYEEs and MANAGERs. The route uses `ProtectedScreen` and matches the session UID to the loaded profile. The service cross-checks the session UID and the caller's own active employee row, then includes the UID in every personal schedule query. It reads existing schedule snapshots and batches existing validity RPC results by personal schedule ID. Branch labels use existing branch reads under RLS, with “Chi nhánh không khả dụng” for missing names. A MANAGER's own schedules are limited to branches allowed by the existing MANAGER policy. Transferred managers may lose access to their old branch schedules, and inactive accounts cannot use the personal view.
+
+The weekly screen has three compact week cards and seven day cards grouped by the original Vietnam `work_date`. The cards show authoritative timestamps, overnight indicators, cancelled rows, and available upcoming validity warnings. Details include the snapshot, break and net duration, note and cancellation reason. The personal dashboard section gives EMPLOYEE and MANAGER a link, all intervals intersecting today, and the current and next scheduled intervals. ADMIN keeps its management links.
+
+Weeks start Monday and use the ISO week-year. Daily database queries intersect half-open Vietnam day ranges with stored timestamp ranges, so an overnight shift started yesterday can appear in today's dashboard. “Sắp tới”, “Trong giờ ca”, and “Đã qua” are derived from the two stored timestamps. “Đã hủy” takes precedence, and cancelled rows are excluded from current and next selection. Local time refreshes status without polling Supabase. Focus and app foreground refresh data, and request sequencing plus UID/role-scoped mounts discard old results.
+
+## Phase 3C mobile branch scheduling
+
+Native and Web below 900 CSS pixels show compact controls, a T2–CN weekday strip and a default shift-oriented daily view. Employee mode retains daily schedules by employee, including multiple shifts and the existing details and mutation flows. Desktop Web retains the weekly employee table. ADMIN selects a permitted branch, while MANAGER uses the active scoped branch.
+
+Shift groups use branch, work date, shift ID, snapshot code/name/break and both stored interval instants. Active templates with no assignments can appear in the unfiltered view. Active counts exclude cancelled rows, and employees outside the historical directory scope may fall back to UUIDs. Adding from a shift card preselects the date, branch and eligible current template. Confirmation shows the current interval, which can differ from the historical group. The app rereads the template before calling the existing create RPC and compares the saved schedule afterward. The RPC has no expected-template-version parameter, so an edit between client preflight and RPC evaluation cannot be atomically rejected by the client. If the returned schedule differs, the screen shows its saved interval. When verification is unavailable it asks the operator to inspect the saved schedule.
+
+Routes compose screens in `src/components/scheduling`. Read services and types are in `src/phase3/service.ts` and `types.ts`. `personal.ts`, `grouping.ts`, `dates.ts` and `hooks.ts` contain derivation and request lifecycle logic.
+
+Resolve atomic template confirmation before production release. The client checks mitigate the race, and the existing RPC can still accept a template edit made between preflight and creation. Cleanup of owner-created Phase 3B and Phase 3C runtime test data has not been independently verified. Expo Doctor remains 19/20 due to Expo and Expo Router patch-version recommendations. See the [Phase 3C owner runtime results and automated verification](PHASE3_ACCEPTANCE.md#phase-3c-owner-runtime-acceptance).

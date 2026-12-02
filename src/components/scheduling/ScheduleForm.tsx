@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type { Branch } from '@/src/phase2/types';
-import { isWorkDate, shiftPreview } from '@/src/phase3/dates';
+import { formatInstant, isWorkDate, shiftInterval } from '@/src/phase3/dates';
+import { templateGroupKey } from '@/src/phase3/grouping';
 import { useSchedulingData } from '@/src/phase3/hooks';
 import { listShifts, schedulingEmployees } from '@/src/phase3/service';
 import type { BulkScheduleEntry, WorkSchedule, WorkScheduleCreateInput } from '@/src/phase3/types';
@@ -11,18 +12,18 @@ import { Snapshot } from './Snapshot';
 import { Action, branchOption, Choices, Feedback, Field } from './Workspace';
 
 export type ScheduleSubmission =
-  | { kind: 'single'; input: WorkScheduleCreateInput }
+  | { kind: 'single'; input: WorkScheduleCreateInput; confirmedTemplate?: string }
   | { kind: 'bulk'; branchId: string; shiftId: string; entries: BulkScheduleEntry[] }
   | { kind: 'edit'; id: string; input: WorkScheduleCreateInput };
 
-export function ScheduleForm({ original, initialDate, weekDays, branch, branches, isAdmin, bulk, pending, blocked, employeeLabel, onSubmit, onClose }: {
-  original?: WorkSchedule; initialDate: string; weekDays: string[]; branch: Branch; branches: Branch[]; isAdmin: boolean;
+export function ScheduleForm({ original, initialShiftId, initialDate, weekDays, branch, branches, isAdmin, bulk, pending, blocked, employeeLabel, onSubmit, onClose }: {
+  original?: WorkSchedule; initialShiftId?: string; initialDate: string; weekDays: string[]; branch: Branch; branches: Branch[]; isAdmin: boolean;
   bulk: boolean; pending: boolean; blocked: boolean; employeeLabel: (id: string) => string;
   onSubmit: (submission: ScheduleSubmission, employeeLabel: (id: string) => string) => void; onClose: () => void;
 }) {
   const [branchId, setBranchId] = useState(original?.branch_id ?? branch.id);
   const [selected, setSelected] = useState<string[]>(original ? [original.employee_id] : []);
-  const [shiftId, setShiftId] = useState(original?.shift_id ?? '');
+  const [shiftId, setShiftId] = useState(original?.shift_id ?? initialShiftId ?? '');
   const [date, setDate] = useState(original?.work_date ?? initialDate);
   const [dates, setDates] = useState([initialDate]);
   const [extraDate, setExtraDate] = useState('');
@@ -55,7 +56,7 @@ export function ScheduleForm({ original, initialDate, weekDays, branch, branches
   const changesAssignment = changesSnapshot || input.employee_id !== original?.employee_id;
   const toggle = (values: string[], value: string) => values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
   const previewDate = bulk ? [...dates].sort()[0] : date;
-  const preview = shift && previewDate && isWorkDate(previewDate) ? shiftPreview(previewDate, shift.start_time, shift.end_time) : undefined;
+  const preview = shift && previewDate && isWorkDate(previewDate) ? shiftInterval(previewDate, shift.start_time, shift.end_time) : undefined;
   let entries: BulkScheduleEntry[] = [];
   let bulkError = '';
   if (bulk) {
@@ -74,18 +75,24 @@ export function ScheduleForm({ original, initialDate, weekDays, branch, branches
       validateSchedule(input, shift, original);
     if (problem) { setError(problem); return; }
     setError('');
-    if ((bulk || (original && changesSnapshot)) && !confirming) { setConfirming(true); return; }
+    if ((bulk || initialShiftId || (original && changesSnapshot)) && !confirming) { setConfirming(true); return; }
     const submission: ScheduleSubmission = bulk ? { kind: 'bulk', branchId, shiftId, entries } :
-      original ? { kind: 'edit', id: original.id, input } : { kind: 'single', input };
+      original ? { kind: 'edit', id: original.id, input } :
+        { kind: 'single', input, confirmedTemplate: initialShiftId && shift ? templateGroupKey(shift, date) : undefined };
     onSubmit(submission, label);
   }
 
   const title = bulk ? 'Phân lịch hàng loạt' : original ? 'Chỉnh sửa lịch' : 'Phân lịch';
   if (confirming) return <View style={s.card}>
-    <Text style={s.subtitle}>{bulk ? `Xác nhận phân ${entries.length} lịch` : 'Xác nhận tính lại thông tin ca'}</Text>
+    <Text style={s.subtitle}>{bulk ? `Xác nhận phân ${entries.length} lịch` : initialShiftId ? 'Xác nhận khung giờ phân lịch' : 'Xác nhận tính lại thông tin ca'}</Text>
     {bulk ? <ScrollView style={s.list} nestedScrollEnabled>
       {entries.map((entry) => <Text key={entry.employee_id + entry.work_date} style={s.body}>{label(entry.employee_id)} · {entry.work_date}</Text>)}
-    </ScrollView> : <Text style={s.body}>Thay đổi ca, chi nhánh hoặc ngày sẽ cập nhật giờ làm và ảnh chụp theo mẫu ca hiện tại.</Text>}
+    </ScrollView> : initialShiftId ? shift && preview && <View style={s.schedule}>
+      <Text style={s.strong}>{shift.code} · {shift.name} · {targetBranch?.name}</Text>
+      <Text style={s.body}>{formatInstant(new Date(preview.startAt).toISOString())} – {formatInstant(new Date(preview.endAt).toISOString())}</Text>
+      <Text style={s.body}>Nghỉ {shift.break_minutes} phút · {label(input.employee_id)}</Text>
+      <Text style={s.muted}>Lịch mới dùng mẫu ca hiện hành.</Text>
+    </View> : <Text style={s.body}>Thay đổi ca, chi nhánh hoặc ngày sẽ cập nhật giờ làm và ảnh chụp theo mẫu ca hiện tại.</Text>}
     <Feedback error={error} />
     <View style={s.row}>
       <Action kind="primary" disabled={pending || blocked || (changesAssignment && lookup.loading)} onPress={save}>Xác nhận</Action>
@@ -101,7 +108,7 @@ export function ScheduleForm({ original, initialDate, weekDays, branch, branches
         if (id !== branchId) { setBranchId(id); setShiftId(''); setSelected([]); }
       }} /> : <Text style={s.body}>Chi nhánh · {branch.name}</Text>}
     <Feedback error={lookup.error || error} loading={lookup.loading} />
-    {!!lookup.error && <Action onPress={() => void lookup.refresh()}>Tải lại lựa chọn</Action>}
+    {(!!lookup.error || !!initialShiftId) && <Action disabled={lookup.loading || pending} onPress={() => void lookup.refresh()}>Tải lại lựa chọn</Action>}
     <Choices label={bulk ? 'Nhân viên được phân lịch' : 'Nhân viên'} options={employeeOptions} selected={selected}
       onSelect={(id) => setSelected((value) => bulk ? toggle(value, id) : [id])} searchable multiple={bulk} />
     <Choices label="Ca làm" options={shiftOptions} selected={[shiftId]} onSelect={setShiftId} />
@@ -118,7 +125,7 @@ export function ScheduleForm({ original, initialDate, weekDays, branch, branches
       <Text style={s.body}>{selected.length} nhân viên × {dates.length} ngày · {selected.length * dates.length}/200 lịch</Text>
     </> : <Field label="Ngày làm việc" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />}
     {original && !changesSnapshot ? <Snapshot row={original} /> : shift &&
-      <Text style={s.body}>{shift.name} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)} · Nghỉ {shift.break_minutes} phút
+      <Text style={s.body}>{initialShiftId ? 'Mẫu ca hiện hành · ' : ''}{shift.name} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)} · Nghỉ {shift.break_minutes} phút
         {preview && preview.endDate !== previewDate ? ` · Ca qua đêm, kết thúc ngày ${preview.endDate}` : ''}
       </Text>}
     <Field label="Ghi chú (tối đa 500 ký tự)" value={note} onChange={setNote} multiline />

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { AppState } from 'react-native';
 import { SchedulingError } from './service';
 
-export function useSchedulingData<T>(load: () => Promise<T>) {
+function useSchedulingRequest<T>(load: () => Promise<T>, automatic: boolean) {
   const [data, setData] = useState<T>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -26,10 +28,48 @@ export function useSchedulingData<T>(load: () => Promise<T>) {
     }
   }, [load]);
   useEffect(() => {
-    const timer = setTimeout(() => void refresh(), 0);
+    const timer = automatic ? setTimeout(() => void refresh(), 0) : undefined;
     return () => { clearTimeout(timer); sequence.current += 1; };
-  }, [refresh]);
+  }, [automatic, refresh]);
+  const clear = useCallback(() => {
+    sequence.current += 1;
+    setData(undefined);
+    setError('');
+    setLoading(true);
+  }, []);
+  return { data, loading, error, refresh, clear };
+}
+
+export function useSchedulingData<T>(load: () => Promise<T>) {
+  const { data, loading, error, refresh } = useSchedulingRequest(load, true);
   return { data, loading, error, refresh };
+}
+
+export function useScheduleClock() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = setInterval(tick, 15_000);
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') tick(); });
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, []);
+  return now;
+}
+
+export function useFocusedScheduleData<T>(load: () => Promise<T>) {
+  const result = useSchedulingRequest(load, false);
+  const { clear, refresh } = result;
+  useFocusEffect(useCallback(() => {
+    const timer = setTimeout(() => void refresh(), 0);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        clear();
+        void refresh();
+      }
+    });
+    return () => { clearTimeout(timer); subscription.remove(); clear(); };
+  }, [clear, refresh]));
+  return result;
 }
 
 export function useSchedulingMutation(refresh: () => Promise<boolean>) {

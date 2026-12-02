@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 
 export const dashboardStyles = StyleSheet.create({
-  container: { flex: 1, padding: 24, paddingTop: 80, gap: 16, backgroundColor: '#f8fafc' },
+  container: { flexGrow: 1, padding: 24, paddingTop: 80, gap: 16, backgroundColor: '#f8fafc' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 30, fontWeight: '700', color: '#0f172a' },
   role: { fontWeight: '600', color: '#2563eb' },

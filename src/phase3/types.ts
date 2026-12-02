@@ -18,3 +18,8 @@ export type WorkScheduleUpdateInput = WorkScheduleCreateInput & { id: string };
 export type BulkScheduleEntry = Pick<WorkScheduleCreateInput, 'employee_id' | 'work_date' | 'note'>;
 export type ScheduleValidityWarning = 'EMPLOYEE_INACTIVE' | 'BRANCH_INACTIVE' | 'ASSIGNMENT_INVALID';
 export type ScheduleValidity = { schedule_id: string; is_currently_valid: boolean; validity_warning: ScheduleValidityWarning | null };
+export type PersonalSchedule = {
+  row: WorkSchedule;
+  branchName: string;
+  warning?: ScheduleValidityWarning;
+};

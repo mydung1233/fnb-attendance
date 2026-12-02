@@ -2,8 +2,8 @@ import { supabase } from '@/src/lib/supabase';
 import { listBranches, listEmployees } from '@/src/phase2/service';
 import type { EmployeeDirectoryRow } from '@/src/phase2/types';
 import type { AppRole } from '@/src/auth/rbac';
-import { businessDate, isWorkDate } from './dates';
-import type { BulkScheduleEntry, ScheduleValidity, Shift, ShiftCreateInput, ShiftUpdateInput, WorkSchedule, WorkScheduleCreateInput, WorkScheduleStatus, WorkScheduleUpdateInput } from './types';
+import { addDays, businessDate, businessMidnight, isWorkDate } from './dates';
+import type { BulkScheduleEntry, PersonalSchedule, ScheduleValidity, Shift, ShiftCreateInput, ShiftUpdateInput, WorkSchedule, WorkScheduleCreateInput, WorkScheduleStatus, WorkScheduleUpdateInput } from './types';
 
 type BackendError = { code?: string; details?: string; status?: number };
 const messages: Record<string, string> = {
@@ -123,6 +123,10 @@ function scheduleArgs(input: WorkScheduleCreateInput) {
 export async function createSchedule(input: WorkScheduleCreateInput): Promise<string> {
   return unwrap(await supabase.rpc('phase3_work_schedule_create', scheduleArgs(input)));
 }
+
+export async function readCreatedSchedule(id: string, branchId: string): Promise<WorkSchedule | null> {
+  return unwrap(await supabase.from('work_schedules').select('*').eq('id', id).eq('branch_id', branchId).maybeSingle());
+}
 export async function updateSchedule(input: WorkScheduleUpdateInput): Promise<void> {
   unwrap(await supabase.rpc('phase3_work_schedule_update', { ...scheduleArgs(input), requested_schedule_id: input.id }));
 }
@@ -136,4 +140,57 @@ export async function cancelSchedule(id: string, reason: string): Promise<void> 
 }
 export function listValidity(): Promise<ScheduleValidity[]> {
   return pages((start, end) => supabase.rpc('phase3_list_schedule_validity').order('schedule_id').range(start, end));
+}
+
+async function personalUid(scopeUid: string) {
+  const { data, error } = await supabase.auth.getSession();
+  const uid = data.session?.user.id;
+  if (error || !uid || uid !== scopeUid) throw new SchedulingError({ status: 401 });
+  const employee = unwrap(await supabase.from('employees').select('is_active').eq('user_id', uid).maybeSingle());
+  if (!employee?.is_active) throw new SchedulingError({ status: 403 });
+  return uid;
+}
+
+async function personalCards(rows: WorkSchedule[]): Promise<PersonalSchedule[]> {
+  if (!rows.length) return [];
+  const [branches, validity] = await Promise.all([
+    listBranches().then(unwrap),
+    personalValidity(rows.filter(({ status }) => status === 'SCHEDULED').map(({ id }) => id)),
+  ]);
+  const names = new Map(branches?.map(({ id, name }) => [id, name]));
+  const warnings = new Map(validity.map(({ schedule_id, validity_warning }) => [schedule_id, validity_warning]));
+  return rows.map((row) => ({
+    row,
+    branchName: names.get(row.branch_id) ?? 'Chi nhánh không khả dụng',
+    warning: warnings.get(row.id) ?? undefined,
+  }));
+}
+
+async function personalValidity(ids: string[]) {
+  const result: ScheduleValidity[] = [];
+  for (let offset = 0; offset < ids.length; offset += 50) {
+    const batch = ids.slice(offset, offset + 50);
+    const rows: ScheduleValidity[] = unwrap(await supabase.rpc('phase3_list_schedule_validity').in('schedule_id', batch)) ?? [];
+    const allowed = new Set(batch);
+    result.push(...rows.filter(({ schedule_id }) => allowed.has(schedule_id)));
+  }
+  return result;
+}
+
+export async function listPersonalWeek(scopeUid: string, monday: string) {
+  const employeeId = await personalUid(scopeUid);
+  return personalCards(await listSchedules({ employeeId, start: monday, end: addDays(monday, 6) }));
+}
+
+export async function listPersonalSummary(scopeUid: string, date: string) {
+  const uid = await personalUid(scopeUid);
+  const end = businessMidnight(addDays(date, 1));
+  const [today, future] = await Promise.all([
+    pages<WorkSchedule>((start, stop) => supabase.from('work_schedules').select('*').eq('employee_id', uid)
+      .lt('scheduled_start_at', end).gt('scheduled_end_at', businessMidnight(date))
+      .order('scheduled_start_at').order('id').range(start, stop)),
+    supabase.from('work_schedules').select('*').eq('employee_id', uid).eq('status', 'SCHEDULED')
+      .gte('scheduled_start_at', end).order('scheduled_start_at').order('id').limit(1),
+  ]);
+  return personalCards([...today, ...(unwrap(future) ?? [])]);
 }

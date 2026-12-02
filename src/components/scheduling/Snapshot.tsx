@@ -6,7 +6,7 @@ import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
 export const warnings: Record<ScheduleValidityWarning, string> = {
   EMPLOYEE_INACTIVE: 'Nhân viên đã ngừng hoạt động.',
   BRANCH_INACTIVE: 'Chi nhánh đã ngừng hoạt động.',
-  ASSIGNMENT_INVALID: 'Nhân viên không còn được phân công tại chi nhánh.',
+  ASSIGNMENT_INVALID: 'Không còn được phân công tại chi nhánh này.',
 };
 
 export function Snapshot({ row, warning }: { row: WorkSchedule; warning?: ScheduleValidityWarning }) {

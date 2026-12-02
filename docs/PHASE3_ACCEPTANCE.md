@@ -1,6 +1,14 @@
-# Phase 3A acceptance
+# Phase 3 acceptance
 
-## COMPLETED / ACCEPTED
+**Phase 3 overall: COMPLETED / ACCEPTED FOR TESTED MVP SCOPE.**
+
+F&B Attendance Management System, branch `phase3/shift-scheduling`, Supabase project fnb-attendance-dev (`bxsnyhzcewnzkpcvumlo`). The recorded checkpoints are Phase 2 `9100cba`, Phase 3A `9e30081`, and Phase 3B `d51032f`. Local and remote database migrations are synchronized (8/8).
+
+Phase 4 is **READY FOR DESIGN AND IMPLEMENTATION**. Attendance is **NOT IMPLEMENTED**.
+
+## Phase 3A acceptance
+
+**COMPLETED / ACCEPTED**
 
 The owner accepted Phase 3A on Supabase and verified fixture cleanup.
 
@@ -119,8 +127,57 @@ The rendering fix converts string conditions to booleans in `ScheduleForm`, `Sch
 
 ### Remaining limitations
 
-- Android runtime is **NOT TESTED**. Narrow mobile Web browser acceptance is unconfirmed.
+- Android runtime is **NOT TESTED**. Narrow Web was subsequently accepted for the refined mobile layout during Phase 3C.
 - Historical employee names outside the current MANAGER directory scope may fall back to the employee UUID.
 - Phase 3A concurrency limitations continue to apply. Controlled multi-session lock-wait interleavings lack exhaustive coverage, and privileged maintenance outside RPCs is outside the locking guarantee.
 - The acceptance evidence includes no inventory or cleanup confirmation for owner-created Phase 3B runtime data. Its remaining state is unknown.
-- Phase 3C is **READY TO IMPLEMENT** and **NOT IMPLEMENTED**. Employee personal scheduling and dashboard integration belong to Phase 3C.
+- Employee personal scheduling and dashboard integration are tracked separately under [Phase 3C](#phase-3c-owner-runtime-acceptance).
+
+## Phase 3C owner runtime acceptance
+
+**COMPLETED / ACCEPTED** for personal scheduling and the scoped Phase 3B mobile refinement. The owner confirmed **35/35 PASS** on the tested MVP scope.
+
+### Automated verification
+
+| Gate | Local result |
+| --- | --- |
+| `npm run typecheck` | PASS |
+| `npm run lint` | PASS |
+| `npm test -- --runInBand` | 18 suites passed, 4 skipped. 101 tests passed, 18 skipped, 0 failed. |
+| `npx expo-doctor` | 19/20. SDK patch check expects `expo ~58.1.1` and `expo-router ~58.0.34`, installed versions are `58.1.0` and `58.0.33`. |
+| Offline Web export to `.expo/phase3c-web` | SUCCESS, 919 modules |
+| `git diff --check` | PASS |
+
+Jest covers authenticated UID filtering, warning scope, branch fallback, snapshot/interval grouping, read-only rendering, mobile and desktop layout selection, form confirmation, template changes, role guards, focus refresh and stale response isolation. Live suites remain opt-in.
+
+### Owner-confirmed runtime results
+
+All listed checks passed.
+
+| Area | Result | Checks |
+| --- | --- | --- |
+| ADMIN/MANAGER mobile UI | 10/10 PASS | Compact header and safe area, seven-day horizontal selector, shift view, employee view, accurate assigned employee counts, empty active shift groups, direct assignment from shift card, shift preview confirmation, search/filter/week navigation, schedule editing and cancellation |
+| Personal schedule | 10/10 PASS | Three-week navigation cards, all seven days, empty days, multiple shifts per day, overnight shifts, Today indicator, read-only details, cancelled schedules and cancellation reason, validity warnings, snapshot preservation after template changes |
+| Dashboard and security | 8/8 PASS | Today's shifts, current interval and next shift, exclusion of cancelled rows from current/next, EMPLOYEE self-only reads, no EMPLOYEE edit/cancel, separate MANAGER personal and management views, ADMIN management links, account-switch data isolation |
+| Platforms and regression | 7/7 PASS | Expo Go iPhone, Desktop Web weekly schedule, narrow Web mobile layout, no Unexpected text node error observed, Phase 1 regression, Phase 2 regression, Phase 3B regression |
+
+### Owner checklist for future reruns
+
+1. Run `npm run web`. Open the Expo URL on Desktop Web at 900 CSS pixels or wider and verify the seven-column employee table, week navigation, filters and multiple shifts in one cell. Repeat on a narrow Web viewport and on a phone browser using the LAN URL if accessible.
+2. Run `npm start -- --lan` and scan with Expo Go on iPhone. Repeat on Android if a device is available. Verify safe areas, back/home actions, keyboard, wrapping, and scrolling on both scheduling routes. Record results per platform and device.
+3. As ADMIN, open `/schedules` in the narrow layout. Verify default **Theo ca làm**, branch switching, both display modes, T2–CN selection, current-day highlight, week arrows, search, status filters and refresh. Verify an active empty template appears and cancelled rows do not increase employee counts.
+4. From a future shift card, confirm preselected branch/date/shift, select an eligible employee, and inspect the exact interval at confirmation. With an owner-approved historical snapshot and changed template, verify the snapshots stay separate and the confirmation uses the current template. Verify inactive or already-started templates cannot open a new assignment from their card.
+5. Recheck the existing management flows with owner-approved data. Include single, overlapping and adjacent schedules, atomic bulk rollback, edit, note edit with an inactive template, cancellation with reason, and validity warnings. Verify EMPLOYEE direct access to `/shifts` and `/schedules` is denied and MANAGER stays scoped to the active assigned branch.
+6. As an active EMPLOYEE, open the Dashboard and `/my-schedule`. Check today, current interval, and next shift with empty, multiple, overnight, historical, cancelled and warned examples where fixtures exist. Verify a prior-day overnight interval appears today while its weekly card keeps the original work date. Check all seven day cards, week/month/year navigation, read-only details, and the four temporal labels. Test with the device set to a timezone outside Vietnam.
+7. As an active MANAGER, verify separate branch and personal links and the personal UID scope. With approved fixture data, confirm that an old branch may be hidden after transfer. Verify ADMIN keeps management controls and personal access is denied. Switch accounts and sign out while loading and confirm that the prior account's data never appears. Reopen and foreground the app to verify refresh.
+8. Recheck Phase 1 sign-in/session persistence/logout and Phase 2 branch and employee screens. Record platform, roles, scenarios and any remaining fixture data with exact IDs where available. Treat cleanup as a separate authorized action.
+
+### Remaining limitations
+
+- Android runtime is **NOT TESTED**.
+- Expo Doctor remains **19/20** due to the package patch-version recommendations above. Dependencies were unchanged during the documentation freeze.
+- Existing branch RLS governs MANAGER personal history. Moving to a new branch can hide schedules from the previous branch. Historical employee identities outside the permitted directory may fall back to UUID.
+- Phase 3A parallel live tests passed. Controlled multi-session lock-wait interleavings were not exhaustively tested. Privileged maintenance outside the RPCs is outside the locking guarantee.
+- The existing create RPC does not atomically check the template version the user confirmed. Client-side preflight and detection of a mismatch after creation mitigate the risk. Resolve the atomic confirmation limitation before production release.
+- Cleanup of owner-created Phase 3B and Phase 3C runtime test data has not been independently verified. Phase 3A fixture cleanup remains verified.
+- Phase 4 attendance is **NOT IMPLEMENTED**.

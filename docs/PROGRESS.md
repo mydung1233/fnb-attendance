@@ -286,8 +286,22 @@ Parallel live tests passed. Exhaustive coverage of controlled multi-session lock
 - Scope includes protected `/shifts` and `/schedules` routes, ADMIN/MANAGER management, desktop weekly and mobile daily layouts, single and atomic bulk scheduling, snapshot preservation, edit/cancel, validity warnings, Vietnamese error messages, and the Vietnam business timezone.
 - **Owner runtime acceptance** passed 15/15 checks, including Desktop Web and iPhone schedules, scheduling and rollback flows, authorization, and Phase 1/2 regressions.
 - **Automated verification** passed TypeScript, ESLint and Git diff check. Jest recorded 84 PASS, 18 SKIPPED and 0 FAIL, including two regression cases for the React Native Web empty-string rendering fix. The implementation report recorded Expo Doctor 20/20 PASS and successful Web export.
-- Android runtime is **NOT TESTED**. Narrow mobile Web acceptance and the remaining state of owner-created runtime data are unconfirmed. Historical employee names outside MANAGER scope may fall back to UUIDs. Phase 3A concurrency limitations still apply. [Phase 3B acceptance evidence](PHASE3_ACCEPTANCE.md#phase-3b-owner-runtime-acceptance)
+- Android runtime is **NOT TESTED**. The refined narrow Web layout was subsequently accepted during Phase 3C. Historical employee names outside MANAGER scope may fall back to UUIDs. Phase 3A concurrency limitations still apply. [Phase 3B acceptance evidence](PHASE3_ACCEPTANCE.md#phase-3b-owner-runtime-acceptance)
 
 ## Phase 3C
 
-**READY TO IMPLEMENT**. Employee personal scheduling and dashboard integration are **NOT IMPLEMENTED**.
+**COMPLETED / ACCEPTED** for Phase 3C and the scoped Phase 3B mobile refinement. Phase 3B checkpoint is `d51032f`.
+
+- Added `/my-schedule` with seven Vietnam work-date cards, ISO week navigation, historical and cancelled snapshots, and read-only details. EMPLOYEE and MANAGER have personal Dashboard summaries for today's intersecting intervals, current and next shifts, and available warnings.
+- Mobile branch scheduling now has compact date controls, shift and employee modes, snapshot/interval grouping, active-empty templates and prefilled assignment with current-template confirmation. Desktop Web retains its weekly employee table and scheduling actions.
+- **Owner runtime acceptance** recorded 35/35 PASS across management mobile UI (10/10), personal schedules (10/10), Dashboard and security (8/8), and platforms and regressions (7/7). Expo Go iPhone, Desktop Web and narrow Web passed. Android remains **NOT TESTED**.
+- **Automated verification** passed TypeScript, ESLint and Git diff check. Jest recorded 101 PASS, 18 SKIPPED and 0 FAIL across 18 passed and 4 skipped suites. Offline Web export succeeded with 919 modules. Expo Doctor remains 19/20 due to Expo and Expo Router patch-version recommendations.
+- MANAGER personal history remains subject to existing branch RLS, and historical directory labels may fall back to UUIDs. Phase 3A parallel tests passed with incomplete controlled lock-wait coverage. Privileged maintenance outside RPCs is outside the locking guarantee. The create RPC lacks atomic template-version verification. Client-side checks mitigate the race, which must be resolved before production release. Cleanup of owner-created Phase 3B and Phase 3C data has not been independently verified. [Phase 3C acceptance evidence](PHASE3_ACCEPTANCE.md#phase-3c-owner-runtime-acceptance)
+
+## Phase 3 overall
+
+**COMPLETED / ACCEPTED FOR TESTED MVP SCOPE** on `phase3/shift-scheduling` with fnb-attendance-dev (`bxsnyhzcewnzkpcvumlo`) and 8/8 synchronized migrations.
+
+## Phase 4 — Attendance
+
+**READY FOR DESIGN AND IMPLEMENTATION**. Attendance is **NOT IMPLEMENTED**.

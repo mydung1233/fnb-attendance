@@ -9,6 +9,7 @@ import { useSchedulingData } from '@/src/phase3/hooks';
 import { managementBranches } from '@/src/phase3/service';
 import { scopedBranchId } from '@/src/phase3/validation';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
+import { ScheduleHeader } from './ScheduleHeader';
 
 export type Option = { id: string; label: string };
 export const branchOption = (branch: Branch): Option => ({ id: branch.id, label: `${branch.name}${branch.is_active ? '' : ' (Ngừng hoạt động)'}` });
@@ -31,16 +32,16 @@ export function Field({ label, value, onChange, placeholder, multiline }: {
   </View>;
 }
 
-export function Choices({ label, options, selected, onSelect, searchable = false, multiple = false, emptyText = 'Chưa có lựa chọn' }: {
+export function Choices({ label, options, selected, onSelect, searchable = false, multiple = false, emptyText = 'Chưa có lựa chọn', compact = false }: {
   label: string; options: Option[]; selected: string[]; onSelect: (id: string) => void;
-  searchable?: boolean; multiple?: boolean; emptyText?: string;
+  searchable?: boolean; multiple?: boolean; emptyText?: string; compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const chosen = options.find(({ id }) => id === selected[0])?.label;
   const visible = options.filter(({ label }) => label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   return <View style={s.field}>
-    <Text style={s.strong}>{label}</Text>
+    {!compact && <Text style={s.strong}>{label}</Text>}
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }}
       style={s.input} onPress={() => setOpen(!open)}>
       <Text style={s.body}>{multiple ? `Đã chọn ${selected.length}` : chosen ?? 'Chọn'} · {open ? '▴' : '▾'}</Text>
@@ -69,7 +70,7 @@ export function Feedback({ error, success, loading }: { error?: string; success?
 }
 
 type Scope = { branches: Branch[]; branch: Branch; isAdmin: boolean; reloadScope: () => Promise<boolean>; selectBranch: (id: string) => void };
-function BranchWorkspace({ title, children }: { title: string; children: (scope: Scope) => ReactNode }) {
+function BranchWorkspace({ title, compact, children }: { title: string; compact: boolean; children: (scope: Scope) => ReactNode }) {
   const { profile } = useSession();
   const role = profile?.role ?? 'EMPLOYEE';
   const load = useCallback(() => managementBranches(role), [role]);
@@ -79,17 +80,19 @@ function BranchWorkspace({ title, children }: { title: string; children: (scope:
   const branch = allowed.find(({ id }) => id === scopedBranchId(role, allowed.map((item) => item.id), selection));
   return <SafeAreaView style={s.safe}>
     <KeyboardAvoidingView style={s.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-        <View style={s.row}>
-          <Link href="/dashboard" style={s.strong}>Tổng quan</Link>
-          {title !== 'Quản lý ca làm' && <Link href="./shifts" style={s.strong}>Quản lý ca làm</Link>}
-          {title !== 'Lịch làm việc' && <Link href="./schedules" style={s.strong}>Lịch làm việc</Link>}
-        </View>
-        <Text accessibilityRole="header" style={s.title}>{title}</Text>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, compact && s.mobileContent]}>
+        {compact ? (!branch && <ScheduleHeader title={title} />) : <>
+          <View style={s.row}>
+            <Link href="/dashboard" style={s.strong}>Tổng quan</Link>
+            {title !== 'Quản lý ca làm' && <Link href="./shifts" style={s.strong}>Quản lý ca làm</Link>}
+            {title !== 'Lịch làm việc' && <Link href="./schedules" style={s.strong}>Lịch làm việc</Link>}
+          </View>
+          <Text accessibilityRole="header" style={s.title}>{title}</Text>
+        </>}
         <Feedback error={error} loading={loading && !data} />
         {branch ? <>
-          {role === 'ADMIN' ? <Choices label="Chi nhánh" options={allowed.map(branchOption)} selected={[branch.id]} onSelect={setSelection} /> :
-            <Text style={s.subtitle}>{branch.name}</Text>}
+          {!compact && (role === 'ADMIN' ? <Choices label="Chi nhánh" options={allowed.map(branchOption)} selected={[branch.id]} onSelect={setSelection} /> :
+            <Text style={s.subtitle}>{branch.name}</Text>)}
           {children({ branch, branches: allowed, isAdmin: role === 'ADMIN', reloadScope: refresh, selectBranch: setSelection })}
         </> : !loading && <>
           {!error && <Text style={s.muted}>Không có chi nhánh được phép quản lý.</Text>}
@@ -100,9 +103,9 @@ function BranchWorkspace({ title, children }: { title: string; children: (scope:
   </SafeAreaView>;
 }
 
-export function SchedulingWorkspace({ title, children }: { title: string; children: (scope: Scope) => ReactNode }) {
+export function SchedulingWorkspace({ title, compact = false, children }: { title: string; compact?: boolean; children: (scope: Scope) => ReactNode }) {
   const { session, profile } = useSession();
   return <ProtectedScreen roles={['ADMIN', 'MANAGER']}>
-    {session && profile?.id === session.user.id && <BranchWorkspace key={session.user.id} title={title}>{children}</BranchWorkspace>}
+    {session && profile?.id === session.user.id && <BranchWorkspace key={session.user.id + profile.role} title={title} compact={compact}>{children}</BranchWorkspace>}
   </ProtectedScreen>;
 }

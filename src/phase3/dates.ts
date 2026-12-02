@@ -35,10 +35,31 @@ export function shiftDuration(start: string, end: string): number {
 }
 
 export function shiftPreview(date: string, start: string, end: string) {
+  const { startAt, endDate } = shiftInterval(date, start, end);
+  return { startAt, endDate };
+}
+
+export function shiftInterval(date: string, start: string, end: string) {
   const time = (value: string) => value.length === 5 ? value + ':00' : value;
   const startAt = Date.parse(date + 'T' + time(start) + '+07:00');
   const sameDayEnd = Date.parse(date + 'T' + time(end) + '+07:00');
-  return { startAt, endDate: sameDayEnd < startAt ? addDays(date, 1) : date };
+  const overnight = sameDayEnd < startAt;
+  return { startAt, endAt: sameDayEnd + (overnight ? DAY : 0), endDate: overnight ? addDays(date, 1) : date };
 }
 
 export const formatInstant = (instant: string) => instantFormat.format(new Date(instant));
+
+const clockFormat = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: BUSINESS_TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+export const formatClock = (instant: string) => clockFormat.format(new Date(instant));
+export const displayDay = (date: string) => date.slice(8) + '/' + date.slice(5, 7);
+export const businessMidnight = (date: string) => date + 'T00:00:00+07:00';
+
+export function isoWeek(date: string) {
+  const monday = weekStart(date);
+  const year = Number(addDays(monday, 3).slice(0, 4));
+  const firstMonday = weekStart(year + '-01-04');
+  const number = 1 + (Date.parse(monday) - Date.parse(firstMonday)) / (7 * DAY);
+  return { year, number };
+}
