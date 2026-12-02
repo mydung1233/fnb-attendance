@@ -2,14 +2,18 @@ import { supabase } from '@/src/lib/supabase';
 import type { Branch, EmployeeDirectoryRow, EmploymentType } from '@/src/phase2/types';
 
 export async function listBranches() {
-  return supabase.from('branches').select('id, branch_code, name, address, latitude, longitude, attendance_radius_m, is_active').order('branch_code');
+  const result = await supabase.from('branches').select('id, branch_code, name, address, latitude, longitude, attendance_radius_m, is_active, wifi_public_ipv4, wifi_verification_enabled').order('branch_code');
+  if (!result.error) return result;
+  const legacy = await supabase.from('branches').select('id, branch_code, name, address, latitude, longitude, attendance_radius_m, is_active').order('branch_code');
+  if (legacy.error) return result;
+  return { ...legacy, data: (legacy.data ?? []).map((branch) => ({ ...branch, wifi_public_ipv4: null, wifi_verification_enabled: false })) };
 }
 
 export async function createBranch(input: Omit<Branch, 'id' | 'is_active'>) {
   return supabase.from('branches').insert(input).select().single();
 }
 
-export async function updateBranch(id: string, input: Partial<Pick<Branch, 'name' | 'address' | 'latitude' | 'longitude' | 'attendance_radius_m' | 'is_active'>>) {
+export async function updateBranch(id: string, input: Partial<Pick<Branch, 'name' | 'address' | 'latitude' | 'longitude' | 'attendance_radius_m' | 'is_active' | 'wifi_public_ipv4' | 'wifi_verification_enabled'>>) {
   return supabase.from('branches').update(input).eq('id', id).select().single();
 }
 
@@ -37,6 +41,17 @@ export async function createEmployee(input: {
   branchId?: string | null;
 }) {
   return supabase.functions.invoke('admin-create-employee', { body: input });
+}
+
+export async function updateEmployee(userId: string, input: Pick<EmployeeDirectoryRow, 'full_name' | 'phone' | 'employment_type' | 'start_date' | 'is_active'>) {
+  return supabase.rpc('admin_update_employee_record', {
+    requested_user_id: userId,
+    requested_full_name: input.full_name,
+    requested_phone: input.phone,
+    requested_employment_type: input.employment_type,
+    requested_start_date: input.start_date,
+    requested_is_active: input.is_active,
+  });
 }
 
 export async function assignEmployeeToBranch(userId: string, branchId: string) {

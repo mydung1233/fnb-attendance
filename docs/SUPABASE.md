@@ -271,3 +271,14 @@ npx supabase db push --dry-run --remote=bxsnyhzcewnzkpcvumlo
 Result before approval on 2026-12-01: PASS, `dryRun: true`, and the CLI reported exactly one pending migration, `202612010003_phase2_fix_service_role_grants.sql`; no migration was applied by that dry-run. The owner subsequently confirmed successful application of `202612010003`. No password reset or cleanup was part of the dry-run.
 
 For Windows recovery, [recover-phase2-live-test.mjs](../scripts/recover-phase2-live-test.mjs) and [run-phase2-automated-test.mjs](../scripts/run-phase2-automated-test.mjs) accept `PHASE2_ADMIN_PASSWORD`. When present, the value is used exactly as supplied; it is not trimmed and is never logged. Recovery signs in with the publishable key and verifies the ADMIN profile before resetting the four test users. Use the secure PowerShell wrapper documented in [PHASE2_ACCEPTANCE.md](./PHASE2_ACCEPTANCE.md); it removes the environment variable in `finally`.
+
+## Staging-only safety boundary
+
+The known project ref `bxsnyhzcewnzkpcvumlo` is treated as production. Fixture creation, recovery, password provisioning, acceptance, preflight, and cleanup scripts fail closed for that project and require `PHASE2_TARGET_ENV=staging` plus an exact `PHASE2_STAGING_PROJECT_REF`. See [PHASE2_STAGING_RUNBOOK.md](./PHASE2_STAGING_RUNBOOK.md) before linking or deploying a separate project. No production migration or function deployment is authorized by this repository change.
+
+Migration `202612010004_phase2_inactive_branch_directory_guard.sql` is a local, unapplied security correction. It adds active-branch predicates to security-definer scope helpers; deploy it only to the separately reviewed staging project after a dry-run and explicit approval.
+## Phase 2 final runtime configuration
+
+Branch maps use server-side Geoapify proxies. `GEOAPIFY_API_KEY` is never sent to Web or mobile. `admin-map-tiles` authorizes ticket issuance with the authenticated Supabase JWT and uses short-lived HMAC tickets for tile GET requests. Required Function Secrets are `GEOAPIFY_API_KEY` and `TILE_TOKEN_SECRET`; neither belongs in `.env.local`.
+
+The tile limiter/cache is in-memory and per function instance, not a whole-system quota guarantee. No Phase 2 redeploy is required unless the deployed function differs from the accepted source. GPS attendance, trusted source-IP verification, Face Verification 1:1, and Liveness Detection remain Phase 4.

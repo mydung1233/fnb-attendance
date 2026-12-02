@@ -1,0 +1,40 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+function readAppFile(...parts: string[]) {
+  return fs.readFileSync(path.join(process.cwd(), 'app', ...parts), 'utf8');
+}
+
+describe('Phase 2 navigation and action contracts', () => {
+  test('management list actions navigate to existing create/detail routes', () => {
+    const branches = readAppFile('branches', 'index.tsx');
+    const employees = readAppFile('employees', 'index.tsx');
+    expect(branches).toContain("router.push('/branches/new')");
+    expect(branches).toContain('router.push(`/branches/${branch.id}`)');
+    expect(employees).toContain("router.push('/employees/new')");
+    expect(employees).toContain('router.push(`/employees/${item.user_id}`)');
+    expect(branches).not.toContain('<Link');
+    expect(employees).not.toContain('<Link');
+  });
+
+  test('forms have real submit handlers and preserve validation/service contracts', () => {
+    const newBranch = readAppFile('branches', 'new.tsx');
+    const newEmployee = readAppFile('employees', 'new.tsx');
+    expect(newBranch).toContain('validateBranchDraft');
+    expect(newBranch).toContain('createBranch');
+    expect(newBranch).toContain('onPress={() => void save()}');
+    expect(newEmployee).toContain('createEmployee');
+    expect(newEmployee).toContain('onPress={() => void save()}');
+    expect(newEmployee).toContain("roles={['ADMIN']}");
+  });
+
+  test('edit and deactivate controls are wired to existing actions', () => {
+    const branchDetail = readAppFile('branches', '[id].tsx');
+    const employeeDetail = readAppFile('employees', '[id].tsx');
+    expect(branchDetail).toContain('updateBranch');
+    expect(branchDetail).toContain('onPress={() => void save()}');
+    expect(employeeDetail).toContain('updateEmployee');
+    expect(employeeDetail).toContain('assignEmployeeToBranch');
+    expect(employeeDetail).toContain('Không xóa dữ liệu nhân viên.');
+  });
+});

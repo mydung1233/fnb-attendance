@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 const migration = readFileSync('supabase/migrations/202612010002_phase2_branch_employee_management.sql', 'utf8');
 const serviceRoleMigration = readFileSync('supabase/migrations/202612010003_phase2_fix_service_role_grants.sql', 'utf8');
+const inactiveBranchMigration = readFileSync('supabase/migrations/202612010004_phase2_inactive_branch_directory_guard.sql', 'utf8');
 const edgeFunction = readFileSync('supabase/functions/admin-create-employee/index.ts', 'utf8');
 const automatedRunner = readFileSync('scripts/run-phase2-automated-test.mjs', 'utf8');
 const recoveryRunner = readFileSync('scripts/recover-phase2-live-test.mjs', 'utf8');
@@ -10,8 +11,12 @@ const businessCleanup = readFileSync('scripts/cleanup-phase2-business-acceptance
 const expoPasswordPrep = readFileSync('scripts/prepare-phase2-expo-password.mjs', 'utf8');
 const finalAcceptanceWrapper = readFileSync('scripts/run-phase2-final-acceptance.ps1', 'utf8');
 const finalPreflight = readFileSync('scripts/phase2-final-preflight.mjs', 'utf8');
+const branchesScreen = readFileSync('app/branches/index.tsx', 'utf8');
+const employeeService = readFileSync('src/phase2/service.ts', 'utf8');
+const employeeDetailScreen = readFileSync('app/employees/[id].tsx', 'utf8');
 const phase2Environment = require('../scripts/phase2-environment.cjs');
 const phase2Network = require('../scripts/phase2-network.cjs');
+const phase2Safety = require('../scripts/phase2-safety.cjs');
 
 describe('Phase 2 security review guardrails', () => {
   test('keeps the one-current-assignment invariant and serializes transfers', () => {
@@ -28,6 +33,27 @@ describe('Phase 2 security review guardrails', () => {
     expect(migration).toContain('constraint branches_radius_valid');
     expect(migration).toContain('and is_active');
     expect(migration).toContain('and (active_filter is null or e.is_active = active_filter)');
+  });
+
+  test('guards security-definer directory scope against inactive branches', () => {
+    expect(inactiveBranchMigration).toContain('join public.branches branch');
+    expect(inactiveBranchMigration).toContain('and branch.is_active');
+    expect(inactiveBranchMigration).toContain('create or replace function public.has_manager_scope');
+    expect(inactiveBranchMigration).toContain('create or replace function public.list_employee_directory');
+    expect(inactiveBranchMigration).toContain('join public.branches manager_branch');
+    expect(inactiveBranchMigration).toContain('and manager_branch.is_active');
+  });
+
+  test('keeps the branch list inaccessible to EMPLOYEE navigation', () => {
+    expect(branchesScreen).toContain("<ProtectedScreen roles={['ADMIN', 'MANAGER']}>");
+  });
+
+  test('exposes employee edit/deactivation only through the ADMIN detail flow', () => {
+    expect(employeeService).toContain('export async function updateEmployee');
+    expect(employeeService).toContain("is_active: input.is_active");
+    expect(employeeDetailScreen).toContain("<ProtectedScreen roles={['ADMIN', 'MANAGER', 'EMPLOYEE']}>");
+    expect(employeeDetailScreen).toContain("profile?.role === 'ADMIN'");
+    expect(employeeDetailScreen).toContain('updateEmployee(employee.user_id');
   });
 
   test('does not expose policy-only helpers as client-callable RPCs', () => {
@@ -48,7 +74,7 @@ describe('Phase 2 security review guardrails', () => {
   });
 
   test('automated fixture runner is project-bound and does not use service-role impersonation', () => {
-    expect(automatedRunner).toContain("const projectRef = 'bxsnyhzcewnzkpcvumlo';");
+    expect(automatedRunner).toContain('PHASE2_STAGING_PROJECT_REF');
     expect(automatedRunner).toContain("CREATE AND TEST PHASE2 FIXTURES");
     expect(automatedRunner).toContain(".phase2-test-fixture-manifest.json");
     expect(automatedRunner).toContain('createPhase2Fixtures');
@@ -85,7 +111,7 @@ describe('Phase 2 security review guardrails', () => {
   });
 
   test('prepares marker-bound business acceptance writes and exact cleanup without logging credentials', () => {
-    expect(businessRunner).toContain("const tag = 'EBC7B69D8C1B';");
+    expect(businessRunner).toContain("process.env.PHASE2_FIXTURE_TAG ?? 'EBC7B69D8C1B'");
     expect(businessRunner).toContain('const marker = `P2-ACCEPT-${tag}`;');
     expect(businessRunner).toContain('RUN PHASE2 BUSINESS ACCEPTANCE WRITES');
     expect(businessRunner).toContain('requireBusinessAcceptanceEnvironment');
@@ -166,6 +192,24 @@ expect(businessCleanup).toContain(
     expect(phase2Network.getRequestId({ headers: new Headers({ 'x-request-id': 'req-123' }) })).toBe('req-123');
     expect(phase2Network.getRequestId({ headers: new Headers({ 'x-request-id': 'secret body' }) })).toBe('redacted');
     expect(phase2Network.classifyAuthError({ code: 'invalid_credentials', status: 400, message: 'secret' })).toBe('AUTHENTICATION_ERROR');
+  });
+
+  test('fails closed for the known production project and permits only explicitly named staging', () => {
+    expect(() => phase2Safety.assertStagingTarget(
+      'https://bxsnyhzcewnzkpcvumlo.supabase.co',
+      'fixture creation',
+      { PHASE2_TARGET_ENV: 'staging', PHASE2_STAGING_PROJECT_REF: 'bxsnyhzcewnzkpcvumlo' },
+    )).toThrow('configured Supabase project is production');
+    expect(() => phase2Safety.assertStagingTarget(
+      'https://staging-ref.supabase.co',
+      'fixture creation',
+      { PHASE2_TARGET_ENV: 'staging', PHASE2_STAGING_PROJECT_REF: 'other-ref' },
+    )).toThrow('must exactly match');
+    expect(phase2Safety.assertStagingTarget(
+      'https://staging-ref.supabase.co',
+      'fixture creation',
+      { PHASE2_TARGET_ENV: 'staging', PHASE2_STAGING_PROJECT_REF: 'staging-ref' },
+    )).toBe('staging-ref');
   });
 
   test('reproduces the successful Secret Key HTTP 200 root request without a Bearer header', async () => {

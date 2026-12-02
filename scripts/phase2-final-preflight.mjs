@@ -7,11 +7,12 @@ import { createClient } from '@supabase/supabase-js';
 import environment from './phase2-environment.cjs';
 import network from './phase2-network.cjs';
 import validation from './phase2-fixture-validation.cjs';
+import safety from './phase2-safety.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = process.env.PHASE2_FIXTURE_MANIFEST ?? path.join(root, '.phase2-test-fixture-manifest.json');
-const projectRef = 'bxsnyhzcewnzkpcvumlo';
-const tag = 'EBC7B69D8C1B';
+const projectRef = process.env.PHASE2_STAGING_PROJECT_REF ?? 'bxsnyhzcewnzkpcvumlo';
+const tag = process.env.PHASE2_FIXTURE_TAG ?? 'EBC7B69D8C1B';
 
 function fail(stage, message) { throw new Error(`${stage} [${message}]`); }
 function safeError(error) { return error?.code ?? error?.status ?? network.classifyNetworkError(error); }
@@ -38,6 +39,7 @@ async function readOnlyRequest(url, key, resource, query, stage) {
 
 async function main() {
   const values = environment.requireBusinessAcceptanceEnvironment();
+  safety.assertStagingTarget(values.url, 'Phase 2 preflight');
   const secretIssue = environment.validateServiceRoleSecretKey(values.serviceKey);
   if (secretIssue) fail('SECRET_KEY', secretIssue);
   const passwordIssue = environment.validateTemporaryPassword(values.expoPassword);

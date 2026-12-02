@@ -5,12 +5,14 @@ import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { createClient } from '@supabase/supabase-js';
 import environment from './phase2-environment.cjs';
+import safety from './phase2-safety.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = process.env.PHASE2_FIXTURE_MANIFEST ?? path.join(root, '.phase2-test-fixture-manifest.json');
 const tag = 'EBC7B69D8C1B';
-const projectRef = 'bxsnyhzcewnzkpcvumlo';
+const projectRef = process.env.PHASE2_STAGING_PROJECT_REF ?? 'bxsnyhzcewnzkpcvumlo';
 const { url, serviceKey, expoPassword: temporaryPassword } = environment.requireExpoPasswordPreparationEnvironment();
+safety.assertStagingTarget(url, 'Phase 2 fixture password provisioning');
 
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 if (manifest.projectRef !== projectRef || manifest.tag !== tag || !Array.isArray(manifest.accounts) || manifest.accounts.length !== 4) throw new Error('Existing Phase 2 fixture manifest validation failed.');

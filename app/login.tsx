@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Alert, Button, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Button, Text, TextInput, View } from 'react-native';
 import { useSession } from '@/src/auth/SessionProvider';
+import { loginStyles as styles } from '@/src/styles/login.styles';
 
 export default function LoginScreen() {
   const { signIn } = useSession();
@@ -34,10 +35,3 @@ export default function LoginScreen() {
     <Button title={busy ? 'Đang đăng nhập...' : 'Đăng nhập'} onPress={handleLogin} disabled={busy || !email || !password} />
   </View>;
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: 24, gap: 12, backgroundColor: '#f8fafc' },
-  title: { fontSize: 30, fontWeight: '700', color: '#0f172a' },
-  subtitle: { color: '#475569', marginBottom: 12 },
-  input: { backgroundColor: '#fff', borderColor: '#cbd5e1', borderRadius: 8, borderWidth: 1, padding: 14 },
-});

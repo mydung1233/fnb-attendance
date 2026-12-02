@@ -8,10 +8,11 @@ import { createClient } from '@supabase/supabase-js';
 import { runPhase2LiveTests } from './run-phase2-live-test.mjs';
 import validation from './phase2-fixture-validation.cjs';
 import credentialLogic from './phase2-credential-logic.cjs';
+import safety from './phase2-safety.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = process.env.PHASE2_FIXTURE_MANIFEST ?? path.join(root, '.phase2-test-fixture-manifest.json');
-const projectRef = 'bxsnyhzcewnzkpcvumlo';
+const projectRef = process.env.PHASE2_STAGING_PROJECT_REF ?? 'bxsnyhzcewnzkpcvumlo';
 const url = process.env.SUPABASE_URL ?? process.env.EXPO_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_KEY;
@@ -55,6 +56,7 @@ async function main() {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const manifestValidation = validation.validateManifest(manifest, projectRef);
   if (!manifestValidation.ok) throw new Error(`Manifest validation failed (${manifestValidation.reason}).`);
+  safety.assertStagingTarget(url, 'Phase 2 live recovery');
   if (new URL(url).hostname.split('.')[0] !== projectRef) throw new Error('Supabase project ref mismatch.');
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });

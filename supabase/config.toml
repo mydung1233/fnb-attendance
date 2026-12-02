@@ -5,3 +5,9 @@ major_version = 15
 
 [functions.admin-create-employee]
 verify_jwt = true
+
+# Tile image requests are made by Leaflet without an Authorization header.
+# The POST ticket endpoint verifies the Supabase JWT, and GET validates the
+# short-lived HMAC ticket before forwarding any tile request.
+[functions.admin-map-tiles]
+verify_jwt = false

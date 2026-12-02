@@ -1,4 +1,4 @@
-import { canCreateManagedAccount, canEditEmployeeBusinessData, canManageBranches, validateBranchDraft } from '@/src/phase2/validation';
+import { canCreateManagedAccount, canEditEmployeeBusinessData, canManageBranches, isPublicIpv4, validateBranchDraft, validateWifiConfig } from '@/src/phase2/validation';
 
 describe('Phase 2 business validation and role boundaries', () => {
   test('only ADMIN can mutate branches or employee business data', () => {
@@ -28,5 +28,21 @@ describe('Phase 2 business validation and role boundaries', () => {
       expect(canCreateManagedAccount(role)).toBe(role === 'ADMIN');
       expect(canEditEmployeeBusinessData(role)).toBe(role === 'ADMIN');
     }
+  });
+
+  test('accepts only routable public IPv4 values for optional Wi-Fi verification', () => {
+    expect(isPublicIpv4('8.8.8.8')).toBe(true);
+    expect(isPublicIpv4('192.168.1.10')).toBe(false);
+    expect(isPublicIpv4('10.0.0.4')).toBe(false);
+    expect(isPublicIpv4('127.0.0.1')).toBe(false);
+    expect(isPublicIpv4('169.254.1.1')).toBe(false);
+    expect(isPublicIpv4('192.0.2.10')).toBe(false);
+    expect(isPublicIpv4('198.51.100.10')).toBe(false);
+    expect(isPublicIpv4('203.0.113.10')).toBe(false);
+    expect(isPublicIpv4('224.0.0.1')).toBe(false);
+    expect(isPublicIpv4('2001:db8::1')).toBe(false);
+    expect(validateWifiConfig('', false)).toBeNull();
+    expect(validateWifiConfig('', true)).toBeTruthy();
+    expect(validateWifiConfig('8.8.8.8', true)).toBeNull();
   });
 });

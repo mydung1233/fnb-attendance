@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import validation from './phase2-fixture-validation.cjs';
+import safety from './phase2-safety.cjs';
 
 const url = process.env.SUPABASE_URL ?? process.env.EXPO_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -21,6 +22,7 @@ const manifestIds = manifest ? {
 } : {};
 const ids = ['PHASE2_BRANCH_A_ID', 'PHASE2_BRANCH_B_ID', 'PHASE2_MANAGER_A_UID', 'PHASE2_EMPLOYEE_A_UID', 'PHASE2_MANAGER_B_UID', 'PHASE2_EMPLOYEE_B_UID'];
 if (!url || !serviceKey || ids.some((key) => !(process.env[key] ?? manifestIds[key]))) throw new Error('SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and exact Phase 2 fixture IDs or a valid manifest are required.');
+safety.assertStagingTarget(url, 'Phase 2 fixture cleanup');
 
 const getId = (key) => process.env[key] ?? manifestIds[key];
 const branchIds = [getId('PHASE2_BRANCH_A_ID'), getId('PHASE2_BRANCH_B_ID')];

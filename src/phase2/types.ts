@@ -9,6 +9,8 @@ export type Branch = {
   longitude: number;
   attendance_radius_m: number;
   is_active: boolean;
+  wifi_public_ipv4: string | null;
+  wifi_verification_enabled: boolean;
 };
 
 export type EmployeeDirectoryRow = {

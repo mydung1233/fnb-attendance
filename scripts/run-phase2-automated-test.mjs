@@ -8,10 +8,11 @@ import { createClient } from '@supabase/supabase-js';
 import { createPhase2Fixtures, getPartialPhase2Manifest } from './create-phase2-test-fixtures.mjs';
 import { runPhase2LiveTests, smokePhase2Jest } from './run-phase2-live-test.mjs';
 import credentialLogic from './phase2-credential-logic.cjs';
+import safety from './phase2-safety.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(root, '.phase2-test-fixture-manifest.json');
-const projectRef = 'bxsnyhzcewnzkpcvumlo';
+const projectRef = process.env.PHASE2_STAGING_PROJECT_REF ?? 'bxsnyhzcewnzkpcvumlo';
 const adminEmail = 'admin@gmail.com';
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_KEY;
@@ -69,6 +70,7 @@ async function saveManifest(manifest) {
 }
 
 async function main() {
+  safety.assertStagingTarget(url, 'Phase 2 fixture automation');
   await assertProject();
   await assertNoPendingManifest();
   const smokeCode = await smokePhase2Jest();

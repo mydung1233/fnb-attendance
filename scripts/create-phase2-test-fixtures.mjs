@@ -3,6 +3,7 @@ import readline from 'node:readline/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stdin as input, stdout as output } from 'node:process';
+import safety from './phase2-safety.cjs';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_KEY;
@@ -22,7 +23,7 @@ function validateAccounts(accounts, adminEmail, tag) {
 }
 
 export async function createPhase2Fixtures({ adminEmail, adminPassword, accounts, confirmation, tag = Date.now().toString(36).slice(-6).toUpperCase(), client = null }) {
-  const manifest = { schemaVersion: 1, projectRef: 'bxsnyhzcewnzkpcvumlo', tag, createdAt: new Date().toISOString(), branches: [], accounts: [] };
+  const manifest = { schemaVersion: 1, projectRef: process.env.PHASE2_STAGING_PROJECT_REF ?? 'bxsnyhzcewnzkpcvumlo', tag, createdAt: new Date().toISOString(), branches: [], accounts: [] };
   partialManifest = manifest;
   validateAccounts(accounts, adminEmail, tag);
   if (confirmation !== 'CREATE AND TEST PHASE2 FIXTURES' && confirmation !== 'CREATE PHASE2 TEST FIXTURES') throw new Error('Exact creation confirmation was not provided.');
@@ -97,6 +98,7 @@ function askHidden(question) {
 }
 
 async function main() {
+  safety.assertStagingTarget(url, 'Phase 2 fixture creation');
   const rl = readline.createInterface({ input, output });
   const tag = Date.now().toString(36).slice(-6).toUpperCase();
   console.log(`Use dedicated test email addresses containing marker PHASE2-${tag}; do not use personal addresses.`);

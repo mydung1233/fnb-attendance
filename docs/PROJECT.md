@@ -35,3 +35,18 @@ Attendance business tables and workflows are intentionally out of scope for Phas
 Phase 2 explicitly excludes attendance, check-in/check-out, face verification, and liveness detection. No Phase 2 code is implemented.
 
 Phase 2 implementation is now being developed on a dedicated branch from the stable Phase 1 commit. Its local draft includes branches, employees, historical branch assignments, protected role-scoped screens, and a server-only account-creation function. It is not accepted or deployed remotely until migration review, Edge Function validation, live RLS tests, and device tests are completed.
+
+## Phase 2 staging readiness
+
+The currently linked Supabase project is treated as production. A separate `fnb-attendance-staging` project is required for remaining Phase 2 acceptance. The repository includes a staging runbook, production fail-closed script guards, a security audit, and a test report. Phase 2 remains incomplete until staging integration and business acceptance evidence is recorded.
+
+## Final demo materials
+
+The Vietnamese user guide is in [USER_GUIDE_VI.md](./USER_GUIDE_VI.md), and the protected project-defense sequence is in [PROJECT_DEMO_RUNBOOK.md](./PROJECT_DEMO_RUNBOOK.md). Attendance runtime is explicitly not implemented in this Phase 2 repository and must be presented as roadmap scope, not as a passing feature.
+## Phase 2 final freeze
+
+Owner acceptance is complete for Phase 2 branch/employee management, Geoapify address search, branch map interaction, and Public IPv4 configuration. The final architecture keeps Leaflet Web/native map components, shared map logic, server-side Geoapify proxies, JWT authorization, short-lived HMAC tile tickets, and styles under `src/styles`.
+
+Owner-reported acceptance: Web and iPhone branch-map checklist 12/12 PASS; Web/iPhone Public IPv4 PASS; Web current-IP button PASS; save/reopen configuration PASS; native Wi-Fi detection PASS; native 4G/5G auto-detection rejection PASS; IP-verification checkbox PASS. Android was not physically accepted. Public IPv4 is an additional network signal, not absolute proof of company Wi-Fi. The tile limiter is instance-local/in-memory, not a whole-system quota guarantee.
+
+GPS attendance verification, trusted source-IP checks, Face Verification 1:1, and Liveness Detection remain Phase 4 scope.

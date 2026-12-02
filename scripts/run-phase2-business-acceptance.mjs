@@ -7,12 +7,13 @@ import { stdin as input, stdout as output } from 'node:process';
 import { createClient } from '@supabase/supabase-js';
 import validation from './phase2-fixture-validation.cjs';
 import environment from './phase2-environment.cjs';
+import safety from './phase2-safety.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = process.env.PHASE2_FIXTURE_MANIFEST ?? path.join(root, '.phase2-test-fixture-manifest.json');
 const acceptanceManifestPath = process.env.PHASE2_BUSINESS_ACCEPTANCE_MANIFEST ?? path.join(root, '.phase2-business-acceptance-manifest.json');
-const projectRef = 'bxsnyhzcewnzkpcvumlo';
-const tag = 'EBC7B69D8C1B';
+const projectRef = process.env.PHASE2_STAGING_PROJECT_REF ?? 'bxsnyhzcewnzkpcvumlo';
+const tag = process.env.PHASE2_FIXTURE_TAG ?? 'EBC7B69D8C1B';
 const { url, publishableKey, serviceKey, adminPassword, expoPassword } = environment.requireBusinessAcceptanceEnvironment();
 
 const marker = `P2-ACCEPT-${tag}`;
@@ -47,6 +48,7 @@ function assertError(result, label) {
 }
 
 async function main() {
+  safety.assertStagingTarget(url, 'Phase 2 business acceptance');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const manifestCheck = validation.validateManifest(manifest, projectRef);
   if (!manifestCheck.ok || manifest.tag !== tag) throw new Error(`Fixture manifest validation failed for required tag ${tag}.`);

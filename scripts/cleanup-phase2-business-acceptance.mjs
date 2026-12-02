@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { createClient } from '@supabase/supabase-js';
+import safety from './phase2-safety.cjs';
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -15,8 +16,8 @@ const manifestPath =
   process.env.PHASE2_BUSINESS_ACCEPTANCE_MANIFEST ??
   path.join(root, '.phase2-business-acceptance-manifest.json');
 
-const projectRef = 'bxsnyhzcewnzkpcvumlo';
-const tag = 'EBC7B69D8C1B';
+const projectRef = process.env.PHASE2_STAGING_PROJECT_REF ?? 'bxsnyhzcewnzkpcvumlo';
+const tag = process.env.PHASE2_FIXTURE_TAG ?? 'EBC7B69D8C1B';
 
 const expectedEmail =
   `phase2-${tag.toLowerCase()}-acceptance-positive@example.com`;
@@ -38,6 +39,7 @@ async function main() {
   if (!url || !serviceKey) {
     refuse('Supabase URL or service key is missing.');
   }
+  safety.assertStagingTarget(url, 'Phase 2 business acceptance cleanup');
 
   if (!serviceKey.startsWith('sb_secret_')) {
     refuse('Expected a Supabase Secret Key.');

@@ -16,7 +16,7 @@ Attendance, check-in/check-out, GPS verification, shift scheduling, face verific
 | Remote migration and RLS | PASS — deployed, live acceptance pending | Owner-confirmed remote history is synchronized through 202612010003; SQL Editor confirmed RLS enabled on profiles, branches, employees, and branch_assignments |
 | TypeScript | PASS | `npm run typecheck` |
 | Lint | PASS | `npm run lint` |
-| Unit/regression tests | PASS | `npm test -- --runInBand`: 8 suites passed, 44 tests passed, 8 skipped |
+| Unit/regression tests | PASS | `npm test -- --runInBand`: 11 suites passed, 61 tests passed, 8 skipped |
 | Edge Function dependency resolution | PASS | User-confirmed Deno 2.9.8; function-local `deno.json` and `deno.lock` pin `npm:@supabase/supabase-js@2.119.2` with integrity hashes |
 | Edge Function Deno verification | PASS | User-confirmed `deno check` normal/frozen lockfile and `deno lint` passed; one file checked |
 | Edge Function | PASS — deployed, live invocation pending | Owner-confirmed deployment; CLI remote list reports ACTIVE and verify_jwt true |
@@ -185,7 +185,7 @@ If a future live test or deployment follow-up fails, do not run destructive roll
 
 ## Safety boundary
 
-The Phase 2 migration is applied remotely by owner confirmation. No Phase 1 migration was modified. No attendance or face-recognition code was added. Service-role credentials remain server-only in the Edge Function and exact-ID cleanup utility; they are never passed to live client tests. Phase 2 is not marked complete.
+The remote deployment and live-test entries above are historical, owner-provided evidence from the previously named development target. In the current master-task context, the linked project ref `bxsnyhzcewnzkpcvumlo` is treated as PRODUCTION. No current production deployment, migration, fixture, password, cleanup, or acceptance write is authorized by this audit. No Phase 1 migration was modified. No attendance or face-recognition code was added. Service-role credentials remain server-only in the Edge Function and exact-ID cleanup utility; they are never passed to live client tests. Phase 2 is not marked complete.
 
 ## Edge Function dependency isolation
 
@@ -193,9 +193,9 @@ The Expo root `package.json` remains unchanged at `@supabase/supabase-js: ^2.120
 
 ## Deployment evidence and reproducibility limit
 
-Remote target: fnb-attendance-dev / bxsnyhzcewnzkpcvumlo. The owner reports that the API deployment upload listed deno.json and index.ts, and did not list deno.lock. The local lockfile therefore proves and reproduces pre-deploy Deno resolution, but the upload listing does not prove that the remote API bundle consumes or stores the lockfile.
+Historical remote target: fnb-attendance-dev / bxsnyhzcewnzkpcvumlo. The owner reports that the API deployment upload listed deno.json and index.ts, and did not list deno.lock. The local lockfile therefore proves and reproduces pre-deploy Deno resolution, but the upload listing does not prove that the remote API bundle consumes or stores the lockfile.
 
-Read-only CLI verification after deployment reported: admin-create-employee ACTIVE, verify_jwt true, and import_map true. The pre-approval dry-run reported only 202612010003 pending and applied nothing; the owner subsequently confirmed successful remote application of 202612010003.
+Read-only CLI verification after the historical deployment reported: admin-create-employee ACTIVE, verify_jwt true, and import_map true. The pre-approval dry-run reported only 202612010003 pending and applied nothing; the owner subsequently confirmed successful remote application of 202612010003.
 
 ## Prepared live-test workflow (not executed)
 
@@ -275,3 +275,44 @@ try {
 }
 if ($recoveryExitCode -ne 0) { exit $recoveryExitCode }
 ```
+
+## Local CRUD finalization evidence
+
+The recovered local migration [202612010005_phase2_employee_update_rpc.sql](../supabase/migrations/202612010005_phase2_employee_update_rpc.sql) is unchanged from the recorded source. The employee detail screen now sends `full_name`, `phone`, `employment_type`, `start_date`, and `is_active` to `admin_update_employee_record`. Local tests verify the RPC name and argument contract, ADMIN-only authorization markers, deactivation input, and that the function updates `profiles` before `employees` in one PL/pgSQL transaction.
+
+| Criterion | Status | Evidence boundary |
+| --- | --- | --- |
+| Local ADMIN update contract | PASS | Jest unit/static contract tests; no cloud write |
+| Local deactivation contract | PASS | Jest unit/static contract tests; no cloud write |
+| EMPLOYEE/MANAGER update denial contract | PASS | Migration authorization assertions; live denial not executed |
+| Live migration 005 behavior | NOT TESTED | Migration remains local and unapplied in this review |
+| Live branch isolation after update | NOT TESTED | No Production or staging connection permitted |
+| Expo Go CRUD/UI acceptance | NOT TESTED | Requires owner-run device test |
+
+The historical owner-confirmed Phase 2 baseline remains valid as recorded above, but it does not cover the newly recovered migration 005. Therefore Phase 2 is not marked complete.
+
+## Final local UI pass
+
+The local UI now covers branch GPS/radius editing, employee/manager search and filters, non-destructive active-state changes, confirmed branch reassignment, and visible query/not-found errors. These changes are verified by TypeScript, ESLint, and Jest locally. Expo Go and live role isolation remain owner-run acceptance items.
+
+The latest UI regression run also verifies the Add Employee/Add Branch route targets, form submit handlers, edit/deactivate action wiring, and ADMIN-only create visibility. This is a source-level regression contract, not a substitute for Expo Go interaction testing.
+
+## Branch location/network preparation
+
+Local migration `202612020001_phase2_branch_location_network_config.sql` adds `wifi_public_ipv4` and `wifi_verification_enabled` without changing existing migrations. Geoapify autocomplete is intentionally server-proxied through `admin-places-proxy`; no Geoapify key is exposed to the mobile app. Live address behavior is BLOCKED until the owner configures the Supabase Function secret and approves deployment. Public IPv4 detection is a convenience signal only and is not accepted as proof of Wi-Fi identity.
+# Phase 2 final owner acceptance
+
+Owner confirmed acceptance and requested a freeze.
+
+| Area | Result |
+| --- | --- |
+| Web and iPhone branch map checklist | PASS — 12/12 |
+| Public IPv4 on Web and iPhone | PASS |
+| Web current-IP button | PASS |
+| Save and reopen IP configuration | PASS |
+| Native Wi-Fi retrieval | PASS |
+| Native 4G/5G automatic retrieval rejection | PASS |
+| IP-verification checkbox | PASS |
+| DNS/device/network changes | NONE |
+
+Android was not physically accepted. Public IPv4 is an additional signal, not absolute Wi-Fi identity proof. The in-memory tile limiter is not a whole-system quota guarantee. GPS attendance verification, trusted source-IP checks, Face Verification 1:1, and Liveness Detection remain Phase 4 scope.
