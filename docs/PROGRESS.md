@@ -304,4 +304,19 @@ Parallel live tests passed. Exhaustive coverage of controlled multi-session lock
 
 ## Phase 4 — Attendance
 
-**READY FOR DESIGN AND IMPLEMENTATION**. Attendance is **NOT IMPLEMENTED**.
+Phase 4A database work is implemented locally. Real attendance remains disabled.
+
+## Phase 4A · Attendance database and security
+
+**IMPLEMENTED / MIGRATED / PARTIALLY VERIFIED** on `phase4/attendance` from `c9b9137`.
+
+- Owner confirmed dry-run and application PASS, migration synchronization 9/9, repeated push up to date, and catalog verification 9/9. No remote changes were made during live test preparation.
+- One migration adds attendance sessions, policy versions, requests, challenges, evidence, audit, server-only RPCs and a Phase 3 schedule mutation guard. Applied migrations were preserved.
+- Local TypeScript, lint and Jest gates passed. Jest recorded 115 PASS, 33 SKIPPED and 0 FAIL. The native behavioral harness remains NOT RUN.
+- Independent review added policy attribution, challenge lifecycle handling, manager self audit and a local two-session concurrency runner. PostgreSQL execution remains pending.
+- Round 2 hardened the native fixture guards, expanded the concurrency harness to 18 cases and added native PostgreSQL 15 instructions. Database execution is still pending.
+- The verifier allowlist is deliberately empty. Trusted IPv4 ingress and biometric provider/privacy approval remain prerequisites. No remote migration, cron, fixture write or deployment was performed.
+- [Design and exact API contract](PHASE4_DESIGN.md) · [Acceptance status and test procedure](PHASE4_ACCEPTANCE.md)
+
+- Owner live negative-path ACL and authentication preflight completed with 8/8 PASS and exit code 0. Supabase SQL Editor showed success with no rows or displayed SQL error for the rollback-only probe, with ROLLBACK preserved. The success NOTICE was not visible. Scoped post-rollback counts were zero across 9/9 checks. Independent assertions and trigger/external-side-effect review remain pending.
+- Eligible for a development checkpoint. Existing Supabase development remains the target. Positive-path RLS, successful state transitions, controlled concurrency, idempotency/replay, forced-error rollback, exact boundaries, full behavioral regression and real verification remain activation gates. Phase 4B may proceed separately. Real attendance remains disabled.
