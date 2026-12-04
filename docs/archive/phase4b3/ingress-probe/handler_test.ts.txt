@@ -1,0 +1,211 @@
+import { createProbeHandler } from './handler.ts';
+import { classifyHeader, classifyIpv4, parseCanonicalIpv4 } from './ipv4.ts';
+
+function equal(actual: unknown, expected: unknown) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Unexpected test result');
+}
+
+const developerOrigin = 'https://example.invalid';
+const buildHandler = () => createProbeHandler({
+  allowedOrigins: new Set([developerOrigin]),
+  authorize: (token) => Promise.resolve(token === 'a.admin.sig' ? { id: 'admin', admin: true }
+    : token === 'a.staff.sig' ? { id: 'staff', admin: false } : null),
+});
+
+function post(body: BodyInit = '{}', token = 'a.admin.sig', extraHeaders = {}) {
+  return new Request('https://example.invalid/probe', {
+    method: 'POST',
+    body,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...extraHeaders },
+  });
+}
+
+Deno.test('address classification distinguishes syntax, special use and combined values', () => {
+  equal(classifyIpv4('8.8.8.8'), 'public-candidate');
+  equal(classifyIpv4('192.0.2.1'), 'documentation');
+  equal(classifyIpv4('198.51.100.1'), 'documentation');
+  equal(classifyIpv4('203.0.113.1'), 'documentation');
+  for (const ip of ['10.0.0.1', '127.0.0.1', '169.254.1.2', '100.64.0.1', '198.19.0.1',
+    '192.175.48.1', '224.0.0.1', '240.1.2.3', '255.255.255.255']) {
+    equal(classifyIpv4(ip) === 'public-candidate', false);
+  }
+  for (const ip of ['256.1.2.3', '01.2.3.4', ' 8.8.8.8', '8.8.8.8\n', '8.8.8.8/32', '8.8.8.8:443']) {
+    equal(parseCanonicalIpv4(ip), null);
+  }
+  equal(classifyHeader('2001:db8::1').kind, 'ipv6');
+  equal(classifyHeader('::ffff:192.0.2.1').kind, 'mapped-ipv6');
+  equal(classifyHeader('::ffff:c000:201').kind, 'mapped-ipv6');
+  equal(classifyHeader('192.0.2.1, 192.0.2.1').kind, 'multiple-or-combined');
+  equal(classifyHeader('192.0.2.1', '192.0.2.1'), { kind: 'ipv4', addressClass: 'documentation', matchesExpected: true });
+  equal(classifyHeader('192.0.2.1', '192.0.2.2'), { kind: 'ipv4', addressClass: 'documentation', matchesExpected: false });
+  equal(classifyHeader('192.0.2.1'), { kind: 'ipv4', addressClass: 'documentation' });
+});
+
+Deno.test('probe guards Auth, role, methods, exact CORS origins and bounded JSON', async () => {
+  const handle = buildHandler();
+  equal((await handle(new Request('https://example.invalid', { method: 'POST' }))).status, 401);
+  equal((await handle(post('{}', 'a.expired.sig'))).status, 401);
+  equal((await handle(post('{}', 'a.staff.sig'))).status, 403);
+  equal((await handle(new Request('https://example.invalid'))).status, 405);
+  equal((await handle(post('{}', undefined, { origin: 'https://other.invalid' }))).status, 403);
+  equal((await handle(post('{}', undefined, { 'content-type': 'text/plain' }))).status, 415);
+  equal((await handle(post('{'))).status, 400);
+  equal((await handle(post('{"role":"ADMIN"}'))).status, 400);
+  equal((await handle(post('{"expectedIpv4":"::1"}'))).status, 400);
+  equal((await handle(post(' '.repeat(257), undefined, { 'content-length': '1' }))).status, 413);
+  const preflight = await handle(new Request('https://example.invalid', {
+    method: 'OPTIONS', headers: { origin: developerOrigin, 'access-control-request-method': 'POST' },
+  }));
+  equal(preflight.status, 204);
+  equal(preflight.headers.get('access-control-allow-origin'), developerOrigin);
+});
+
+Deno.test('response exposes only sanitized diagnostic observations', async () => {
+  const response = await buildHandler()(post('{"expectedIpv4":"192.0.2.4"}', undefined, {
+    'cf-connecting-ip': '192.0.2.4', 'x-forwarded-for': '192.0.2.4, 192.0.2.4', 'x-extra': 'sensitive',
+  }));
+  equal(response.status, 200);
+  equal(response.headers.get('cache-control'), 'no-store');
+  const text = await response.text();
+  for (const value of ['192.0.2.4', 'a.admin.sig', 'sensitive', 'expectedIpv4']) equal(text.includes(value), false);
+  const observation = JSON.parse(text);
+  equal(observation.trustStatus, 'PUBLIC_IPV4_TRUST_NOT_ESTABLISHED');
+  equal(observation.observations[0].matchesExpected, true);
+  equal(observation.observations[2].kind, 'multiple-or-combined');
+});
+
+Deno.test('rate limits each ADMIN and all POSTs per instance', async () => {
+  const handle = buildHandler();
+  for (let i = 0; i < 10; i++) equal((await handle(post())).status, 200);
+  equal((await handle(post())).status, 429);
+  for (let i = 11; i < 60; i++) equal((await handle(post('{}', 'invalid'))).status, 401);
+  equal((await handle(post('{}', 'invalid'))).status, 429);
+});
+
+Deno.test('production adapter only uses user Auth and reads the caller profile', async () => {
+  const source = await Deno.readTextFile(new URL('./index.ts', import.meta.url));
+  equal(source.includes('SUPABASE_SERVICE_ROLE_KEY'), false);
+  equal(source.includes('client.auth.getUser(token)'), true);
+  equal(source.includes(".eq('id', data.user.id)"), true);
+  const adapter = source.slice(source.indexOf('async authorize'));
+  equal(/\.(rpc|insert|update|upsert|delete)\s*\(/.test(adapter), false);
+});
+
+Deno.test('a slow streamed body succeeds within the deadline and an unfinished body times out', async () => {
+  const encoder = new TextEncoder();
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  const handle = buildHandler();
+  const body = new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } });
+  const response = handle(post(body));
+  stream.enqueue(encoder.encode('{'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  stream.enqueue(encoder.encode('}'));
+  stream.close();
+  equal((await response).status, 200);
+
+  let cancelled = false;
+  const unfinished = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(encoder.encode('{')); },
+    cancel() { cancelled = true; },
+  });
+  const expired = await handle(post(unfinished));
+  equal(expired.status, 408);
+  equal(await expired.json(), { code: 'BODY_TIMEOUT' });
+  equal(cancelled, true);
+});
+
+Deno.test('invalid UTF-8 and authorization exceptions produce sanitized failures', async () => {
+  const invalid = await buildHandler()(post(new Uint8Array([123, 0xff, 125])));
+  equal(invalid.status, 400);
+  equal(await invalid.json(), { code: 'INVALID_BODY' });
+  const handle = createProbeHandler({
+    allowedOrigins: new Set(),
+    authorize: () => Promise.reject(new Error('private error detail a.admin.sig')),
+  });
+  const unavailable = await handle(post());
+  equal(unavailable.status, 503);
+  equal(unavailable.headers.get('cache-control'), 'no-store');
+  equal(await unavailable.json(), { code: 'PROBE_UNAVAILABLE' });
+});
+
+Deno.test('missing headers and malformed IPv6 are classified without an expected comparison', async () => {
+  const response = await buildHandler()(post('{}', undefined, { 'cf-connecting-ip': '2001:::1', 'x-real-ip': '192.0.2.1' }));
+  const result = await response.json();
+  equal(result.observations, [
+    { name: 'cf-connecting-ip', kind: 'invalid' },
+    { name: 'x-real-ip', kind: 'ipv4', addressClass: 'documentation' },
+    { name: 'x-forwarded-for', kind: 'absent' },
+    { name: 'sb-forwarded-for', kind: 'absent' },
+  ]);
+});
+
+Deno.test('duplicate comparison properties use JSON last-value semantics', async () => {
+  const handle = buildHandler();
+  const response = await handle(post('{"expectedIpv4":"192.0.2.1","expectedIpv4":"192.0.2.2"}', undefined, {
+    'cf-connecting-ip': '192.0.2.2',
+  }));
+  const result = await response.json();
+  equal(result.observations[0].matchesExpected, true);
+  equal(result.trustStatus, 'PUBLIC_IPV4_TRUST_NOT_ESTABLISHED');
+  equal((await handle(post('{"expectedIpv4":"192.0.2.1","expectedIpv4":null}'))).status, 400);
+});
+
+Deno.test('authorization spanning rollover does not debit the next window', async () => {
+  const originalNow = Date.now;
+  let now = 1000;
+  Date.now = () => now;
+  try {
+    let finish!: (caller: { id: string; admin: boolean }) => void;
+    const handle = createProbeHandler({
+      allowedOrigins: new Set(),
+      authorize: (token) => token === 'a.slow.sig'
+        ? new Promise((resolve) => { finish = resolve; })
+        : Promise.resolve({ id: 'admin', admin: true }),
+    });
+    const pending = handle(post('{}', 'a.slow.sig'));
+    now += 60_000;
+    equal((await handle(post())).status, 200);
+    finish({ id: 'admin', admin: true });
+    const stale = await pending;
+    equal(stale.status, 429);
+    equal(stale.headers.get('retry-after'), '1');
+    for (let i = 1; i < 10; i++) equal((await handle(post())).status, 200);
+    equal((await handle(post())).status, 429);
+    now += 60_000;
+    equal((await handle(post())).status, 200);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+Deno.test('concurrent authorizations enforce independent ADMIN quotas and the 60-slot bound', async () => {
+  const originalNow = Date.now;
+  let now = 1000;
+  Date.now = () => now;
+  try {
+    let authorizations = 0;
+    const handle = createProbeHandler({
+      allowedOrigins: new Set(),
+      async authorize(token) {
+        authorizations++;
+        await Promise.resolve();
+        return { id: token, admin: true };
+      },
+    });
+    const burst = (tokens: string[]) => Promise.all(tokens.map((token) => handle(post('{}', token))));
+    for (const token of ['a.first.sig', 'a.second.sig']) {
+      const results = await burst(Array<string>(12).fill(token));
+      equal(results.filter(({ status }) => status === 200).length, 10);
+      equal(results.filter(({ status }) => status === 429).length, 2);
+    }
+    const results = await burst(Array.from({ length: 80 }, (_, i) => `a.unique${i}.sig`));
+    equal(results.filter(({ status }) => status === 200).length, 36);
+    equal(authorizations, 60);
+    now += 60_000;
+    const reset = await burst(Array.from({ length: 61 }, (_, i) => `a.reset${i}.sig`));
+    equal(reset.filter(({ status }) => status === 200).length, 60);
+    equal(authorizations, 120);
+  } finally {
+    Date.now = originalNow;
+  }
+});

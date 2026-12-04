@@ -2,7 +2,107 @@
 
 **IMPLEMENTED / MIGRATED / PARTIALLY VERIFIED**
 
-Branch `phase4/attendance`, base `c9b9137`. Existing migrations are unchanged. The owner applied the ninth migration. The owner also executed the negative live suite and submitted the rollback-only probe. This documentation freeze made no remote changes and reran no tests.
+## Phase 4B.2 local verification and future diagnostic procedure
+
+**IMPLEMENTED / LOCALLY VERIFIED.** Device GPS runtime verification remains pending.
+
+**PUBLIC_IPV4_TRUST_NOT_ESTABLISHED. Real attendance remains disabled.** Local unit tests cover client acquisition/domain behavior and the request handler with mocked authorization. Owner-provided hosted runtime evidence is recorded under Phase 4B.3 below. The nine migrated files and all Phase 4A behavioral gates below remain in force.
+
+### Phase 4B.3 B4–B5 runtime evidence
+
+The owner supplied these results for `admin-attendance-ingress-probe` on `fnb-attendance-dev` (`bxsnyhzcewnzkpcvumlo`). **B5 status is EXECUTED / PARTIALLY VERIFIED.** A dash in the exit column means the owner did not supply a process exit code.
+
+| Check | Status | Observed result | Process exit |
+| --- | --- | --- | --- |
+| B4 Auth and authorization | **PASS (5/5)** | Anonymous 401, invalid JWT 401, ADMIN 200, MANAGER 403 `ADMIN_REQUIRED`, EMPLOYEE 403 `ADMIN_REQUIRED`. | — |
+| B5.1 Independent IPv4 | **PASS** | Independent IPv4 observation obtained. | — |
+| B5.2 Baseline | **PASS** | `cf-connecting-ip` and `sb-forwarded-for` matched the independent IPv4. `x-real-ip` absent. `x-forwarded-for` multiple-or-combined. Diagnostic ID `449f3fef-d2c3-4c06-89a0-6131dfdb8aaf`. | — |
+| B5.3 Header injection | **PARTIALLY VERIFIED** | Eight requests. Two returned HTTP 403 when injecting `cf-connecting-ip`. Six returned HTTP 200 with expected CF-IP comparison results. The original script required all eight to return 200. The 403 responses provide no handler comparison. | **1** |
+| B5.4 Conflicting, combined and malformed forwarding headers | **PASS (3/3)** | Three HTTP 200 results, `BASELINE_PRESERVED`. | **0** |
+| B5.5 Alternative network | **PASS (2/2)** | Distinct IPv4 confirmed. Old network comparison false, new network comparison true. | — |
+| B5.6 Web | **PASS (tested origin)** | HTTP 200, public-candidate IPv4, `matchesExpected=true`. Diagnostic ID `6cc18adc-d1d5-4599-837b-b87ebc7db377`. | — |
+| B5.7 iPhone Expo Go | **PASS (tested path)** | HTTP 200, public-candidate IPv4, `matchesExpected=true`. Diagnostic ID `1ce8cffd-d90a-4b84-b5e1-89cdbe9b8e0d`. | — |
+| B5.8 IPv6 | **BLOCKED** | Independent IPv6 connectivity confirmed. Supabase hostname lookup returned no AAAA record. Forced IPv6 curl reported `HTTP 000` with no hosted HTTP response. | **6** |
+| B5.9 Rate limit | **OBSERVED** | Ten HTTP 200 responses followed by HTTP 429 on request 11, `Retry-After: 55` seconds. This is a runtime observation, with no global rate-limit guarantee. | **0** |
+
+### Phase 4B.3 B6 ingress trust decision
+
+**PUBLIC_IPV4_TRUST_NOT_ESTABLISHED.** `CF-Connecting-IP` remains the primary candidate. The observed results establish behavior on the tested requests. They leave the hosted ingress integrity guarantee unresolved. The verifier remains blocked and no fallback is permitted to `X-Real-IP`, `X-Forwarded-For`, `Sb-Forwarded-For` or a client-reported IP.
+
+- Cloudflare documents the edge-to-origin header and Worker and Pseudo IPv4 exceptions. Supabase documents `Sb-Forwarded-For` for its Auth rate-limit use case. Neither reference supplies a hosted Edge Function integrity guarantee for this deployment. [Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/) · [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits)
+- Duplicate wire headers, requests from disallowed browser origins and Android remain **NOT TESTED**. Hosted IPv6 is **BLOCKED**. Combined header observations do not reveal original wire-level duplicate counts. The observed quota applies to the runtime exercised and is not established globally.
+- Supabase gateway logs may retain ingress IP metadata. IPv4 equality indicates a matching observed egress and does not establish physical Wi-Fi association. No production attendance acceptance follows from B4–B5. Real attendance remains disabled. [Supabase log field reference](https://supabase.com/docs/guides/observability/log-field-reference)
+
+After the F4B.2-01 through F4B.2-06 source review corrections, TypeScript and ESLint passed, Jest recorded **144 PASS / 33 SKIPPED / 0 FAIL**, and Deno 2.9.8 frozen check, lint and probe tests recorded **11 PASS / 0 FAIL**. Tests cover mocked background transitions, timeouts, caller abort, slow and invalid request bodies, quota rollover and concurrent authorization. The source guard inspects the local adapter. Neither test type establishes live Auth/RLS behavior or ingress provenance. Actual account-switch cancellation needs a caller that binds an AbortController to the SessionProvider user and intent. The previous offline Web export bundled 919 modules and Expo Doctor recorded **19/20**. Those two gates were not rerun for these corrections. The GPS foundation has no attendance route.
+
+The Vietnamese source strings passed strict UTF-8 decoding. Windows PowerShell 5.1 default `Get-Content` reproduced the mojibake, and `Get-Content -Encoding UTF8` read the same source correctly. Use explicit UTF-8 for review source and bundle exports. The source strings were preserved.
+
+### Phase 4B.3 B5.6/B5.7 — historical client harness procedure
+
+The former route `/ingress-diagnostics` required a development bundle, the development project URL (`bxsnyhzcewnzkpcvumlo.supabase.co`), and an ADMIN profile matching the authenticated session UID. The following records the procedure used before B7.1 removed the route.
+
+1. **B5.6 Web** — Run `npx expo start --web`. Sign in as ADMIN at the exact origin printed by Expo, then navigate to that origin plus `/ingress-diagnostics` in the same browser. The exact scheme, host and port must already be allowed by the deployed probe's CORS configuration. Press **Chạy chẩn đoán** once.
+2. **B5.7 iPhone** — Run `npx expo start --go`. Connect the iPhone and development machine to the same reachable LAN, scan the Expo Go QR code, and sign in as ADMIN. Open the Expo Go development URL printed by Metro with `/--/ingress-diagnostics` appended, for example `exp://<metro-host>:<port>/--/ingress-diagnostics`. Use the actual Metro address, and open it as a link on the iPhone. Press **Chạy chẩn đoán** once.
+3. Record only platform, network label, HTTP status, diagnostic ID, sanitized observations and trust status. Expected success is HTTP 200 and `PUBLIC_IPV4_TRUST_NOT_ESTABLISHED`. A mismatch or non-IPv4 observation is diagnostic data. A Web CORS block may hide the HTTP status, so the UI shows a generic transport error. If CORS prevents testing, record the blocker and leave the Edge configuration unchanged.
+4. When the harness is no longer needed, remove `app/ingress-diagnostics.tsx`, `src/phase4/IngressDiagnosticScreen.tsx`, `src/phase4/ingressDiagnosticContract.ts`, `src/phase4/ingressDiagnosticService.ts`, `src/styles/ingressDiagnostic.styles.ts` and `tests/phase4b.ingressDiagnostic.test.ts`. Restart Metro with `npx expo start --clear` and verify the route no longer opens. Retire the deployed probe separately under its existing owner-approved removal procedure.
+
+The app fetches the comparison from ipify only after the explicit button press and sends it as `expectedIpv4` on the probe request. It does not render or persist the raw value. ipify and Supabase necessarily receive network information, and browser developer tools can expose HTTP traffic, including request bodies and authorization headers. Do not share network captures or browser traces. The owner completed B5.6 and B5.7 as recorded above.
+
+### Phase 4B.3 B7 cleanup and verification
+
+**Phase 4B.3 COMPLETED WITH DOCUMENTED LIMITATIONS.** B5 remains **EXECUTED / PARTIALLY VERIFIED**. IPv4 verifier activation is **BLOCKED** and real attendance remains **DISABLED**.
+
+**B7.1 LOCAL CLEANUP COMPLETE.** B7.1 removed the six harness files listed above, the deployable probe and its configuration stanza. All six original probe files were hashed and matched against their archived copies before deletion, then verified again against [SHA256SUMS](archive/phase4b3/ingress-probe/SHA256SUMS). No active source references remained. Typecheck and ESLint passed. The B7.1 Jest regression recorded **144 PASS / 33 SKIPPED / 0 FAIL** across 21 passed and 6 skipped suites. The historical harness run had **152 PASS / 33 SKIPPED / 0 FAIL**, including the eight now-removed harness tests. The historical Deno probe count was **11 PASS / 0 FAIL** and was not rerun against the archive. Offline Expo Web export passed with 919 modules, with no diagnostic route, screen or probe identifiers in the emitted JS, HTML or JSON. B7.1 verification was local.
+
+**B7.2 REMOTE CLEANUP COMPLETE.** The owner confirmed that the Supabase Dashboard for `fnb-attendance-dev` (`bxsnyhzcewnzkpcvumlo`) showed exactly three remaining Edge Functions, `admin-create-employee`, `admin-map-tiles`, and `admin-places-proxy`. The owner confirmed removal of `admin-attendance-ingress-probe`, `ATTENDANCE_PROBE_PUBLISHABLE_KEY`, and `ATTENDANCE_PROBE_WEB_ORIGINS`, and confirmed that `GEOAPIFY_API_KEY` and `TILE_TOKEN_SECRET` remain present. The owner reported HTTP 404, `Diagnostic endpoint retirement: PASS`, and exit code **0** for the endpoint retirement test.
+
+**B7.3 WEB REGRESSION COMPLETE.** The owner reported **8/8 PASS**.
+
+1. ADMIN login
+2. Branch directory
+3. Branch map loading
+4. Address search
+5. Employee directory
+6. Shift directory
+7. Work schedules
+8. Removed `/ingress-diagnostics` route is no longer accessible
+
+Checkpoint validation passed typecheck, lint, Jest (144 passed, 33 skipped), offline Expo Web export and its diagnostic-reference scan, and all six archive checksums. The nine migrations and the three Phase 2 function directories and configuration are unchanged from `af4bf0b`.
+
+B7.2 and B7.3 are owner-provided evidence. Codex performed local checkpoint validation only. Post-cleanup device regression, employee creation at runtime, hosted IPv6 acceptance, and full CORS security verification remain unverified.
+
+### Historical owner-approved development procedure
+
+This procedure records the retired diagnostic window. The development endpoint has been removed.
+
+1. Review the full function-local source and lockfile. Obtain separate approval to deploy and execute the probe on `fnb-attendance-dev` only. Confirm the Auth signing configuration, gateway JWT compatibility, exact routes in scope, platform-log access and retention. Configure the publishable key and only the approved exact Web origins. Verify ADMIN self-read with the existing policy. A failure blocks the probe without any RLS change.
+2. On company Wi-Fi and another network, including cellular if available, determine the public IPv4 independently on the same device and connection close to the time of the diagnostic request. Use that IP only as the comparison input. Record sanitized match/classification outcomes and a correlation ID. An IPv6-only result should be classified without a forced IPv4 match.
+3. Use the standard project-hosted URL first. Repeat for separately approved alternate routes actually configured, if any. Exercise normal requests, no comparison, each fixed forwarding header with documentation-range synthetic values, conflicting headers, duplicate/combined values and malformed values. Header handling varies by client, proxy and runtime. Confirm that caller-supplied values cannot produce a false match for the ingress candidate on the tested route. A match for a fallback header grants no trust. Include Desktop Web, narrow Web and iOS Expo Go when available. Android remains untested until a device is available.
+4. Check anonymous, invalid/expired, EMPLOYEE and MANAGER denial, ADMIN success and a rate-limited response on the same instance. None of these calls should write application data. Do not infer global limits or untested ingress behavior from one instance or route.
+5. End the diagnostic window, remove the deployed function through the owner-approved procedure, verify that the route stops serving the probe and remove probe-only configuration. Retain sanitized findings only. Obtain Supabase confirmation about ingress guarantees before using any candidate for attendance.
+
+Example for a later approved PowerShell 7 session. Obtain the user's short-lived JWT from the owner's authenticated development session and enter it in the masked prompt. Do not paste it into a command argument, save it in a file or enable HTTP tracing. The publishable key is entered locally. Output contains only the status and, on success, the sanitized probe response.
+
+```powershell
+$probeToken = Read-Host 'Development user access token' -MaskInput
+$probeKey = Read-Host 'Development publishable key' -MaskInput
+$probeExpected = Read-Host 'Independent comparison IPv4 (blank to omit)'
+try {
+  $probeHeaders = @{ Authorization = "Bearer $probeToken"; apikey = $probeKey }
+  $probeBody = if ($probeExpected) { @{ expectedIpv4 = $probeExpected } } else { @{} }
+  $probeResult = Invoke-WebRequest -Method Post -SkipHttpErrorCheck -MaximumRedirection 0 `
+    -Uri 'https://bxsnyhzcewnzkpcvumlo.supabase.co/functions/v1/admin-attendance-ingress-probe' `
+    -Headers $probeHeaders -ContentType 'application/json' -Body ($probeBody | ConvertTo-Json -Compress)
+  $probeResult.StatusCode
+  if ($probeResult.StatusCode -eq 200) { $probeResult.Content }
+} finally {
+  Remove-Variable probeToken, probeKey, probeExpected, probeHeaders, probeBody, probeResult -ErrorAction SilentlyContinue
+}
+```
+
+To exercise the header cases during that window, use only TEST-NET values such as `192.0.2.11` and `198.51.100.22`. Use a combined value for the list case. Record duplicate wire fields as **NOT RUN** if the client cannot send them separately. The successful probe response confirms how the runtime represented that request. It does not establish what every ingress path guarantees.
+
+Branch `phase4/attendance`, base `c9b9137`. Existing migrations are unchanged. The owner applied the ninth migration. The owner also executed the negative live suite and submitted the rollback-only probe. The Phase 4A documentation freeze made no remote changes and reran no tests.
 
 ## Owner-confirmed development evidence
 

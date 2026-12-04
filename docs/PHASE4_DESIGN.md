@@ -2,6 +2,65 @@
 
 **Status: IMPLEMENTED / MIGRATED / PARTIALLY VERIFIED.**
 
+## Phase 4B.1 review and Phase 4B.2 local foundation
+
+The 4B.1 design review concluded **APPROVE WITH CHANGES** for the GPS foundation and isolated ADMIN probe. Phase 4B.2 is **IMPLEMENTED / LOCALLY VERIFIED**. Device GPS runtime verification remains pending. IPv4 provenance remains **PUBLIC_IPV4_TRUST_NOT_ESTABLISHED**. Real attendance remains disabled.
+
+- Expo Location is declared as `~58.0.24` and locked at `58.0.24`. Expo, Router and Network retain the baseline resolutions of `58.1.0`, `58.0.33` and `58.0.6`. SDK 58 includes Location in Expo Go. Native permission copy in a future standalone binary depends on that binary's configuration. [Expo Location SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/location/)
+- `src/phase4/location.ts` exposes `acquireForegroundGps(signal)`. Call it from an explicit action using an AbortController owned by the consumer. Bind the controller to the SessionProvider user and current intent. Abort the previous controller on account/intent change, replacement or unmount. F4B.2-01/02 moved monitoring to operation start. Actual backgrounding, Web page hiding or caller abort permanently invalidates the operation. Native `inactive` is tolerated during the interactive permission flow. If a granted dialog resolves while native state is still inactive, the service waits up to two seconds for foreground to resume. The interactive prompt itself has no timer. Permission lookup and native service availability each have a five-second timeout. The fix retains its 20-second timeout. Each stage cleans up its timer, and the operation removes its state and abort listeners when done. A late native result cannot start another stage or produce a sample after invalidation. Reduced iOS and coarse Android permission produce a specific error when Expo exposes those details. Web needs a secure context and browser permission, and service availability and accuracy authorization details vary. [Web Geolocation](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation_API)
+- `gpsValidation.ts` accepts explicit policy, issue time and decision time in epoch milliseconds. V1 accepts finite coordinates, strictly positive accuracy through 30 m, samples at or after issue time and no older than 30 seconds at decision, and rejects future samples and `mocked=true`. Missing or false mock indicators do not authenticate location. Haversine uses 6,371,000 m, longitude wraparound and a clamped intermediate. Geofence checks unrounded distance plus accuracy against the branch radius, inclusively. These are client-side utilities. PostgreSQL remains the future authoritative decision point.
+- `networkStatus.ts` exposes advisory connection, internet reachability and network type where reported. Phase 2 Wi-Fi/ipify configuration remains independent. A network label or client-reported IP establishes no attendance evidence.
+
+### Diagnostic IPv4 policy
+
+The [archived IPv4 classifier](archive/phase4b3/ingress-probe/ipv4.ts.txt) accepts canonical single dotted-decimal IPv4 for syntax checks. Leading zeros, whitespace, lists, CIDR and ports are invalid for single-address comparison. IPv6 and mapped IPv6 are classified separately. For future IPv4 eligibility, the implementation excludes every block in the reviewed IANA special-purpose registry, taking the broader prefix where entries overlap, and multicast. This deliberately excludes special-use anycast entries even where IANA marks them globally reachable.
+
+| Excluded prefixes | Scope |
+| --- | --- |
+| `0/8`, `127/8`, `169.254/16` | This network, loopback, link-local |
+| `10/8`, `172.16/12`, `192.168/16`, `100.64/10` | Private and shared CGNAT |
+| `192.0.0/24`, `192.31.196/24`, `192.52.193/24`, `192.88.99/24`, `192.175.48/24` | Protocol and other special services |
+| `192.0.2/24`, `198.51.100/24`, `203.0.113/24`, `198.18/15` | Documentation and benchmarking |
+| `224/4`, `240/4` | Multicast, reserved, limited broadcast and possible Cloudflare Pseudo IPv4 |
+
+`public-candidate` means syntax and range eligibility only. The probe can compare documentation-range IPv4 for diagnostics. It cannot establish provenance. Candidate headers are limited to `cf-connecting-ip`, `x-real-ip`, `x-forwarded-for` and `sb-forwarded-for`. Fetch Headers may combine or normalize values before application code sees them. A comma is classified as `multiple-or-combined`. No inference about wire-level field counts is made. [IANA IPv4 Special-Purpose Registry](https://www.iana.org/assignments/iana-ipv4-special-registry) · [Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
+
+### ADMIN ingress probe
+
+`POST application/json` accepts only `{}` or `{"expectedIpv4":"192.0.2.1"}`, with at most 256 streamed bytes and a three-second body read limit. Success returns `diagnosticId`, `trustStatus: PUBLIC_IPV4_TRUST_NOT_ESTABLISHED`, and fixed header observations. Each observation has a name and a kind, with address class for IPv4 and boolean `matchesExpected` only for a single canonical IPv4 and supplied comparison. The probe never echoes the IP or body. Responses use `Cache-Control: no-store`. Exact Web origins come from optional `ATTENDANCE_PROBE_WEB_ORIGINS`. Preflight permits POST and the Auth/client headers only. Originless native and CLI requests still require authentication.
+
+The retired function config set `verify_jwt = true` as the gateway layer. The handler additionally uses `getUser(token)` and reads only the caller's own role through RLS with a caller JWT and `ATTENDANCE_PROBE_PUBLISHABLE_KEY`. The Phase 1 self-read policy uses `id = auth.uid()`. Owner-reported B4 observed all five expected HTTP outcomes on the deployed development probe. A failed gateway or self-read check blocks diagnostics. The adapter is restricted to the development project URL and takes no service-role credential. [B4–B5 runtime evidence](PHASE4_ACCEPTANCE.md#phase-4b3-b4b5-runtime-evidence) · [Authorization headers](https://supabase.com/docs/guides/functions/auth-headers)
+
+### Phase 4B.3 B6 production trust boundary
+
+B5 is **EXECUTED / PARTIALLY VERIFIED**. Baseline, alternate-network, Web and iPhone comparisons support `CF-Connecting-IP` as the primary candidate on the paths observed. B5.3 remains partial with two HTTP 403 responses, six expected HTTP 200 comparisons and original script exit code 1. The reason for the two denials was not established. Hosted IPv6 was blocked at hostname resolution for the forced IPv6 request. Duplicate wire headers, disallowed Web origins and Android remain untested. The 429 observed in B5.9 is runtime-scoped evidence.
+
+**PUBLIC_IPV4_TRUST_NOT_ESTABLISHED.** The authoritative overwrite/preservation guarantee for all intended hosted ingress routes remains unresolved. Cloudflare documents its own header semantics, Supabase Auth documents `Sb-Forwarded-For` for Auth rate limiting, and Supabase observability describes fields that can be captured. Those contracts do not establish provenance on the actual attendance finalization request. Do not fall back to `X-Real-IP`, `X-Forwarded-For`, `Sb-Forwarded-For` or a client-reported IP. A matching egress address does not establish physical Wi-Fi association. Keep IPv4 verifier activation blocked and real attendance disabled. Gateway logs may retain IP metadata. [Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/) · [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits) · [Supabase log field reference](https://supabase.com/docs/guides/observability/log-field-reference)
+
+B7.1 retired the local probe, its configuration stanza and the client harness. The probe contracts above describe the historical implementation. The original probe files are preserved in a checksum-verified review archive outside the deployable function tree. B7.2 is complete based on owner-confirmed remote retirement and secret cleanup. B7.3 is complete based on the owner-reported 8/8 Web regression. Phase 4B.3 is **COMPLETED WITH DOCUMENTED LIMITATIONS**. Phase 4B.4 is ready for design review with IPv4 verifier activation blocked and real attendance disabled. [Archived source](archive/phase4b3/ingress-probe/README.md) · [B7 cleanup and verification](PHASE4_ACCEPTANCE.md#phase-4b3-b7-cleanup-and-verification)
+
+F4B.2-03 binds both quota checks to the window in which the POST passed route and origin checks and was admitted. An allowed POST starts a 60-second window when no active window exists. Up to 60 POSTs are admitted before authorization, including requests with invalid credentials. Within that same window, the first 10 successfully authorized POSTs per ADMIN UID can proceed to body validation. If ADMIN authorization finishes at or after expiry, the handler responds with 429 and a one-second `Retry-After`; the new window is untouched. Exhausted quotas in an active window return the remaining window time in seconds, rounded up. Only the active window map is retained, with at most 60 UID entries because each entry consumes an admitted POST. Windows and limits are independent across runtime isolates.
+
+F4B.2-04 keeps standard `JSON.parse` last-value semantics for duplicate `expectedIpv4` properties. The final value must satisfy the same canonical syntax validation. Parsing runs after identity and role checks, and the field affects only the optional diagnostic comparison. There is no path from that field to evidence issuance or attendance state.
+
+The probe has no application logging or persistent IP storage. Platform gateway logs may retain ingress headers. Confirm retention, access and any drains before opening a temporary diagnostic window. [Supabase log field reference](https://supabase.com/docs/guides/observability/log-field-reference)
+
+### Future 4B.4 contract
+
+```text
+public.attendance_issue(p_actor_uid uuid, p_idempotency_key uuid,
+  p_schedule_id uuid, p_action text, p_nonce_digest bytea,
+  p_nonce_key_version integer) → jsonb
+public.attendance_finalize_gps_ipv4(p_actor_uid uuid, p_idempotency_key uuid,
+  p_schedule_id uuid, p_action text, p_challenge_id uuid, p_nonce bytea,
+  p_invocation_id uuid, p_gps_latitude double precision,
+  p_gps_longitude double precision, p_gps_accuracy_m double precision,
+  p_gps_sample_at timestamptz, p_gps_mocked boolean,
+  p_observed_public_ipv4 inet, p_ip_observed_at timestamptz) → jsonb
+```
+
+A new migration must store the immutable nonce key version and bind IP evidence to the exact finalization invocation. Edge derives a versioned, domain-separated HMAC-SHA256 nonce over unambiguous project/actor/key/schedule/action encoding. Preserve prior keys for pending challenges and supported retries. A single DB transaction must lock in the 4A order, recheck actor, schedule, branch, assignment, policy, challenge and verifier state, and re-evaluate GPS age and the proposed 10-second IP observation age after lock waits. The IP observation must come from the actual finalization request on a verified ingress. It may not be reused from an earlier invocation. Preserve terminal idempotency and all four mandatory factors. Restrict the legacy finalize path, private-table DML and helper grants in that migration. Any future service-role credential remains privileged even when its RPC contract is narrowly scoped.
+
 The owner confirms the ninth migration was applied to fnb-attendance-dev on PostgreSQL 17.12 and verified the catalog. All nine migrations are now immutable. Owner live negative-path passed 8/8 with exit code 0, and scoped post-rollback counts were zero across 9/9 checks. Independent probe assertion confirmation and positive behavioral acceptance remain pending. Real attendance remains disabled. Phase 4B design and implementation may proceed separately, with unresolved Phase 4A gates required before real attendance activation. See [owner evidence and execution plan](PHASE4_ACCEPTANCE.md).
 
 ## Schema and compatibility

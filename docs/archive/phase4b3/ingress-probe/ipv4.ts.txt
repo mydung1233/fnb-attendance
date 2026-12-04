@@ -1,0 +1,55 @@
+const ipv4Pattern = /^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/;
+
+export function parseCanonicalIpv4(value: string): string | null {
+  if (value.length > 15 || value !== value.trim() || !ipv4Pattern.test(value)) return null;
+  return value.split('.').every((octet) => Number(octet) <= 255) ? value : null;
+}
+
+const specialRanges = [
+  ['0.0.0.0', 8, 'this-network'],
+  ['10.0.0.0', 8, 'private'], ['172.16.0.0', 12, 'private'], ['192.168.0.0', 16, 'private'],
+  ['100.64.0.0', 10, 'shared'], ['127.0.0.0', 8, 'loopback'], ['169.254.0.0', 16, 'link-local'],
+  ['192.0.0.0', 24, 'protocol'], ['192.31.196.0', 24, 'protocol'], ['192.52.193.0', 24, 'protocol'],
+  ['192.88.99.0', 24, 'protocol'], ['192.175.48.0', 24, 'protocol'],
+  ['192.0.2.0', 24, 'documentation'], ['198.51.100.0', 24, 'documentation'],
+  ['203.0.113.0', 24, 'documentation'], ['198.18.0.0', 15, 'benchmark'],
+  ['224.0.0.0', 4, 'multicast'], ['240.0.0.0', 4, 'reserved-or-pseudo'],
+] as const;
+
+function toInteger(ip: string): number {
+  return ip.split('.').reduce((value, octet) => value * 256 + Number(octet), 0);
+}
+
+export function classifyIpv4(value: string) {
+  const ip = parseCanonicalIpv4(value);
+  if (!ip) return null;
+  const address = toInteger(ip);
+  const range = specialRanges.find(([start, bits]) =>
+    address >>> (32 - bits) === toInteger(start) >>> (32 - bits)
+  );
+  return range?.[2] ?? 'public-candidate';
+}
+
+export const diagnosticHeaders = ['cf-connecting-ip', 'x-real-ip', 'x-forwarded-for', 'sb-forwarded-for'] as const;
+
+type HeaderObservation =
+  | { kind: 'absent' | 'multiple-or-combined' | 'mapped-ipv6' | 'ipv6' | 'invalid' }
+  | { kind: 'ipv4'; addressClass: NonNullable<ReturnType<typeof classifyIpv4>>; matchesExpected?: boolean };
+
+export function classifyHeader(value: string | null, expected?: string): HeaderObservation {
+  if (value === null) return { kind: 'absent' };
+  if (value.includes(',')) return { kind: 'multiple-or-combined' };
+  const addressClass = classifyIpv4(value);
+  if (addressClass) {
+    return { kind: 'ipv4', addressClass, ...(expected === undefined ? {} : { matchesExpected: value === expected }) };
+  }
+  if (value.length <= 45 && value.includes(':') && /^[a-fA-F0-9:.]+$/.test(value)) {
+    try {
+      const { hostname } = new URL(`http://[${value}]/`);
+      return { kind: hostname.startsWith('[::ffff:') ? 'mapped-ipv6' : 'ipv6' };
+    } catch {
+      // The URL parser validates bracketed IPv6 syntax.
+    }
+  }
+  return { kind: 'invalid' };
+}

@@ -1,0 +1,120 @@
+import { classifyHeader, diagnosticHeaders, parseCanonicalIpv4 } from './ipv4.ts';
+
+const MAX_BODY_BYTES = 256;
+const WINDOW_MS = 60_000;
+const ENDPOINT_LIMIT = 60;
+const ADMIN_LIMIT = 10;
+
+type Dependencies = {
+  authorize: (token: string) => Promise<{ id: string; admin: boolean } | null>;
+  allowedOrigins: ReadonlySet<string>;
+};
+
+async function readBody(request: Request): Promise<unknown> {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    throw new Error('UNSUPPORTED_MEDIA_TYPE');
+  }
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('INVALID_BODY');
+  const bytes = new Uint8Array(MAX_BODY_BYTES);
+  let size = 0;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, 3_000);
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (timedOut) throw new Error('BODY_TIMEOUT');
+      if (done) break;
+      if (size + value.length > bytes.length) {
+        void reader.cancel().catch(() => {});
+        throw new Error('BODY_TOO_LARGE');
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+    // Standard JSON last-value semantics apply to the optional diagnostic comparison only.
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)));
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
+  }
+}
+
+export function createProbeHandler({ authorize, allowedOrigins }: Dependencies) {
+  let quota = { endsAt: 0, endpointHits: 0, adminHits: new Map<string, number>() };
+
+  return async (request: Request): Promise<Response> => {
+    const origin = request.headers.get('origin');
+    const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
+    const json = (status: number, body: object) => Response.json(body, { status, headers });
+    if (origin !== null) {
+      if (!allowedOrigins.has(origin)) return json(403, { code: 'ORIGIN_DENIED' });
+      headers.set('Access-Control-Allow-Origin', origin);
+    }
+    if (request.method === 'OPTIONS' && origin !== null &&
+        request.headers.get('access-control-request-method') === 'POST') {
+      headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      headers.set('Access-Control-Allow-Headers', 'authorization, apikey, content-type, x-client-info');
+      headers.set('Vary', 'Origin, Access-Control-Request-Method');
+      return new Response(null, { status: 204, headers });
+    }
+    if (request.method !== 'POST') {
+      headers.set('Allow', 'POST, OPTIONS');
+      return json(405, { code: 'METHOD_NOT_ALLOWED' });
+    }
+
+    const now = Date.now();
+    if (now >= quota.endsAt) {
+      quota = { endsAt: now + WINDOW_MS, endpointHits: 0, adminHits: new Map() };
+    }
+    const admittedThrough = quota.endsAt;
+    const limited = () => {
+      headers.set('Retry-After', String(Math.max(1, Math.ceil((admittedThrough - Date.now()) / 1000))));
+      return json(429, { code: 'RATE_LIMITED' });
+    };
+    if (quota.endpointHits >= ENDPOINT_LIMIT) return limited();
+    quota.endpointHits++;
+    const token = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(
+      request.headers.get('authorization') ?? '',
+    )?.[1];
+    if (!token || token.length > 8192) return json(401, { code: 'AUTH_REQUIRED' });
+    let caller: Awaited<ReturnType<typeof authorize>>;
+    try {
+      caller = await authorize(token);
+    } catch {
+      return json(503, { code: 'PROBE_UNAVAILABLE' });
+    }
+    if (!caller) return json(401, { code: 'AUTH_REQUIRED' });
+    if (!caller.admin) return json(403, { code: 'ADMIN_REQUIRED' });
+    // Never charge an authenticated ADMIN to a window different from POST admission.
+    if (Date.now() >= admittedThrough || quota.endsAt !== admittedThrough) return limited();
+    const hits = quota.adminHits.get(caller.id) ?? 0;
+    if (hits >= ADMIN_LIMIT) return limited();
+    quota.adminHits.set(caller.id, hits + 1);
+
+    let body: unknown;
+    try {
+      body = await readBody(request);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'UNSUPPORTED_MEDIA_TYPE') return json(415, { code });
+      if (code === 'BODY_TOO_LARGE') return json(413, { code });
+      if (code === 'BODY_TIMEOUT') return json(408, { code });
+      return json(400, { code: 'INVALID_BODY' });
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).some((key) => key !== 'expectedIpv4')) return json(400, { code: 'INVALID_BODY' });
+    const expected = (body as { expectedIpv4?: unknown }).expectedIpv4;
+    if (expected !== undefined && (typeof expected !== 'string' || !parseCanonicalIpv4(expected))) {
+      return json(400, { code: 'INVALID_EXPECTED_IPV4' });
+    }
+    return json(200, {
+      diagnosticId: crypto.randomUUID(),
+      trustStatus: 'PUBLIC_IPV4_TRUST_NOT_ESTABLISHED',
+      observations: diagnosticHeaders.map((name) => ({ name, ...classifyHeader(request.headers.get(name), expected) })),
+    });
+  };
+}
