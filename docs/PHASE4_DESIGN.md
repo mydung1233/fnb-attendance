@@ -45,7 +45,38 @@ F4B.2-04 keeps standard `JSON.parse` last-value semantics for duplicate `expecte
 
 The probe has no application logging or persistent IP storage. Platform gateway logs may retain ingress headers. Confirm retention, access and any drains before opening a temporary diagnostic window. [Supabase log field reference](https://supabase.com/docs/guides/observability/log-field-reference)
 
-### Future 4B.4 contract
+### Phase 4B.4B disabled database boundary
+
+**Phase 4B.4B: IMPLEMENTED LOCALLY / SOURCE REVIEWED / RUNTIME ACCEPTANCE PENDING.** Independent R3 review recorded **NEW-01–03: SOURCE CORRECTIONS ACCEPTED.** **OWN-01–03: SOURCE CORRECTIONS ACCEPTED.** **OWN-04: OPEN.** **HCV: COMPLETED WITH DOCUMENTED LIMITATIONS.** **Migration deployment: NOT AUTHORIZED.**
+
+Static assertions passed locally and executable harness sources are prepared. Native fixture preparation, SQL execution, isolated PostgreSQL 17 rehearsal, forced rollback, concurrency and revised hosted preflight are **NOT RUN**. The actual migration principal and hosted role creation, ownership transfer and temporary-access cleanup remain unverified. Maintenance interruption approval and separate deployment authorization remain pending.
+
+The proposed tenth migration is one transactional SQL statement with a three-second lock timeout per acquisition. It contains no explicit transaction control. This preserves the Supabase migration runner's transaction and history-write boundary. The migration restores its local settings on success. A failed assertion, lock acquisition, or restricting drop aborts the statement.
+
+- Remove the exact legacy `attendance_submit(uuid, uuid, uuid, text, bytea, bytea)` with `RESTRICT` after revoking its callable grants. Preserve the existing read RPCs and their authenticated access. Preserve the owner and body of `attendance_close_overdue(uuid)` while revoking application-role execution, including `service_role`. No replacement submission RPC, maintenance login, or scheduler is added.
+- Backfill five context columns with a volatile sequence default and remove that default before publication. This leaves existing update-trigger audit timestamps intact. Row-local triggers stamp inserts, advance on security-relevant updates, and ignore caller-supplied tokens. Coverage is profile role and identity, employee identity/active/start date, branch identity/active/geofence/Wi-Fi configuration, assignment identity/employee/branch/dates, and schedule identity/employee/branch/shift/date/status/times. Names, notes, audit timestamps and display snapshots alone do not advance versions. Existing Phase 2/3 mutation functions are preserved. Schedule wildcard reads can include the new non-secret token.
+- Preserve V1 nonce digests and the existing non-null digest uniqueness. V2 requires a null digest and has no issuer or finalizer. Legacy pending rows remain inert and retain their original protocol and state. The challenge history trigger permits only initial consumption without any change to the challenge binding. Policy publication takes the singleton lock and advances its epoch before policy insertion. Failed inserts roll back the epoch update. Sequence gaps are expected.
+- The control singleton and all verifier identities are constrained disabled. Existing verifier identifiers and evidence relations are preserved. The new control table has RLS enabled and no application policies. No ingress approval or enabled verifier is seeded. The restricted non-login `attendance_boundary_owner` owns only the singleton, sequence, and three new trigger functions. It retains private schema USAGE and no CREATE or privileges on existing application tables. The migration checks owners, direct and effective grants, role attributes and memberships, RLS, function signatures and trigger bindings.
+
+### Hosted ownership compatibility
+
+The original zero-membership assertion remains the invariant for the guarded IPv4-loopback PostgreSQL 15 fixture running as its database-owning superuser. PostgreSQL 17 hosted `postgres` is a non-superuser creator. PostgreSQL automatically grants that creator an administrative membership from the bootstrap superuser, which the creator cannot remove. The approved PostgreSQL 17 branch requires effective `postgres`, either directly or through a `cli_login_postgres` session. That login must have LOGIN without SUPERUSER, INHERIT, CREATEROLE, CREATEDB, REPLICATION, or BYPASSRLS. Exactly one direct grant for the login and creator pair is required, with grantor OID 10, ADMIN false, INHERIT false, and SET true. Other versions or principal combinations abort. HCV.1, HCV.2 and HCV.4.3 verify the bootstrap identity, exact direct grant and full login attributes at the time of the owner's SQL Editor observation. **HCV COMPLETED WITH DOCUMENTED LIMITATIONS.** HCV.4.3 recorded **8/8 PASS**. The actual migration connection remains **UNVERIFIED** and future managed-login configuration remains outside the observation. [Owner evidence and execution gates](PHASE4_ACCEPTANCE.md#hosted-ownership-revision-evidence)
+
+R3 makes the legitimate PG17 fixture bindings explicit and adds a separate IPv4-loopback preparation path for an attested disposable database owned by non-superuser `postgres`. The owner must independently authorize the native OID-10 bootstrap connection. The hosted inventory explicitly includes `cli_login_postgres` independently of the current connection and keeps its read-only transaction. Static source checks cover the preparation, rollback harness and inventory. Native preparation, execution, forced rollback and concurrency remain **NOT RUN** and OWN-04 stays open. [R3 fixture review](PHASE4_ACCEPTANCE.md#phase-4b4b3-r3-fixture-review)
+
+Trust `postgres`, explicitly approved migration principals able to assume it, and platform administrators for database administration. Business ADMIN, `anon`, `authenticated`, `service_role`, `authenticator`, and future runtime producers remain outside that boundary. ADMIN OPTION allows `postgres` to recover role access by granting membership options. The dedicated owner restricts ordinary trigger execution and runtime access. It does not isolate these objects from the trusted administrator.
+
+The PostgreSQL 17 path verifies the bootstrap superuser at OID 10 and an empty creator self-grant setting. It captures exactly one automatic row for owner → `postgres`, granted by the bootstrap identity, with ADMIN true, INHERIT false and SET false. It creates a separate creator-granted SET-only membership and checks that the original row did not change. With temporary schema CREATE it transfers exactly five objects after seeding, attaching triggers, and removing built-in PUBLIC EXECUTE. It then revokes CREATE and revokes only the creator's grant using grantor-qualified RESTRICT. The final bootstrap tuple must match the captured row. No runtime membership or administrative path is permitted. [Grant options](https://www.postgresql.org/docs/17/sql-grant.html) · [Grantor-scoped revoke](https://www.postgresql.org/docs/17/sql-revoke.html)
+
+**Activation remains blocked.** `PUBLIC_IPV4_TRUST_NOT_ESTABLISHED`. GPS, `PUBLIC_IPV4`, `FACE_1_TO_1`, and `LIVENESS` remain mandatory. No untrusted IP fallback is permitted and real attendance remains disabled. The database boundary does not establish hosted producer credential isolation. [Proposed migration](../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql) · [4B.4B validation and deployment gates](PHASE4_ACCEPTANCE.md#phase-4b4b-disabled-boundary-verification)
+
+### Approved 4B.4A-R future contract
+
+Use an actor-bound random challenge UUID as a correlation handle. V2 binds actor, idempotency key, schedule, action, protocol, issuance policy, and the versioned context. V2 has no nonce digest or signing key. Pending retries retain the same eligible challenge and expiry. Terminal replay returns the original receipt without reconciliation. A future atomic finalizer must recheck all four factors and policy after waits and at its final decision fence. A trusted IPv4 observation must come from that same invocation and be at most ten seconds old. Separate execute-only issuers, finalizers, provider intake, and maintenance identities require proven runtime isolation before any operational access. `service_role` is excluded from this design.
+
+### Historical 4B.4 proposal before the 4B.4A-R revision
+
+**Superseded proposal.** The signatures and HMAC design below are historical and must not be used as implementation requirements.
 
 ```text
 public.attendance_issue(p_actor_uid uuid, p_idempotency_key uuid,
@@ -63,7 +94,11 @@ A new migration must store the immutable nonce key version and bind IP evidence 
 
 The owner confirms the ninth migration was applied to fnb-attendance-dev on PostgreSQL 17.12 and verified the catalog. All nine migrations are now immutable. Owner live negative-path passed 8/8 with exit code 0, and scoped post-rollback counts were zero across 9/9 checks. Independent probe assertion confirmation and positive behavioral acceptance remain pending. Real attendance remains disabled. Phase 4B design and implementation may proceed separately, with unresolved Phase 4A gates required before real attendance activation. See [owner evidence and execution plan](PHASE4_ACCEPTANCE.md).
 
-## Schema and compatibility
+## Historical Phase 4A baseline
+
+The schema, grants, nonce lifecycle, and timing below describe the original nine-migration baseline and its acceptance history. In particular, the `service_role` write grants are historical. The unapplied 4B.4B migration removes legacy submission and restricts maintenance. The approved 4B.4A-R contract above governs future writers.
+
+### Schema and compatibility
 
 Apply only the new migration after the eight Phase 1–3 migrations have been verified. The complete review source is [202612040001_phase4a_attendance.sql](../supabase/migrations/202612040001_phase4a_attendance.sql). There is no attendance backfill. The migration owns its transaction.
 
@@ -80,7 +115,7 @@ Apply only the new migration after the eight Phase 1–3 migrations have been ve
 
 Deletion of a referenced schedule, employee, assignment or branch is restricted through the FKs. Review existing fixture cleanup workflows before applying this migration. Auth deletion can be restricted transitively by historical rows.
 
-## Business policy and state
+### Business policy and state
 
 Use the latest effective policy for new decisions and bind its version to the challenge. Finalization requires the same effective policy and configuration context. Checkout keeps the deadline established at opening. Use PostgreSQL's clock after locking, store `timestamptz`, and use `Asia/Ho_Chi_Minh` for eligibility dates and presentation.
 
@@ -90,7 +125,7 @@ Use the latest effective policy for new decisions and bind its version to the ch
 - `OPEN → COMPLETED` requires checkout strictly after check-in, no later than scheduled end plus 120 minutes, and active employee and original branch. A transfer does not invalidate the original assignment for checkout. Before end is `EARLY_OUT`, at end `ON_TIME`, later `LATE_OUT`.
 - `OPEN → MISSING_CHECKOUT` requires time strictly after the deadline. Preserve the check-in and original identity. The actual checkout remains null. A future server scheduler can select overdue employee IDs and call the closure RPC in separate transactions. No cron is configured.
 
-## RPCs and privileges
+### RPCs and privileges
 
 | Exact signature | Caller and result |
 |---|---|
@@ -101,11 +136,11 @@ Use the latest effective policy for new decisions and bind its version to the ch
 
 RLS grants authenticated direct SELECT on sessions only. ADMIN reads system-wide. MANAGER reads sessions and session audit using the recorded branch and current active management scope, including employees transferred away from that branch. Managers also read their own sanitized request outcomes regardless of branch resolution, transfer or active state. For requests from other actors, a branch must be resolved and currently in scope. EMPLOYEE reads own sessions and sanitized audit, including after transfer or deactivation with a valid profile. Application ADMIN, MANAGER and EMPLOYEE have no direct writes. Anonymous has no access. `private` remains outside the exposed Data API schema and its tables have RLS and explicit revocations. Public wrappers use fixed search paths and fully qualified relation/function references. Existing service-role privilege elsewhere remains privileged. Review ownership and inherited ACL using the target's catalog before approval.
 
-## Request and verification boundary
+### Request and verification boundary
 
 A future Edge Function must validate the bearer with Supabase Auth, derive actor UID from Auth, and keep its privileged RPC client separate. The caller cannot override actor, policy, evidence or server timestamp. Edge derives a per-actor/key/intent 32-byte nonce with a versioned server-only HMAC secret and passes the digest on issuance, the nonce on finalization. Use a domain-separated, canonical encoding of deployment, actor UID, idempotency key, schedule and action. At issuance, Edge selects a key version and securely records or carries a version reference associated with the challenge. On retry it derives the same nonce with that version. Rotate by issuing with the new active key while retaining the previous key and its routing metadata through all pending challenge lifetimes plus any expiry-handling grace. If a key is lost or revoked early, block finalization and start a new request with a new key. Never log nonce arguments. The client can receive an opaque challenge ID and the expiry. It does not need the server nonce.
 
-### Request and challenge lifecycle
+#### Request and challenge lifecycle
 
 | Invocation | Durable effect |
 |---|---|
@@ -126,13 +161,13 @@ Currently the allowlist is empty. Neither application roles nor `service_role` c
 
 The IPv4 ingress blocker remains. Phase 4B must establish a trustworthy observed IPv4 on the exact supported ingress route carrying the finalization request. Do not use client-supplied headers or body IP values. The trusted verifier must bind the verdict to authenticated actor, schedule, action, challenge, branch configuration digest and a server-generated correlation identifier unique to that finalization invocation. Reject evidence from any earlier request, even for the same challenge. Require same-invocation evidence verified just before submitting to the database, with a maximum observation-to-decision age of 10 seconds proposed for review and never past challenge expiry. If locks or processing exceed that age, fail closed and start a new logical attempt if the request finalized. The Phase 4A challenge-age predicate is a temporary fixture constraint, insufficient to issue real IP verdicts. The reviewed Phase 4B writer and finalizer must enforce the invocation binding and freshness. Authenticated ingress under application control is an alternative if hosted ingress cannot be verified. NAT/CGNAT and VPN/proxies can share or change the observed exit address. IPv6-only and dynamic addresses need explicit handling. A matching public IPv4 does not identify an access point. Provider selection, enrollment, notice/consent as applicable, privacy approval and private storage/deletion controls remain 4C requirements.
 
-## Lock order and Phase 3 protection
+### Lock order and Phase 3 protection
 
 1. Lock actor profile `FOR SHARE`, take the Phase 3 transaction advisory lock `hashtextextended(employee_uid::text, 0)`, then employee `FOR SHARE`.
 2. Issue/finalize locks the authorized branch `FOR NO KEY UPDATE`, then its schedule `FOR UPDATE`, then session, request and challenge. Reads of request identity and schedule used for choosing locks are provisional, except a matching immutable terminal outcome may be returned after the actor lock. Re-read state after the corresponding locks. Supported RPC executions use PostgreSQL READ COMMITTED, where subsequent statements see changes committed during waits. External callers using stronger isolation must retry serialization failures. Check-in reconciliation may update a different session row after taking the request/challenge locks. Both rows belong to the employee whose advisory key is already held, and closure uses that same key. Do not introduce evidence writers or maintenance paths that lock a session or challenge first and then request earlier locks. Every operation on an employee's session uses that employee advisory lock. Overdue processing takes profile/advisory/employee then session only. Phase 3 acquires multiple employee and branch keys in its existing sorted order.
 3. Capture the authoritative decision time and verify current role, employee, branch, schedule, assignment and session, then expiry and context. Consumption, session write, terminal request and audit share the transaction. Provider or location network calls hold no database locks.
 4. The updated Phase 3 RPCs keep signatures, ACLs, authorization, reasons, timestamps and future-only rules. After locking the schedule they reject updates and cancellation if attendance exists. A table trigger also rejects updates or deletes of protected schedules. Existing branch/employee activation DML serializes via parent row locks. Existing transfer serializes via the employee advisory lock. Initial employee/assignment creation may still race branch deactivation under its original Phase 2 contract. Attendance rechecks current branch and employee active state under locks before accepting. Source review found no reverse dependency between the supported single-operation RPC paths. The Phase 2 employee update locks the target profile before updating employee fields. Initial provisioning updates a new target profile, inserts the employee and then the assignment, and checks branch activity without the branch lock. Existing employee DML and branch DML arbitrate through their respective row locks. Transactions that compose direct updates or privileged maintenance in reverse order, or disable guards, remain outside the supported locking protocol. See [employee update, lines 17?43](../supabase/migrations/202612010005_phase2_employee_update_rpc.sql#L17), [initial provisioning, lines 269?289](../supabase/migrations/202612010002_phase2_branch_employee_management.sql#L269) and [Phase 3 locking and transfer, lines 168?210](../supabase/migrations/202612020002_phase3_shift_scheduling.sql#L168).
 
-## Retention
+### Retention
 
 Proposed verification metadata 30 days, rejected audit 90 days and idempotency results at least seven days. Durations require final privacy and retention approval. No deletion jobs are installed. Keep a replay tombstone for provider reference digests until reuse is provably impossible under provider guarantees. Retain challenge consumption and request results for their retry window. The history triggers prevent ordinary UPDATE/DELETE of terminal requests, session audit and policy history and prevent ordinary session deletion. A future authorized migration or maintenance routine needs a dedicated tightly scoped retention role/path, audit of its own actions, and explicit privacy approval for any exceptions to the history triggers. Create durable provider replay tombstones in the same maintenance transaction before removing provider transactions. Delete verification results before provider transactions, provider transactions before challenges, and challenges before requests. Session-audit references must be retained, severed by an approved anonymization design, or removed under an explicitly approved retention rule before requests can be removed. Keep FK policy versions while any request/session/challenge references them. Any history purge or de-identification needs a separately reviewed path because terminal records are immutable. No automatic history deletion.
