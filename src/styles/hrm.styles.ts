@@ -36,7 +36,6 @@ export const hrm = StyleSheet.create({
   tile: { width: '48%', minHeight: 96 },
   smallTile: { flexGrow: 1, flexBasis: 142, minHeight: 78 },
   desktopTile: { width: '23.5%' },
-  attendance: { backgroundColor: c.action, borderColor: c.action, minHeight: 78 },
   section: { gap: p.sm },
   split: { flexDirection: 'row', alignItems: 'flex-start', gap: p.md },
   pill: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: r.pill, color: c.action, backgroundColor: c.lightBlue, fontWeight: '700', alignSelf: 'flex-start' },

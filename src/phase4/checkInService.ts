@@ -9,6 +9,13 @@ const scheduleFields = 'id,branch_id,status,shift_name_snapshot,scheduled_start_
 const sessionFields = 'schedule_id,branch_id,state,checked_in_at,checked_out_at,checkout_deadline_at';
 const PAGE_SIZE = 100;
 
+export async function readPersonalAttendanceSession(uid: string, scheduleId: string, signal: AbortSignal) {
+  const { data, error } = await supabase.from('attendance_sessions').select(sessionFields)
+    .eq('employee_id', uid).eq('schedule_id', scheduleId).abortSignal(signal).maybeSingle<CheckInSession>();
+  if (error) throw error;
+  return data;
+}
+
 async function pages<T>(query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
   const rows: T[] = [];
   for (;;) {

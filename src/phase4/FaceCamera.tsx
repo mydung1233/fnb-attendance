@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { useCameraPermissions } from 'expo-camera';
 import { AppState, Image, Linking, Platform, Text, View } from 'react-native';
@@ -14,15 +14,21 @@ type CameraActions = {
   submitting?: boolean;
   submitLabel?: string;
   onFrame?: (uri: string) => void;
+  attendance?: {
+    overlay: ReactNode;
+    captureEnabled: boolean;
+    onReady: (ready: boolean) => void;
+  };
 };
 
-function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đăng ký', onFrame }: CameraActions) {
+function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đăng ký', onFrame, attendance }: CameraActions) {
   const web = Platform.OS === 'web';
   const webSupported = !web || (typeof window !== 'undefined' && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia);
   const [permission, requestPermission, getPermission] = useCameraPermissions({ get: false });
   const [permissionError, setPermissionError] = useState(false);
   const [requesting, setRequesting] = useState(false);
-  const [webStarted, setWebStarted] = useState(false);
+  const [webStarted, setWebStarted] = useState(!!attendance);
+  const automaticallyRequested = useRef(false);
   const [captureError, setCaptureError] = useState('');
   const [mountError, setMountError] = useState<Parameters<PreviewProps['onError']>[0]>();
   const [ready, setReady] = useState(false);
@@ -35,6 +41,11 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
     if (!web) void getPermission().catch(() => setPermissionError(true));
     return temporary.clear;
   }, [getPermission, temporary, web]);
+  const reportReady = attendance?.onReady;
+  useEffect(() => {
+    reportReady?.(ready);
+    return () => reportReady?.(false);
+  }, [ready, reportReady]);
 
   const onReady = useCallback(() => setReady(true), []);
   const onError = useCallback<PreviewProps['onError']>((kind) => {
@@ -51,7 +62,7 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
     setMountError(undefined);
   }
 
-  async function request() {
+  const request = useCallback(async () => {
     if (requesting) return;
     setRequesting(true);
     try {
@@ -61,7 +72,7 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
     } finally {
       setRequesting(false);
     }
-  }
+  }, [requestPermission, requesting]);
 
   async function take() {
     const preview = capture.current;
@@ -83,6 +94,36 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
   const cancel = () => { onCancel(); temporary.clear(); };
   const status = cameraPermissionState(permission);
   const canPreview = web ? webStarted : status === 'granted';
+  useEffect(() => {
+    if (!attendance || web || status !== 'ask' || automaticallyRequested.current) return;
+    automaticallyRequested.current = true;
+    void request();
+  }, [attendance, request, status, web]);
+
+  if (attendance) return <View style={cameraStyles.live}>
+    {webSupported && canPreview && !mountError && !permissionError
+      ? <CameraPreview ref={capture} onReady={onReady} onError={onError} /> : null}
+    {ready && attendance.overlay}
+    {!ready && <View style={cameraStyles.cameraPrompt}>
+      <Text accessibilityLiveRegion="polite" style={cameraStyles.cameraText}>
+        {!webSupported ? 'Hãy mở ứng dụng qua HTTPS hoặc localhost để dùng camera.'
+          : mountError === 'denied' ? 'Hãy cấp quyền camera trong cài đặt trình duyệt.'
+            : mountError || permissionError ? 'Không mở được camera.'
+              : canPreview || requesting || status === 'loading' ? 'Đang mở camera…' : 'Cần quyền camera để chấm công.'}
+      </Text>
+      {webSupported && (mountError || permissionError) && <Action onPress={() => { setPermissionError(false); reset(); }}>
+        Thử mở lại
+      </Action>}
+      {!web && !permissionError && status === 'blocked' && <Action onPress={() => void Linking.openSettings()}>Mở cài đặt</Action>}
+      {!web && !permissionError && status === 'ask' && !requesting && <Action onPress={() => void request()}>Cho phép dùng camera</Action>}
+    </View>}
+    {attendance.captureEnabled && ready && <View style={cameraStyles.captureControl}>
+      {!!captureError && <Text accessibilityRole="alert" style={cameraStyles.cameraText}>{captureError}</Text>}
+      <Action kind="primary" disabled={taking || submitting} onPress={() => void take()}>
+        {taking ? 'Đang chụp…' : 'Chụp khung hình'}
+      </Action>
+    </View>}
+  </View>;
 
   return <View style={s.card}>
     <Text style={s.title}>{picture ? 'Xem trước ảnh tạm' : 'Camera trước'}</Text>

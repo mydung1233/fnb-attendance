@@ -26,10 +26,11 @@ function status(row: TimesheetRow, now: number) {
 }
 function Cell({ row, now }: { row: TimesheetRow; now: number }) {
   const state = status(row, now);
-  const start = row.session?.checked_in_at;
-  const end = row.session?.checked_out_at;
+  const start = row.session?.checked_in_at ?? row.start;
+  const end = row.session?.checked_out_at ?? row.end;
   return <Pressable accessibilityRole="button" style={s.section}
-    onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.schedule.id } })}>
+    onPress={() => row.requestId ? router.push({ pathname: '/request-details/[id]', params: { id: row.requestId } })
+      : router.push({ pathname: '/shift-details/[id]', params: { id: row.schedule.id } })}>
     <Text style={s.text}>{row.schedule.shift_name_snapshot}</Text>
     <Text style={s.muted}>{start ? formatClock(start) : '—'} → {end ? formatClock(end) : '—'}{end && start && businessDate(new Date(start)) !== businessDate(new Date(end)) ? ' (+1)' : ''}</Text>
     <Text style={state.style}>{state.label}</Text>

@@ -44,7 +44,7 @@ describe('Phase 2 branch location/network contracts', () => {
 
   test('known coordinate fallback is not treated as a confirmed location', () => {
     const validation = fs.readFileSync(path.join(process.cwd(), 'src', 'phase2', 'validation.ts'), 'utf8');
-    const detail = fs.readFileSync(path.join(process.cwd(), 'app', 'branches', '[id].tsx'), 'utf8');
+    const detail = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'branches', 'BranchDetailScreen.tsx'), 'utf8');
     expect(validation).toContain('isFallbackCoordinate');
     expect(detail).toContain('!isFallbackCoordinate');
   });

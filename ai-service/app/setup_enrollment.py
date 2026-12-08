@@ -32,6 +32,7 @@ ROLE = "face_enrollment_login"
 POOLER_ROLE = f"{ROLE}.{PROJECT}"
 PROJECT_POOLER_HOST = "aws-1-ap-northeast-1.pooler.supabase.com"
 DEMO_WEB_ORIGIN = "http://localhost:8081"
+QUICK_TUNNEL_UNREACHABLE = 75
 
 
 def enrollment_origin(value: str, *, quick_tunnel_demo: bool = False) -> str:
@@ -61,7 +62,13 @@ def run_demo(server, origin: str) -> int:
             error.close()
             return error.code
         except URLError as error:
-            return "DNS lookup failed" if isinstance(error.reason, socket.gaierror) else "transport failed"
+            if isinstance(error.reason, socket.gaierror):
+                return f"DNS lookup failed ({error.reason.errno})"
+            if isinstance(error.reason, ssl.SSLCertVerificationError):
+                return f"TLS certificate verification failed ({error.reason.verify_code})"
+            if isinstance(error.reason, TimeoutError):
+                return "request timed out"
+            return f"transport failed ({type(error.reason).__name__})"
         except TimeoutError:
             return "request timed out"
 
@@ -80,43 +87,54 @@ def run_demo(server, origin: str) -> int:
         if local != 401:
             raise EnrollmentCheckFailed(f"loopback GET /enrollment expected HTTP 401, got {local}")
         print("Loopback enrollment verified. Waiting for public tunnel DNS and HTTPS.", flush=True)
-        deadline = time.monotonic() + 120
-        public = "no response"
-        # Quick Tunnel registration can precede DNS propagation. Do not treat
-        # temporary public DNS/transport failures as a local listener failure.
+        checks = (
+            ("GET", "/enrollment", 401),
+            ("POST", "/enrollment", 401),
+            ("GET", "/health", 404),
+            ("GET", "/verify", 404),
+            ("POST", "/face-verification", 401),
+            ("POST", "/face-liveness/00000000-0000-0000-0000-000000000000/CHECK_IN", 401),
+            ("POST", "/attendance-mvp/00000000-0000-0000-0000-000000000000/CHECK_IN", 401),
+        )
+        deadline = time.monotonic() + 60
+        detail = "public HTTPS returned no response"
         while worker.is_alive() and time.monotonic() < deadline:
-            public = status(origin, "/enrollment")
-            if public == 401:
+            for method, path, expected in checks:
+                actual = status(origin, path, method)
+                if actual == expected:
+                    continue
+                detail = f"public {method} {path} expected HTTP {expected}, got {actual}"
+                if isinstance(actual, int) and actual < 500 and actual not in {404, 429}:
+                    raise EnrollmentCheckFailed(detail)
                 break
-            if isinstance(public, int) and public < 500 and public not in {404, 429}:
+            else:
                 break
             time.sleep(2)
-        if public != 401:
-            raise EnrollmentCheckFailed(f"public GET /enrollment expected HTTP 401, got {public}; loopback was ready")
-        for method, path, expected in (("POST", "/enrollment", 401), ("GET", "/health", 404), ("GET", "/verify", 404)):
-            actual = status(origin, path, method)
-            if actual != expected:
-                raise EnrollmentCheckFailed(f"public {method} {path} expected HTTP {expected}, got {actual}")
-        if status(origin, "/face-verification", "POST") != 401:
-            raise EnrollmentCheckFailed("public face verification did not return HTTP 401 without authentication")
-        if status(origin, "/face-liveness/00000000-0000-0000-0000-000000000000/CHECK_IN", "POST") != 401:
-            raise EnrollmentCheckFailed("public liveness challenge did not return HTTP 401 without authentication")
-        print("Public HTTPS verified: enrollment, face verification and liveness require authentication.", flush=True)
+        else:
+            print(f"Quick Tunnel HTTPS check failed: {detail}; loopback was ready.", file=sys.stderr, flush=True)
+            return QUICK_TUNNEL_UNREACHABLE
+        print("Public HTTPS verified: enrollment, face verification, liveness and attendance require authentication.", flush=True)
         expo_env = {key: value for key, value in os.environ.items() if not key.upper().startswith("ENROLLMENT_")}
         expo_env["EXPO_PUBLIC_ENROLLMENT_ORIGIN"] = origin
         repo = Path(__file__).resolve().parents[2]
         # Own the actual Metro process, not an npm/cmd wrapper that can exit
         # while Metro continues serving a bundle with the old tunnel origin.
         expo = subprocess.Popen(
-            ["node.exe", str(repo / "node_modules/expo/bin/cli"), "start", "--go", "--web", "--port", "8081"],
+            ["node.exe", str(repo / "node_modules/expo/bin/cli"), "start", "--go", "--web", "--port", "8081", "--clear"],
             cwd=repo, env=expo_env,
         )
         return expo.wait()
     finally:
         try:
             if expo is not None and expo.poll() is None:
-                expo.terminate()
-                expo.wait(timeout=5)
+                try:
+                    # Metro can own subprocesses. Target only this launcher's process tree.
+                    subprocess.run(["taskkill.exe", "/PID", str(expo.pid), "/T", "/F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                finally:
+                    if expo.poll() is None:
+                        expo.kill()
+                    expo.wait(timeout=5)
         finally:
             server.should_exit = True
             worker.join(timeout=5)

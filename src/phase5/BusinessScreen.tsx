@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
 import type { AppRole } from '@/src/auth/rbac';
@@ -11,7 +11,7 @@ import { ProtectedScreen } from '@/src/phase2/access';
 import { businessDate, formatInstant } from '@/src/phase3/dates';
 import { useFocusedScheduleData, useScheduleClock, useSchedulingMutation } from '@/src/phase3/hooks';
 import { managementBranches } from '@/src/phase3/service';
-import { currentAttendanceMonth, formatAttendanceMonth, shiftMonth } from '@/src/phase4/history';
+import { currentAttendanceMonth, formatAttendanceMonth, formatAttendanceTime, shiftMonth } from '@/src/phase4/history';
 import { phase5Styles as s } from '@/src/styles/phase5.styles';
 import { exportWorkbook } from './export';
 import { decideRequest, listRequests, loadLabels, loadTimesheet, respondToRequest } from './service';
@@ -23,6 +23,8 @@ import { Icon } from '@/src/hrm/UI';
 import { notificationRows } from '@/src/hrm/notificationRules';
 import { hrm } from '@/src/styles/hrm.styles';
 import { RequestPicker } from './RequestPicker';
+import { RequestSelect } from './RequestFields';
+import { supplementalLabels, supplementalTitle } from './supplementalAttendance';
 
 function Page({ title, children, root }: { title: string; children: ReactNode; root?: boolean }) {
   return <SafeAreaView style={s.safe} edges={root ? ['top'] : ['top', 'bottom']}>
@@ -33,6 +35,7 @@ function Page({ title, children, root }: { title: string; children: ReactNode; r
 }
 
 function Requests({ uid, role, notifications, detailId, initialType }: { uid: string; role: AppRole; notifications: boolean; detailId?: string; initialType?: string }) {
+  const { sent } = useLocalSearchParams<{ sent?: string }>();
   const [tab, setTab] = useState(role === 'EMPLOYEE' ? 'mine' : 'approval');
   const [type, setType] = useState(initialType ?? '');
   const [branch, setBranch] = useState('');
@@ -40,6 +43,8 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
   const [date, setDate] = useState('');
   const [filters, setFilters] = useState(!!initialType);
   const [limit, setLimit] = useState(30);
+  const [notes, setNotes] = useState<Record<string,string>>({});
+  const [scheduleChoices, setScheduleChoices] = useState<Record<string,string>>({});
   const load = useCallback(async () => {
     const [requests, labels, branches] = await Promise.all([
       listRequests(notifications ? uid : undefined, detailId), loadLabels(),
@@ -70,6 +75,7 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
       <View style={s.actions}>
         <Action onPress={() => setFilters(!filters)}>Bộ lọc</Action>
         {role !== 'ADMIN' && <Action onPress={() => router.push('/my-schedule')}>Tạo yêu cầu từ ca làm</Action>}
+        {role !== 'ADMIN' && <Action onPress={() => router.push('/supplemental-attendance')}>{supplementalTitle}</Action>}
       </View>
       {filters && <>
         <Choices label="Chi nhánh" options={[{ id: '', label: 'Tất cả' }, ...branches]} selected={[branch]} onSelect={setBranch} />
@@ -80,13 +86,18 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
       </>}
     </View>}
     <Action disabled={loading || mutation.pending} onPress={() => void refresh()}>Làm mới</Action>
-    <Feedback error={error || mutation.error} loading={loading} success={mutation.success} />
+    <Feedback error={error || mutation.error} loading={loading} success={mutation.success || (sent === '1' ? 'Đã gửi yêu cầu.' : undefined)} />
     {data && !loading && !requests.length && <View style={s.card}><Text style={s.muted}>{detailId ? 'Yêu cầu không khả dụng.'
       : notifications ? 'Chưa có thông báo.' : 'Chưa có yêu cầu phù hợp.'}</Text></View>}
     {requests.slice(0, limit).map(row => {
+      const candidates = row.schedule_candidates ?? [];
+      const selectedSchedule = candidates.find(item => item.id === scheduleChoices[row.id]);
+      const decide = (approve: boolean) => approve && selectedSchedule
+        ? decideRequest(row.id, true, notes[row.id] ?? '', selectedSchedule.id)
+        : row.supplemental_type ? decideRequest(row.id, approve, notes[row.id] ?? '') : decideRequest(row.id, approve);
       const heading = <View style={hrm.row}><View style={hrm.iconTile}>
         <Icon name={row.kind === 'EXCHANGE' || row.kind === 'RESCHEDULE' ? 'swap-horizontal-outline' : row.kind === 'ADJUSTMENT' ? 'create-outline' : 'document-text-outline'} />
-      </View><View style={hrm.grow}><Text style={s.title}>{requestLabels[row.kind]}</Text>
+      </View><View style={hrm.grow}><Text style={s.title}>{row.supplemental_type ? supplementalLabels[row.supplemental_type] : requestLabels[row.kind]}</Text>
         <Text style={s.muted}>{row.employee_id === uid ? 'Yêu cầu của tôi' : row.requester_name ?? data?.labels.employees.get(row.employee_id) ?? 'Nhân viên'}</Text>
         <Text style={s.muted}>{data?.labels.branches.get(row.branch_id) ?? 'Chi nhánh'} · {formatInstant(row.created_at)}</Text>
       </View></View>;
@@ -94,29 +105,47 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
         onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: row.id } })}>
         {heading}<Text style={hrm.pill}>{requestStatusLabel(row)}</Text><Text style={s.muted}>{row.schedule_label ?? row.schedule?.shift_name_snapshot ?? 'Ca làm'}</Text>
       </Pressable> : <View key={row.id} style={s.card}>
-      {heading}<Text style={hrm.pill}>{requestStatusLabel(row)}</Text><Text style={s.muted}>{row.schedule_label ?? row.schedule?.shift_name_snapshot ?? 'Ca làm'}</Text>
+      {heading}<Text style={hrm.pill}>{requestStatusLabel(row)}</Text><Text style={s.muted}>
+        {row.schedule_label ?? row.schedule?.shift_name_snapshot ?? (candidates.length ? 'Chờ xác nhận ca' : 'Ca làm')}
+      </Text>
       {!!row.counterpart_label && <Text style={s.muted}>Ca đổi · {row.counterpart_label}</Text>}
       {!!row.proposed_shift_label && <Text style={s.muted}>Ca đề xuất · {row.proposed_shift_label}</Text>}
       {!!row.counterpart_id && <Text style={s.muted}>Nhân viên liên quan · {row.counterpart_id === uid
         ? 'Tôi' : row.counterpart_name ?? data?.labels?.employees.get(row.counterpart_id) ?? row.counterpart_id.slice(0, 8)}</Text>}
       <Text>{row.reason}</Text>
       {!!row.attachment_path && <RequestImagePreview path={row.attachment_path} />}
-      {!!(row.proposed_in || row.proposed_out) && <Text>{[row.proposed_in, row.proposed_out].filter((item): item is string => !!item).map(formatInstant).join(' → ')}</Text>}
+      {row.supplemental_type && <>
+        <Text style={s.muted}>Ngày làm việc · {row.work_date} · {data?.labels.branches.get(row.branch_id) ?? 'Chi nhánh'}</Text>
+        <Text style={s.muted}>Giờ gốc · {formatAttendanceTime((selectedSchedule ? selectedSchedule.originalIn : row.original_in) ?? null)}
+          {' → '}{formatAttendanceTime((selectedSchedule ? selectedSchedule.originalOut : row.original_out) ?? null)}</Text>
+      </>}
+      {!!(row.proposed_in || row.proposed_out) && <Text>{row.supplemental_type ? 'Giờ đề xuất · ' : ''}
+        {[row.proposed_in, row.proposed_out].filter((item): item is string => !!item).map(formatInstant).join(' → ')}</Text>}
       {!!row.decided_at && <Text style={s.muted}>Cập nhật {formatInstant(row.decided_at)}</Text>}
+      {!!row.decision_note && <Text style={s.muted}>Ghi chú xử lý · {row.decision_note}</Text>}
       {row.status === 'PENDING' && !!row.counterpart_id && row.counterpart_accepted !== true &&
         <Text style={s.muted}>Chờ nhân viên liên quan đồng ý trước khi phê duyệt.</Text>}
       <View style={s.actions}>
-        {(row.employee_id === uid || canDecide(row.branch_id)) && (
-          <Action onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.schedule_id } })}>Chi tiết ca</Action>
+        {row.schedule_id && (row.employee_id === uid || canDecide(row.branch_id)) && (
+          <Action onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.schedule_id! } })}>Chi tiết ca</Action>
         )}
         {row.counterpart_id === uid && row.status === 'PENDING' && row.counterpart_accepted === null && <>
           <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => respondToRequest(row.id, true), 'Đã đồng ý. Yêu cầu được chuyển cho quản lý.')}>Đồng ý</Action>
           <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => respondToRequest(row.id, false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
         </>}
-        {canDecide(row.branch_id) && row.employee_id !== uid && row.counterpart_id !== uid && row.status === 'PENDING' && <>
-          <Action kind="primary" disabled={mutation.pending || (!!row.counterpart_id && row.counterpart_accepted !== true)}
-            onPress={() => void mutation.submit(() => decideRequest(row.id, true), 'Đã duyệt yêu cầu.')}>Duyệt</Action>
-          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => decideRequest(row.id, false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
+        {canDecide(row.branch_id) && row.employee_id !== uid && row.counterpart_id !== uid && row.status === 'PENDING'
+          && (!row.supplemental_type || row.requester_role !== 'MANAGER' || role === 'ADMIN') && <>
+          {!!candidates.length && <RequestSelect label="Ca xác nhận khi duyệt" required value={selectedSchedule?.id ?? ''}
+            options={candidates.map(item => ({
+              id: item.id, label: `${item.label} · ${formatInstant(item.start)} – ${formatInstant(item.end)}`,
+            }))} disabled={mutation.pending} onChange={id => setScheduleChoices(previous => ({ ...previous, [row.id]: id }))} />}
+          {row.supplemental_type && <TextInput accessibilityLabel="Ghi chú xử lý" placeholder="Ghi chú xử lý (không bắt buộc)"
+            style={s.input} multiline maxLength={500} editable={!mutation.pending} value={notes[row.id] ?? ''}
+            onChangeText={note => setNotes(previous => ({ ...previous, [row.id]: note }))} />}
+          <Action kind="primary" disabled={mutation.pending || (!!row.counterpart_id && row.counterpart_accepted !== true)
+            || (!!candidates.length && !selectedSchedule)}
+            onPress={() => void mutation.submit(() => decide(true), 'Đã duyệt yêu cầu.')}>Duyệt</Action>
+          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => decide(false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
         </>}
       </View>
     </View>;
@@ -155,8 +184,10 @@ function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
     const { schedule, session } = row;
     const start = Date.parse(schedule.scheduled_start_at);
     const end = Date.parse(schedule.scheduled_end_at);
-    sum.assigned += Math.max(0, Math.floor((end - start) / 60_000) - schedule.break_minutes_snapshot);
+    sum.assigned += row.scheduledMinutes;
     sum.credited += row.minutes;
+    sum.supplemental += row.supplementalMinutes;
+    sum.overtime += row.overtimeMinutes;
     if (row.start && row.end) sum.complete++;
     if (session?.check_in_timing === 'LATE_IN') {
       sum.late++;
@@ -170,11 +201,13 @@ function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
     if (session?.state === 'MISSING_CHECKOUT') sum.missing++;
     if (!row.leave && !session && !row.start && now >= end) sum.absent++;
     return sum;
-  }, { assigned: 0, credited: 0, complete: 0, late: 0, lateMinutes: 0, early: 0, earlyMinutes: 0, leave: 0, missing: 0, absent: 0 });
+  }, { assigned: 0, credited: 0, supplemental: 0, overtime: 0, complete: 0, late: 0, lateMinutes: 0, early: 0, earlyMinutes: 0, leave: 0, missing: 0, absent: 0 });
   const hours = (value: number) => Math.floor(value / 60) + ' giờ ' + (value % 60) + ' phút';
   const metrics = result && totals && [
-    { label: 'Phân lịch', value: hours(totals.assigned), note: (selected?.length ?? 0) + ' ca' },
-    { label: 'Công ghi nhận', value: hours(totals.credited), note: totals.complete + ' ca hoàn tất' },
+    { label: 'Giờ công theo lịch', value: hours(totals.assigned) },
+    { label: 'Giờ công bổ sung được duyệt', value: hours(totals.supplemental) },
+    { label: 'Giờ làm thêm được duyệt', value: hours(totals.overtime) },
+    { label: 'Tổng giờ công được ghi nhận', value: hours(totals.credited), note: totals.complete + ' ca hoàn tất' },
     { label: 'Đi muộn', value: totals.late + ' ca', note: totals.lateMinutes + ' phút' },
     { label: 'Về sớm', value: totals.early + ' ca', note: totals.earlyMinutes + ' phút' },
     { label: 'Nghỉ đã duyệt', value: totals.leave + ' ca' },
@@ -208,6 +241,9 @@ function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
       {!personal && <Text>{result.labels.employees.get(row.schedule.employee_id) ?? row.schedule.employee_id.slice(0, 8)}</Text>}
       <Text style={s.muted}>{names.get(row.schedule.department_id_snapshot ?? '') ?? 'Chưa ghi nhận bộ phận'}</Text>
       <Text>{row.status} · {row.minutes} phút</Text>
+      <Text style={s.muted}>Giờ chấm công thực tế · {formatAttendanceTime(row.session?.checked_in_at ?? null)} → {formatAttendanceTime(row.session?.checked_out_at ?? null)}</Text>
+      <Text style={s.muted}>Theo lịch {hours(row.scheduledMinutes)} · Bổ sung {hours(row.supplementalMinutes)} · Làm thêm {hours(row.overtimeMinutes)}</Text>
+      {!!row.source && <Text style={s.muted}>{row.source}</Text>}
       {!!row.start && <Text style={s.muted}>{formatInstant(row.start)} → {row.end ? formatInstant(row.end) : 'Chưa có giờ ra'}</Text>}
     </View>)}
     {selected && limit < selected.length && <Action onPress={() => setLimit(limit + 30)}>Xem thêm</Action>}

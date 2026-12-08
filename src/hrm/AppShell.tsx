@@ -73,13 +73,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const role = profile?.role ?? 'EMPLOYEE';
   const name = profile?.full_name || session?.user.email || 'Tài khoản';
   const { width } = useWindowDimensions();
-  const desktop = !!uid && Platform.OS === 'web' && width >= desktopMinWidth;
+  const attendanceCamera = path === '/attendance';
+  const desktop = !!uid && !attendanceCamera && Platform.OS === 'web' && width >= desktopMinWidth;
   const avatar = session?.user.user_metadata?.avatar_url;
   const avatarUri = typeof avatar === 'string' && avatar.startsWith('https://') ? avatar : undefined;
   const unread = useUnread(uid, role, path === '/notifications');
   const task = taskGroupsFor(role).flatMap(group => group.tasks).find(item => activeTask(path, item, role));
-  const topLevel = tabs.some(tab => tab.path === path)
-    || (task?.href === path && path !== '/attendance' && path !== '/face-enrollment');
+  const topLevel = !attendanceCamera && (tabs.some(tab => tab.path === path)
+    || (task?.href === path && path !== '/face-enrollment' && path !== '/supplemental-attendance'));
   const badge = !!unread && <Text style={s.badge}>{unread > 99 ? '99+' : unread}</Text>;
   const menu = tabs.map(tab => {
     const active = tab.path === path || (tab.path === '/task-center' && !!task && task.href !== '/account');

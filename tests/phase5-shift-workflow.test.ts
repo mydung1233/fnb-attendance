@@ -6,6 +6,7 @@ import { BusinessScreen } from '@/src/phase5/BusinessScreen';
 import { canRequest, requestLabels, requestStatusLabel, validateRequestTimes } from '@/src/phase5/requestPolicy';
 import { ShiftRequestScreen } from '@/src/phase5/ShiftRequestScreen';
 import { ShiftDetailsScreen } from '@/src/phase5/ShiftDetailsScreen';
+import { SupplementalAttendanceScreen } from '@/src/phase5/SupplementalAttendanceScreen';
 
 const mockReadShiftDetails = jest.fn();
 const mockShiftRequestOptions = jest.fn();
@@ -17,6 +18,8 @@ const mockDecideRequest = jest.fn();
 const mockRespondToRequest = jest.fn();
 const mockListSchedules = jest.fn();
 const mockManagementBranches = jest.fn();
+const mockSupplementalBranches = jest.fn();
+const mockSubmitSupplementalRequest = jest.fn();
 
 const mockAuth = {
   current: {
@@ -25,7 +28,7 @@ const mockAuth = {
     loading: false,
   },
 };
-const mockParams: { id?: string; kind?: string } = { id: 'sched-1' };
+const mockParams: { id?: string; kind?: string; scheduleId?: string; date?: string } = { id: 'sched-1' };
 const mockNow = { current: Date.parse('2026-12-08T07:00:00+07:00') };
 
 jest.mock('@/src/phase2/departments', () => ({
@@ -60,13 +63,16 @@ jest.mock('@/src/phase5/service', () => ({
   decideRequest: (...args: unknown[]) => mockDecideRequest(...args),
   respondToRequest: (...args: unknown[]) => mockRespondToRequest(...args),
   loadTimesheet: jest.fn(),
+  supplementalBranches: (...args: unknown[]) => mockSupplementalBranches(...args),
+  submitSupplementalRequest: (...args: unknown[]) => mockSubmitSupplementalRequest(...args),
+  supplementalCheckoutOptions: jest.fn(),
 }));
 jest.mock('expo-router', () => {
   const { createElement, useEffect } = jest.requireActual<typeof import('react')>('react');
   return {
     Link: ({ children, href }: { children: ReactNode; href: string }) => createElement('a', { href }, children),
     Redirect: () => createElement('span', null, 'Đăng nhập'),
-    router: { navigate: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: () => false },
+    router: { navigate: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: () => false },
     useLocalSearchParams: () => mockParams,
     useFocusEffect: (callback: () => void | (() => void)) => {
       useEffect(() => callback(), [callback]);
@@ -124,6 +130,8 @@ beforeEach(() => {
   root = createRoot(host);
   mockParams.id = 'sched-1';
   mockParams.kind = undefined;
+  mockParams.scheduleId = undefined;
+  mockParams.date = undefined;
   mockNow.current = Date.parse('2026-12-08T07:00:00+07:00');
   mockAuth.current = {
     session: { user: { id: 'emp-1' } },
@@ -376,6 +384,80 @@ describe('Phase 5 ShiftDetailsScreen', () => {
 });
 
 describe('Phase 5 notifications and approvals', () => {
+  it('submits a supplemental request without looking up or displaying a personal shift', async () => {
+    mockParams.date = '2026-12-07';
+    mockSupplementalBranches.mockResolvedValue([{ id: 'branch-1', label: 'Chi nhánh 1' }]);
+    mockSubmitSupplementalRequest.mockResolvedValue('supp-new');
+    act(() => root.render(createElement(SupplementalAttendanceScreen)));
+    await flush();
+    expect(host.textContent).not.toMatch(/Chọn ca làm việc|Ca làm cá nhân/);
+    click('Chi nhánh');
+    click('Chi nhánh 1');
+    setInput('Giờ vào thực tế', '08:00');
+    setInput('Giờ ra thực tế', '12:30');
+    setInput('Lý do bổ sung chấm công', 'Thiết bị bị hỏng');
+    expect(host.textContent).toContain('4 giờ 30 phút');
+    click('Gửi yêu cầu');
+    await flush();
+    expect(mockListSchedules).not.toHaveBeenCalled();
+    expect(mockSubmitSupplementalRequest).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'CORRECTION', date: '2026-12-07', schedule: null, branch: 'branch-1',
+      start: '2026-12-07T08:00:00+07:00', end: '2026-12-07T12:30:00+07:00',
+    }));
+  });
+
+  it('shows the original attendance and sends the manager decision note for a supplemental request', async () => {
+    mockAuth.current = {
+      session: { user: { id: 'mgr-1' } },
+      profile: { id: 'mgr-1', role: 'MANAGER', full_name: 'Quản lý M' },
+      loading: false,
+    };
+    mockManagementBranches.mockResolvedValue([{ id: 'branch-1', name: 'Chi nhánh 1', is_active: true }]);
+    mockListRequests.mockResolvedValue([{
+      id: 'supp-1', schedule_id: 'sched-1', employee_id: 'emp-1', branch_id: 'branch-1',
+      kind: 'ADJUSTMENT', supplemental_type: 'MISSING_OUT', requester_role: 'EMPLOYEE', status: 'PENDING',
+      created_at: '2026-12-08T15:00:00+07:00', counterpart_id: null, counterpart_accepted: null,
+      work_date: '2026-12-08', schedule_label: 'Ca sáng · 08:00–14:00', reason: 'Hết pin',
+      original_in: '2026-12-08T08:05:00+07:00', original_out: null,
+      proposed_in: '2026-12-08T08:05:00+07:00', proposed_out: '2026-12-08T14:00:00+07:00',
+    }]);
+    mockDecideRequest.mockResolvedValue(undefined);
+    act(() => root.render(createElement(BusinessScreen, { screen: 'requests', detailId: 'supp-1' })));
+    await flush();
+    expect(host.textContent).toContain('Bổ sung giờ ra');
+    expect(host.textContent).toContain('Giờ gốc');
+    expect(host.textContent).toContain('Giờ đề xuất');
+    setInput('Ghi chú xử lý', 'Đã đối chiếu lịch');
+    click('Duyệt');
+    await flush();
+    expect(mockDecideRequest).toHaveBeenCalledWith('supp-1', true, 'Đã đối chiếu lịch');
+  });
+
+  it('requires the reviewer to select an ambiguous schedule before approval', async () => {
+    mockAuth.current = {
+      session: { user: { id: 'mgr-1' } },
+      profile: { id: 'mgr-1', role: 'MANAGER', full_name: 'Quản lý M' }, loading: false,
+    };
+    mockManagementBranches.mockResolvedValue([{ id: 'branch-1' }]);
+    mockListRequests.mockResolvedValue([{
+      id: 'supp-2', schedule_id: null, employee_id: 'emp-1', branch_id: 'branch-1',
+      kind: 'ADJUSTMENT', supplemental_type: 'CORRECTION', requester_role: 'EMPLOYEE', status: 'PENDING',
+      created_at: '2026-12-08T15:00:00+07:00', counterpart_id: null, work_date: '2026-12-08',
+      schedule_candidates: [
+        { id: 'early', label: 'Ca đầu', start: baseShift.scheduled_start_at, end: baseShift.scheduled_end_at },
+        { id: 'late', label: 'Ca sau', start: '2026-12-08T15:00:00+07:00', end: '2026-12-08T18:00:00+07:00' },
+      ],
+    }]);
+    act(() => root.render(createElement(BusinessScreen, { screen: 'requests', detailId: 'supp-2' })));
+    await flush();
+    expect(findButton('Duyệt')?.getAttribute('aria-disabled')).toBe('true');
+    click('Ca xác nhận khi duyệt');
+    click('Ca sau');
+    click('Duyệt');
+    await flush();
+    expect(mockDecideRequest).toHaveBeenCalledWith('supp-2', true, '', 'late');
+  });
+
   it('allows counterpart employee to accept exchange and notifies manager only after acceptance', async () => {
     const pendingCounterpart = {
       id: 'req-ex',

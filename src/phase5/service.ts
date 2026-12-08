@@ -3,14 +3,21 @@ import { listBranches, listEmployees } from '@/src/phase2/service';
 import { addDays } from '@/src/phase3/dates';
 import { listSchedules, SchedulingError } from '@/src/phase3/service';
 import { shiftMonth } from '@/src/phase4/history';
-import { buildTimesheet, type TimesheetSession } from './timesheet';
+import { buildTimesheet, type TimesheetSession, type UnassignedCredit } from './timesheet';
 import type { WorkSchedule } from '@/src/phase3/types';
 import type { Option } from '@/src/components/scheduling/Workspace';
 import type { RequestKind } from './requestPolicy';
+import type { SupplementalType } from './supplementalAttendance';
 
 export type { RequestKind } from './requestPolicy';
+export type SupplementalCandidate = {
+  id: string; label: string; start: string; end: string; originalIn: string | null; originalOut: string | null;
+};
 export type EmployeeRequest = {
-  id: string; schedule_id: string; employee_id: string; branch_id: string; kind: RequestKind;
+  id: string; schedule_id: string | null; employee_id: string; branch_id: string; kind: RequestKind;
+  supplemental_type?: SupplementalType | null; requester_role?: string | null;
+  schedule_candidates?: SupplementalCandidate[] | null;
+  work_date?: string | null; original_in?: string | null; original_out?: string | null; decision_note?: string | null;
   attachment_path: string | null;
   reason: string; proposed_in: string | null; proposed_out: string | null; created_at: string;
   decided_at: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -52,8 +59,39 @@ function requestError(error: { code: string; message: string }, status: number) 
   if (error.message === 'SHIFT_DEPARTMENT_INELIGIBLE') return new SchedulingError(error, status, 'Bộ phận của nhân viên không đủ điều kiện cho ca đề xuất.');
   if (error.message === 'INVALID_ATTACHMENT') return new SchedulingError(error, status, 'Không thể liên kết ảnh đính kèm. Vui lòng chọn lại ảnh.');
   if (error.message === 'INVALID_COUNTERPART') return new SchedulingError(error, status, 'Nhân viên liên quan không còn đủ điều kiện tại chi nhánh.');
+  if (error.message === 'SUPPLEMENTAL_OVERLAP') return new SchedulingError(error, status, 'Giờ đề xuất trùng với ca, bản ghi chấm công hoặc yêu cầu bổ sung khác.');
+  if (error.message === 'SUPPLEMENTAL_ORIGINAL_MISSING') return new SchedulingError(error, status, 'Loại yêu cầu không phù hợp với giờ chấm công gốc. Hãy tải lại hoặc chọn loại khác.');
+  if (error.message === 'SUPPLEMENTAL_SCHEDULE_REQUIRED') return new SchedulingError(error, status, 'Chọn ca phù hợp trước khi duyệt yêu cầu này.');
   if (error.code === '23P01') return new SchedulingError(error, status, 'Lịch đề xuất trùng ca. Lịch hiện tại vẫn được giữ.');
   return new SchedulingError(error, status, 'Không thể lưu yêu cầu. Vui lòng kiểm tra và thử lại.');
+}
+
+export async function supplementalBranches(uid: string, date: string) {
+  const { data, error } = await supabase.from('branch_assignments').select('branch:branches(id,name,is_active)')
+    .eq('user_id', uid).is('ended_at', null).lte('assigned_at', date)
+    .returns<{ branch: { id: string; name: string; is_active: boolean } | null }[]>();
+  if (error) throw error;
+  return data.flatMap(({ branch }) => branch?.is_active ? [{ id: branch.id, label: branch.name }] : []);
+}
+
+export async function submitSupplementalRequest(request: {
+  type: SupplementalType; date: string; schedule: string | null; branch: string | null;
+  reason: string; start: string | null; end: string | null; attachment?: string;
+}) {
+  const { data, error, status } = await supabase.rpc('employee_supplemental_request_create', {
+    p_type: request.type, p_date: request.date, p_schedule: request.schedule, p_branch: request.branch,
+    p_reason: request.reason, p_in: request.start, p_out: request.end, p_attachment: request.attachment ?? null,
+  });
+  if (error) throw requestError(error, status);
+  return data as string;
+}
+
+export async function supplementalCheckoutOptions(date: string, branch: string, end: string) {
+  const { data, error, status } = await supabase.rpc('employee_supplemental_checkout_options', {
+    p_date: date, p_branch: branch, p_out: end,
+  });
+  if (error) throw requestError(error, status);
+  return data as SupplementalCandidate[];
 }
 
 export async function submitRequest(schedule: string, kind: RequestKind, reason: string, start: string | null, end: string | null,
@@ -102,6 +140,11 @@ export type ShiftDetailRequest = Pick<
   | 'counterpart_name'
   | 'counterpart_label'
   | 'proposed_shift_label'
+  | 'supplemental_type'
+  | 'requester_role'
+  | 'decision_note'
+  | 'original_in'
+  | 'original_out'
 >;
 
 export async function readShiftDetails(id: string, uid: string, personalName: string | null) {
@@ -115,7 +158,7 @@ export async function readShiftDetails(id: string, uid: string, personalName: st
     supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,checkout_deadline_at')
       .eq('schedule_id', id).maybeSingle<TimesheetSession & { checkout_deadline_at: string }>(),
     supabase.from('employee_requests')
-      .select('id,kind,status,reason,attachment_path,proposed_in,proposed_out,created_at,decided_at,counterpart_id,counterpart_accepted,counterpart_name,counterpart_label,proposed_shift_label')
+      .select('id,kind,status,reason,attachment_path,proposed_in,proposed_out,created_at,decided_at,counterpart_id,counterpart_accepted,counterpart_name,counterpart_label,proposed_shift_label,supplemental_type,requester_role,decision_note,original_in,original_out')
       .eq('schedule_id', id)
       .order('created_at', { ascending: false }).returns<ShiftDetailRequest[]>(),
     supabase.from('shift_tasks').select('id,title,completed_at,reviewed_at,review_note').eq('schedule_id', id).order('created_at').returns<ShiftTask[]>(),
@@ -133,8 +176,11 @@ export async function readShiftDetails(id: string, uid: string, personalName: st
   };
 }
 
-export async function decideRequest(id: string, approve: boolean) {
-  const { error, status } = await supabase.rpc('employee_request_decide', { p_id: id, p_approve: approve });
+export async function decideRequest(id: string, approve: boolean, note?: string, schedule?: string) {
+  const { error, status } = await supabase.rpc('employee_request_decide', {
+    p_id: id, p_approve: approve, ...(schedule ? { p_schedule: schedule, p_note: note ?? '' }
+      : note === undefined ? {} : { p_note: note }),
+  });
   if (error) throw requestError(error, status);
 }
 
@@ -166,7 +212,7 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
     const ids = schedules.slice(start, start + 80).map(row => row.id);
     const [attendance, requests] = await Promise.all([
       supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,check_in_timing,check_out_timing').in('schedule_id', ids).returns<Session[]>(),
-      supabase.from('employee_requests').select('schedule_id,kind,proposed_in,proposed_out').eq('status', 'APPROVED')
+      supabase.from('employee_requests').select('schedule_id,kind,proposed_in,proposed_out,supplemental_type').eq('status', 'APPROVED')
         .in('schedule_id', ids).returns<Adjustment[]>(),
     ]);
     if (attendance.error || requests.error) throw attendance.error ?? requests.error;
@@ -174,5 +220,17 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
     approved.push(...requests.data);
   }
   const creditedLeave = new Set(approved.filter(row => row.kind === 'LEAVE').map(row => row.schedule_id));
-  return buildTimesheet(schedules.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved);
+  const unassigned: UnassignedCredit[] = [];
+  for (let offset = 0; ; offset += 100) {
+    let query = supabase.from('employee_requests')
+      .select('id,employee_id,branch_id,work_date,department_id_snapshot,proposed_in,proposed_out,supplemental_type')
+      .eq('status','APPROVED').eq('kind','ADJUSTMENT').is('schedule_id',null).gte('work_date',startDate).lte('work_date',endDate);
+    if (filters.branchId) query = query.eq('branch_id', filters.branchId);
+    if (filters.employeeId) query = query.eq('employee_id', filters.employeeId);
+    const { data, error } = await query.order('id').range(offset,offset+99).returns<UnassignedCredit[]>();
+    if (error) throw error;
+    unassigned.push(...data);
+    if (data.length < 100) break;
+  }
+  return buildTimesheet(schedules.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved, unassigned);
 }

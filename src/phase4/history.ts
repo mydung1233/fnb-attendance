@@ -84,7 +84,9 @@ export function summarizeAttendance(rows: AttendanceRow[]) {
   return summary;
 }
 
-export function historyOptions(rows: AttendanceRecord[], field: 'branch' | 'employee') {
+export type HistoryLabels = Pick<AttendanceRecord, 'branch_id' | 'branchName' | 'employee_id' | 'employeeName'>;
+
+export function historyOptions(rows: HistoryLabels[], field: 'branch' | 'employee') {
   const options = new Map(rows.map((row) => field === 'branch'
     ? [row.branch_id, row.branchName]
     : [row.employee_id, row.employeeName]));

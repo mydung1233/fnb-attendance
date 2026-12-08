@@ -36,6 +36,10 @@ declare
   night_shift uuid;
   night_schedule uuid;
   target_schedule uuid;
+  earlier uuid;
+  later uuid;
+  gap_start timestamptz := ((day - 2) + time '10:30') at time zone 'Asia/Ho_Chi_Minh';
+  gap_end timestamptz := gap_start + interval '1 hour';
 begin
   if not exists (select from pg_constraint where conrelid = 'public.employee_requests'::regclass
       and conname = 'employee_requests_schedule_id_employee_id_branch_id_fkey') then
@@ -67,6 +71,14 @@ begin
   insert into public.attendance_sessions(schedule_id,employee_id,branch_id,original_assignment_id,state,checked_in_at,
     checkout_deadline_at,checked_out_at,closed_at,policy_version,check_in_timing,check_out_timing,closure_reason)
     values (past_shift,employee,branch,assignment,'COMPLETED',past_start,past_end+interval '2 hours',past_end,past_end,1,'ON_TIME','ON_TIME','CHECKED_OUT');
+  insert into public.work_schedules(employee_id,branch_id,shift_id,work_date,scheduled_start_at,scheduled_end_at,
+    shift_code_snapshot,shift_name_snapshot,break_minutes_snapshot)
+    values (peer,branch,day_shift,day-2,gap_start-interval '2 hours',gap_start-interval '30 minutes','DAY','Ca sớm',0)
+    returning id into earlier;
+  insert into public.work_schedules(employee_id,branch_id,shift_id,work_date,scheduled_start_at,scheduled_end_at,
+    shift_code_snapshot,shift_name_snapshot,break_minutes_snapshot)
+    values (peer,branch,evening_shift,day-2,gap_end+interval '30 minutes',gap_end+interval '2 hours','PM','Ca muộn',0)
+    returning id into later;
   insert into public.shift_tasks(schedule_id,title,assigned_by) values (past_shift,'Công việc đã qua',manager) returning id into task;
 
   set local role authenticated;
@@ -320,6 +332,71 @@ begin
     or not exists (select from public.attendance_sessions where schedule_id = past_shift
       and checked_in_at = past_start and checked_out_at = past_end)
     then raise exception 'historical department or attendance was altered'; end if;
+  perform set_config('request.jwt.claim.sub',employee::text,true);
+  request := public.employee_supplemental_request_create('OVERTIME',day-1,past_shift,null,'Overtime fixture',
+    past_end,past_end+interval '1 hour',null);
+  begin
+    perform public.employee_request_decide(request,true,'Self approval');
+    raise exception 'requester approved own supplemental request';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.employee_supplemental_request_create('UNASSIGNED',day-1,null,branch,'Overlap fixture',
+      past_end,past_end+interval '2 hours',null);
+    raise exception 'overlapping supplemental request accepted';
+  exception when exclusion_violation then null;
+  end;
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  perform public.employee_request_decide(request,true,'Approved overtime');
+  if not exists (select from public.employee_requests where id=request and status='APPROVED'
+    and decision_note='Approved overtime' and original_in=past_start and original_out=past_end)
+    or not exists (select from public.work_schedules where id=past_shift and scheduled_end_at=past_end)
+    then raise exception 'overtime changed the source or lost approval metadata'; end if;
+  request := public.employee_supplemental_request_create('UNASSIGNED',day-1,null,branch,'Manager fixture',
+    past_end+interval '2 hours',past_end+interval '3 hours',null);
+  perform set_config('request.jwt.claim.sub',outsider::text,true);
+  perform public.employee_request_decide(request,true,'Approved unassigned work');
+  if not exists (select from public.employee_requests where id=request and status='APPROVED'
+    and schedule_id is null and original_in is null and original_out is null)
+    or exists (select from public.attendance_sessions where employee_id=manager)
+    then raise exception 'unassigned credit created biometric attendance or was not approved'; end if;
+  perform set_config('request.jwt.claim.sub',peer::text,true);
+  request := public.employee_supplemental_request_create('CORRECTION',day-2,null,branch,'Unique resolution',
+    gap_start-interval '90 minutes',gap_start-interval '45 minutes',null);
+  if not exists (select from public.employee_requests where id=request and schedule_id=earlier and schedule_candidates is null)
+    then raise exception 'unique schedule was not associated'; end if;
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  perform public.employee_request_decide(request,false,'Fixture reset');
+  perform set_config('request.jwt.claim.sub',peer::text,true);
+  request := public.employee_supplemental_request_create('CORRECTION',day-2,null,branch,'Ambiguous resolution',
+    gap_start,gap_end,null);
+  if not exists (select from public.employee_requests where id=request and schedule_id is null and jsonb_array_length(schedule_candidates)=2)
+    then raise exception 'ambiguous request did not retain both candidates'; end if;
+  begin
+    perform public.employee_supplemental_request_create('MISSING_OUT',day-2,null,branch,'No original check-in',null,gap_end,null);
+    raise exception 'checkout supplement without a session was accepted';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'SUPPLEMENTAL_ORIGINAL_MISSING' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  begin
+    perform public.employee_request_decide(request,true,'No candidate');
+    raise exception 'ambiguous request was approved without choosing a schedule';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'SUPPLEMENTAL_SCHEDULE_REQUIRED' then raise; end if;
+  end;
+  perform public.employee_request_decide(request,true,'Confirmed later shift',later);
+  if not exists (select from public.employee_requests where id=request and schedule_id=later
+    and status='APPROVED' and schedule_candidates is null and decision_note='Confirmed later shift')
+    then raise exception 'reviewer did not bind selected schedule atomically'; end if;
+  perform set_config('request.jwt.claim.sub',peer::text,true);
+  request := public.employee_supplemental_request_create('OVERTIME',day-3,null,branch,'No schedule',
+    gap_start-interval '1 day',gap_end-interval '1 day',null);
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  perform public.employee_request_decide(request,true,'Authorized overtime');
+  if not exists (select from public.employee_requests where id=request and status='APPROVED'
+    and schedule_id is null and supplemental_type='OVERTIME')
+    then raise exception 'scheduleless overtime lost its request type'; end if;
   reset role;
 end;
 $$;

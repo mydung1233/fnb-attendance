@@ -25,13 +25,16 @@ def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
     opener.open.side_effect = [
         HTTPError("", 401, "", {}, None),
         URLError(socket.gaierror("not ready")),
-        *[HTTPError("", code, "", {}, None) for code in (401, 401, 404, 404, 401, 401)],
+        HTTPError("", 401, "", {}, None),
+        URLError(socket.gaierror("DNS interrupted during readiness checks")),
+        *[HTTPError("", code, "", {}, None) for code in (401, 401, 404, 404, 401, 401, 401)],
     ]
     monkeypatch.setattr(setup, "build_opener", Mock(return_value=opener))
 
-    def launch(*_args, **kwargs):
+    def launch(command, **kwargs):
         assert not server.should_exit
         assert kwargs["env"]["EXPO_PUBLIC_ENROLLMENT_ORIGIN"] == origin
+        assert "--clear" in command
         child = Mock()
         child.wait.return_value = 0
         child.poll.return_value = 0
@@ -41,9 +44,31 @@ def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
     assert setup.run_demo(server, origin) == 0
     assert [call.args[0].full_url for call in opener.open.call_args_list] == [
         "http://127.0.0.1:8001/enrollment",
-        *[origin + path for path in ("/enrollment", "/enrollment", "/enrollment", "/health", "/verify", "/face-verification",
-                                     "/face-liveness/00000000-0000-0000-0000-000000000000/CHECK_IN")],
+        *[origin + path for path in ("/enrollment", "/enrollment", "/enrollment", "/enrollment", "/enrollment",
+                                     "/health", "/verify", "/face-verification",
+                                     "/face-liveness/00000000-0000-0000-0000-000000000000/CHECK_IN",
+                                     "/attendance-mvp/00000000-0000-0000-0000-000000000000/CHECK_IN")],
     ]
+    assert server.should_exit
+    worker.join.assert_called_once()
+
+
+def test_demo_retries_unresolvable_tunnel_without_starting_expo(monkeypatch, capsys):
+    server = Mock(started=True, should_exit=False)
+    worker = Mock()
+    worker.is_alive.return_value = True
+    monkeypatch.setattr(setup.threading, "Thread", Mock(return_value=worker))
+    monkeypatch.setattr(setup.time, "sleep", Mock())
+    monkeypatch.setattr(setup.time, "monotonic", Mock(side_effect=[0, 0, 0, 0, 61]))
+    opener = Mock()
+    opener.open.side_effect = [HTTPError("", 401, "", {}, None), URLError(socket.gaierror(11001, "not found"))]
+    monkeypatch.setattr(setup, "build_opener", Mock(return_value=opener))
+    launch = Mock()
+    monkeypatch.setattr(setup.subprocess, "Popen", launch)
+
+    assert setup.run_demo(server, "https://demo.trycloudflare.com") == setup.QUICK_TUNNEL_UNREACHABLE
+    assert "DNS lookup failed (11001)" in capsys.readouterr().err
+    launch.assert_not_called()
     assert server.should_exit
     worker.join.assert_called_once()
 

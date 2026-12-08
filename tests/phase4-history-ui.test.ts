@@ -6,6 +6,8 @@ jest.mock('@/src/phase2/departments', () => ({
   ...jest.requireActual('@/src/phase2/departments'), listDepartments: async () => [],
 }));
 jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('@/src/phase5/service', () => ({ loadLabels: jest.fn(), loadTimesheet: jest.fn() }));
 jest.mock('@/src/auth/SessionProvider', () => ({ useSession: jest.fn() }));
 jest.mock('@/src/phase2/access', () => ({ ProtectedScreen: jest.fn() }));
 jest.mock('@/src/phase3/hooks', () => ({ useFocusedScheduleData: jest.fn() }));

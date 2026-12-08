@@ -27,6 +27,9 @@ jest.mock('@/src/phase2/departments', () => ({
   ...jest.requireActual('@/src/phase2/departments'), listDepartments: async () => [],
 }));
 jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/src/phase4/checkInService', () => ({
+  readCheckInScreen: async () => ({ choices: [], scope: { employee: null, assignments: [] } }),
+}));
 jest.mock('@/src/phase2/service', () => ({ listEmployees: async () => ({ data: [] }) }));
 jest.mock('@/src/phase5/service', () => ({ loadTimesheetRange: async () => [] }));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
@@ -192,7 +195,7 @@ test('denies EMPLOYEE management and ADMIN personal access, and keeps role-aware
   mockAuth.current = auth('MANAGER');
   act(() => root.render(createElement(Dashboard)));
   await flush();
-  expect(host.textContent).toContain('Chấm công vào / ra');
+  expect(host.textContent).toContain('Hôm nay không có ca làm');
   expect(host.textContent).toContain('Lịch làm việc');
   expect(mockPersonalSummary).toHaveBeenCalledWith(employee.user_id, date);
 });

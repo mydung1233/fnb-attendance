@@ -16,7 +16,12 @@ export async function getCurrentPublicIpv4(options: { allowUnknownNetwork?: bool
   if (!connection.isWifi && !(options.allowUnknownNetwork && connection.isUnknown)) {
     throw new Error('Chỉ tự động lấy Public IPv4 khi thiết bị đang kết nối Wi-Fi.');
   }
-  const response = await fetch(`https://api.ipify.org?format=json&_=${Date.now()}`, { cache: 'no-store', signal: options.signal });
+  return readPublicIpv4(options.signal);
+}
+
+/** Display-only lookup. Attendance submission still uses the Wi-Fi-gated method. */
+export async function readPublicIpv4(signal?: AbortSignal): Promise<string> {
+  const response = await fetch(`https://api.ipify.org?format=json&_=${Date.now()}`, { cache: 'no-store', signal });
   if (!response.ok) throw new Error('Không thể xác định Public IPv4 hiện tại.');
   const payload = await response.json() as { ip?: string };
   if (!payload.ip || !isPublicIpv4(payload.ip)) throw new Error('Nhà cung cấp mạng không trả về Public IPv4 hợp lệ.');

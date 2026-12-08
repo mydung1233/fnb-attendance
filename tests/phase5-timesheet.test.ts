@@ -59,3 +59,31 @@ it('subtracts only the overlap with approved temporary leave and does not credit
   expect(row.start).toBe(session.checked_in_at);
   expect(row.status).toContain('Đi muộn đã duyệt');
 });
+
+it('credits overtime separately without double counting overlapping direct attendance', () => {
+  const [row] = buildTimesheet([schedule], [{ ...session, checked_out_at: '2026-12-02T06:00:00+07:00' }], [{
+    schedule_id: schedule.id, kind: 'ADJUSTMENT', supplemental_type: 'OVERTIME',
+    proposed_in: schedule.scheduled_end_at, proposed_out: '2026-12-02T06:00:00+07:00',
+  }]);
+  expect(row).toMatchObject({ scheduledMinutes: 330, supplementalMinutes: 0, overtimeMinutes: 60, minutes: 380 });
+  expect(row.session?.checked_out_at).toBe('2026-12-02T06:00:00+07:00');
+});
+
+it('credits an approved unassigned overnight interval without creating biometric or scheduled minutes', () => {
+  const [row] = buildTimesheet([], [], [], [{
+    id: 'request', employee_id: 'employee', branch_id: 'branch', department_id_snapshot: 'kitchen',
+    work_date: '2026-12-01', proposed_in: schedule.scheduled_start_at, proposed_out: schedule.scheduled_end_at,
+  }]);
+  expect(row).toMatchObject({ requestId: 'request', scheduledMinutes: 0, supplementalMinutes: 360, overtimeMinutes: 0,
+    minutes: 360, source: 'Bổ sung được duyệt' });
+  expect(row.session).toBeUndefined();
+});
+
+it('keeps scheduleless approved overtime separate from ordinary supplemental credit', () => {
+  const [row] = buildTimesheet([], [], [], [{
+    id: 'request', employee_id: 'employee', branch_id: 'branch', department_id_snapshot: 'kitchen',
+    work_date: '2026-12-01', supplemental_type: 'OVERTIME',
+    proposed_in: '2026-12-01T23:30:00+07:00', proposed_out: '2026-12-02T00:30:00+07:00',
+  }]);
+  expect(row).toMatchObject({ scheduledMinutes: 0, supplementalMinutes: 0, overtimeMinutes: 60, minutes: 60 });
+});

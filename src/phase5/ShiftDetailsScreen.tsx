@@ -17,6 +17,7 @@ import { decideRequest, readShiftDetails, saveShiftTask, type ShiftTask } from '
 import { RequestImagePreview } from './RequestImagePreview';
 import { Icon, type IconName } from '@/src/hrm/UI';
 import { buildTimesheet } from './timesheet';
+import { supplementalLabels } from './supplementalAttendance';
 
 type Panel = RequestKind | 'TASKS';
 const menu: Panel[] = ['TASKS', ...requestKinds];
@@ -84,7 +85,7 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
   const approved = data?.requests.filter(row => row.status === 'APPROVED') ?? [];
   const leave = approved.some(row => row.kind === 'LEAVE');
   const away = approved.find(row => row.kind === 'TEMPORARY_LEAVE');
-  const adjustment = approved.find(row => row.kind === 'ADJUSTMENT');
+  const adjustment = approved.find(row => row.kind === 'ADJUSTMENT' && row.supplemental_type !== 'OVERTIME');
   const late = approved.find(row => row.kind === 'LATE');
   const early = approved.find(row => row.kind === 'EARLY');
   const minutes = shift ? buildTimesheet([shift], session ? [session] : [],
@@ -94,7 +95,7 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
   const start = shift ? Date.parse(shift.scheduled_start_at) : 0;
   const end = shift ? Date.parse(shift.scheduled_end_at) : 0;
   const checkIn = !session && now >= start - 15 * 60_000 && now <= start + 60 * 60_000 && now < end;
-  const activeRequest = (item: RequestKind) => data?.requests.find(row => row.kind === item && row.status !== 'REJECTED');
+  const activeRequest = (item: RequestKind) => item !== 'ADJUSTMENT' && data?.requests.find(row => row.kind === item && row.status !== 'REJECTED');
   const available = (item: Panel) => item === 'TASKS' || (!!shift && own && !leave && canRequest(item, shift, now)
     && !activeRequest(item));
   const activePanel = panel === null ? undefined : panel ?? (!own && data?.canManage ? 'TASKS' : undefined);
@@ -158,6 +159,7 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
               style={[s.menu, !isAvailable && s.menuDisabled]} disabled={!isAvailable}
               onPress={() => {
                 if (item === 'TASKS') setPanel(isSelected ? null : item);
+                else if (item === 'ADJUSTMENT') router.push({ pathname: '/supplemental-attendance', params: { scheduleId: id, date: shift.work_date } });
                 else router.push({ pathname: '/shift-request/[id]/[kind]', params: { id, kind: item } });
               }}>
               <View style={s.menuIcon}><Icon name={icons[item]} size={20} /></View>
@@ -173,7 +175,7 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
         {!!data.requests.length && <View style={s.card}>
           <Text style={s.title}>Yêu cầu của ca</Text>
           {data.requests.map(item => <View key={item.id} style={s.subcard}>
-            <Text style={s.value}>{requestLabels[item.kind]} · {requestStatusLabel(item)}</Text>
+            <Text style={s.value}>{item.supplemental_type ? supplementalLabels[item.supplemental_type] : requestLabels[item.kind]} · {requestStatusLabel(item)}</Text>
             {!!item.counterpart_name && <Text style={s.label}>Nhân viên liên quan · {item.counterpart_name}</Text>}
             {!!item.counterpart_label && <Text style={s.label}>Ca đổi · {item.counterpart_label}</Text>}
             {!!item.proposed_shift_label && <Text style={s.label}>Ca đề xuất · {item.proposed_shift_label}</Text>}
@@ -183,7 +185,11 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
             {!!item.reason && <Text style={s.note}>{item.reason}</Text>}
             {!!item.attachment_path && <RequestImagePreview path={item.attachment_path} />}
             {!!item.decided_at && <Text style={s.note}>Cập nhật {formatInstant(item.decided_at)}</Text>}
-            {data.canManage && !own && item.counterpart_id !== uid && item.status === 'PENDING' && <View style={s.row}>
+            {!!item.decision_note && <Text style={s.note}>{item.decision_note}</Text>}
+            {item.supplemental_type && <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: item.id } })}>
+              Chi tiết yêu cầu
+            </Action>}
+            {!item.supplemental_type && data.canManage && !own && item.counterpart_id !== uid && item.status === 'PENDING' && <View style={s.row}>
               <Action kind="primary" disabled={decision.pending || (!!item.counterpart_id && item.counterpart_accepted !== true)}
                 onPress={() => void decision.submit(() => decideRequest(item.id, true), 'Đã duyệt yêu cầu.')}>Duyệt</Action>
               <Action kind="danger" disabled={decision.pending}

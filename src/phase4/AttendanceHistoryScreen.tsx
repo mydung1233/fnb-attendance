@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { router } from 'expo-router';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
@@ -13,26 +14,30 @@ import { attendanceHistoryStyles as s } from '@/src/styles/attendanceHistory.sty
 import {
   attendanceStates, canFilterPeople, currentAttendanceMonth, filterAttendance, formatAttendanceMonth,
   formatAttendanceTime, historyOptions, historyScopes, scheduledTime, shiftMonth, stateLabels,
-  summarizeAttendance, timingLabels, type AttendanceRecord, type HistoryFilters,
+  summarizeAttendance, timingLabels, type AttendanceRecord, type HistoryFilters, type HistoryLabels,
 } from './history';
 import { listAttendanceHistory } from './historyService';
+import { loadLabels, loadTimesheet } from '@/src/phase5/service';
+import type { TimesheetRow } from '@/src/phase5/timesheet';
 
 const emptyFilters: HistoryFilters = { departmentId: '', branchId: '', employeeId: '', state: '' };
 const pageSize = 20;
 const all = (label: string) => ({ id: '', label });
 
-export function AttendanceHistoryFilters({ role, rows, filters, departments = [], onChange }: {
-  role: AppRole; rows: AttendanceRecord[]; departments?: Department[]; filters: HistoryFilters; onChange: (filters: HistoryFilters) => void;
+export function AttendanceHistoryFilters({ role, rows, filters, supplementalLabels = [], departments = [], onChange }: {
+  role: AppRole; rows: AttendanceRecord[]; supplementalLabels?: HistoryLabels[];
+  departments?: Department[]; filters: HistoryFilters; onChange: (filters: HistoryFilters) => void;
 }) {
   const branchRows = filterAttendance(rows, { ...emptyFilters, branchId: filters.branchId })
     .filter(row => matchesDepartment(filters.departmentId ?? '', row.schedule?.department_id_snapshot));
+  const supplementalPeople = supplementalLabels.filter(row => !filters.branchId || row.branch_id === filters.branchId);
   return <View style={s.filters}>
     {canFilterPeople(role) && <>
       <View style={s.filter}><Choices label="Chi nhánh" searchable selected={[filters.branchId]}
-        options={[all('Tất cả chi nhánh'), ...historyOptions(rows, 'branch')]}
+        options={[all('Tất cả chi nhánh'), ...historyOptions([...rows, ...supplementalLabels], 'branch')]}
         onSelect={(branchId) => onChange({ ...filters, branchId, employeeId: '' })} /></View>
       <View style={s.filter}><Choices label="Nhân viên" searchable selected={[filters.employeeId]}
-        options={[all('Tất cả nhân viên'), ...historyOptions(branchRows, 'employee')]}
+        options={[all('Tất cả nhân viên'), ...historyOptions([...branchRows, ...supplementalPeople], 'employee')]}
         onSelect={(employeeId) => onChange({ ...filters, employeeId })} /></View>
     </>}
     <View style={s.filter}><Choices label="Bộ phận lúc phân ca" selected={[filters.departmentId ?? '']}
@@ -43,7 +48,17 @@ export function AttendanceHistoryFilters({ role, rows, filters, departments = []
   </View>;
 }
 
-function HistoryCard({ row, showEmployee }: { row: AttendanceRecord; showEmployee: boolean }) {
+function CreditSummary({ row }: { row: TimesheetRow }) {
+  return <>
+    <Text style={s.muted}>Giờ công theo lịch · {row.scheduledMinutes} phút</Text>
+    <Text style={s.muted}>Giờ công bổ sung được duyệt · {row.supplementalMinutes} phút</Text>
+    <Text style={s.muted}>Giờ làm thêm được duyệt · {row.overtimeMinutes} phút</Text>
+    <Text style={s.muted}>Tổng giờ công được ghi nhận · {row.minutes} phút</Text>
+    <Text style={s.muted}>Nguồn ghi nhận · {row.source || 'Chưa ghi nhận'}</Text>
+  </>;
+}
+
+function HistoryCard({ row, showEmployee, credit }: { row: AttendanceRecord; showEmployee: boolean; credit?: TimesheetRow }) {
   return <View style={s.card}>
     <View style={s.cardTop}>
       <View style={s.cardHeading}>
@@ -60,6 +75,7 @@ function HistoryCard({ row, showEmployee }: { row: AttendanceRecord; showEmploye
     {timingLabels(row).length > 0 && <View style={s.indicators}>
       {timingLabels(row).map((label) => <Text key={label} style={s.indicator}>{label}</Text>)}
     </View>}
+    {credit ? <CreditSummary row={credit} /> : <Text style={s.muted}>Nguồn ghi nhận · Chấm công trực tiếp</Text>}
   </View>;
 }
 
@@ -81,10 +97,30 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
   const [month, setMonth] = useState(currentAttendanceMonth);
   const [filters, setFilters] = useState(emptyFilters);
   const [limit, setLimit] = useState(pageSize);
-  const load = useCallback(async () => ({ month, rows: await listAttendanceHistory(month, role, uid) }), [month, role, uid]);
+  const load = useCallback(async () => {
+    const [rows, credits] = await Promise.all([listAttendanceHistory(month, role, uid), loadTimesheet(month, uid, role === 'EMPLOYEE')]);
+    const direct = new Set(rows.map(row => row.schedule_id));
+    const labels = credits.some(row => !direct.has(row.schedule.id) && row.source.includes('Bổ sung được duyệt'))
+      ? await loadLabels() : undefined;
+    return { month, rows, credits, labels };
+  }, [month, role, uid]);
   const { data, loading, error, refresh } = useFocusedScheduleData(load);
   const departments = useFocusedScheduleData(listDepartments);
   const result = data?.month === month ? data.rows : undefined;
+  const credits = data?.month === month ? data.credits : [];
+  const creditBySchedule = new Map(credits.map(row => [row.schedule.id, row]));
+  const directIds = new Set(result?.map(row => row.schedule_id));
+  const supplementalOnly = credits.filter(row => !directIds.has(row.schedule.id) && row.source.includes('Bổ sung được duyệt'));
+  const supplementalLabels = supplementalOnly.map(({ schedule }) => ({
+    branch_id: schedule.branch_id, employee_id: schedule.employee_id,
+    branchName: data?.labels?.branches.get(schedule.branch_id) ?? 'Chi nhánh · ' + schedule.branch_id.slice(0,8),
+    employeeName: data?.labels?.employees.get(schedule.employee_id) ?? 'Nhân viên · ' + schedule.employee_id.slice(0,8),
+  }));
+  const supplemental = supplementalOnly.filter(row =>
+    (!filters.state || filters.state === 'COMPLETED')
+    && (!filters.branchId || row.schedule.branch_id === filters.branchId)
+    && (!filters.employeeId || row.schedule.employee_id === filters.employeeId)
+    && matchesDepartment(filters.departmentId ?? '', row.schedule.department_id_snapshot));
   const selected = filterAttendance(result ?? [], filters)
     .filter(row => matchesDepartment(filters.departmentId ?? '', row.schedule?.department_id_snapshot));
   const busy = loading || (!result && !error);
@@ -109,22 +145,36 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
           <Text accessibilityRole="header" style={s.month}>Tháng {formatAttendanceMonth(month)}</Text>
           <Action disabled={month >= currentAttendanceMonth()} onPress={() => changeMonth(1)}>Tháng sau</Action>
         </View>
-        <Text style={s.muted}>Tháng được tính theo ngày chấm công vào.</Text>
+        <Text style={s.muted}>Chấm công trực tiếp theo ngày vào, công bổ sung theo ngày làm việc.</Text>
       </View>
       <Feedback loading={busy} error={error || departments.error} />
       <View style={s.actions}><Action disabled={busy} onPress={() => { void refresh(); void departments.refresh(); }}>
         {error || departments.error ? 'Thử tải lại' : 'Làm mới'}
       </Action></View>
       {result && !busy && <>
-        <AttendanceHistoryFilters role={role} rows={result} filters={filters} departments={departments.data ?? []} onChange={changeFilters} />
+        <AttendanceHistoryFilters role={role} rows={result} filters={filters} supplementalLabels={supplementalLabels}
+          departments={departments.data ?? []} onChange={changeFilters} />
         <HistorySummary rows={selected} />
-        {selected.length === 0 && <View style={s.card}>
+        {selected.length === 0 && supplemental.length === 0 && <View style={s.card}>
           <Text style={s.cardTitle}>{result.length === 0 ? 'Chưa có bản ghi chấm công' : 'Không có kết quả phù hợp'}</Text>
           {result.length > 0 && <Action onPress={() => changeFilters(emptyFilters)}>Xóa bộ lọc</Action>}
         </View>}
-        {selected.slice(0, limit).map((row) => <HistoryCard key={row.schedule_id} row={row} showEmployee={canFilterPeople(role)} />)}
-        {selected.length > limit && <View style={s.actions}>
-          <Text style={s.muted}>Đã hiển thị {limit}/{selected.length} ca</Text>
+        {selected.slice(0, limit).map((row) => <HistoryCard key={row.schedule_id} row={row} showEmployee={canFilterPeople(role)}
+          credit={creditBySchedule.get(row.schedule_id)} />)}
+        {supplemental.slice(0, Math.max(0, limit - selected.length)).map(row => <View key={row.schedule.id} style={s.card}>
+          <Text style={s.cardTitle}>{row.schedule.shift_name_snapshot}</Text>
+          <Text style={s.muted}>{data?.labels?.branches.get(row.schedule.branch_id) ?? 'Chi nhánh'}
+            {canFilterPeople(role) ? ' · ' + (data?.labels?.employees.get(row.schedule.employee_id) ?? 'Nhân viên') : ''}</Text>
+          <Text style={s.schedule}>Ngày làm việc · {row.schedule.work_date}</Text>
+          <Text style={s.muted}>Giờ chấm công thực tế · {formatAttendanceTime(row.session?.checked_in_at ?? null)} → {formatAttendanceTime(row.session?.checked_out_at ?? null)}</Text>
+          {!!row.start && <Text style={s.muted}>Khoảng đã duyệt · {formatAttendanceTime(row.start)} → {formatAttendanceTime(row.end)}</Text>}
+          <CreditSummary row={row} />
+          {row.requestId && <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: row.requestId! } })}>
+            Xem yêu cầu đã duyệt
+          </Action>}
+        </View>)}
+        {selected.length + supplemental.length > limit && <View style={s.actions}>
+          <Text style={s.muted}>Đã hiển thị {limit}/{selected.length + supplemental.length} ca</Text>
           <Action onPress={() => setLimit(limit + pageSize)}>Xem thêm</Action>
         </View>}
       </>}

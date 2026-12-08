@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
@@ -209,6 +209,9 @@ export function ShiftRequestScreen() {
   const { id, kind } = useLocalSearchParams<{ id: string; kind: string }>();
   const { session, profile } = useSession();
   const requestKind = requestKinds.find(item => item === kind);
+  if (requestKind === 'ADJUSTMENT' && typeof id === 'string') {
+    return <Redirect href={{ pathname: '/supplemental-attendance', params: { scheduleId: id } }} />;
+  }
   return <ProtectedScreen roles={['EMPLOYEE', 'MANAGER', 'ADMIN']}>
     {typeof id === 'string' && requestKind && session && profile?.id === session.user.id
       ? <ShiftRequest key={id + requestKind + profile.id} id={id} kind={requestKind} uid={profile.id} name={profile.full_name} />

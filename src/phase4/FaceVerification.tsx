@@ -12,7 +12,7 @@ import { discardCameraPicture } from './CameraPreview';
 import { EnrollmentError, issueLiveness, livenessEndpoint, mvpAttendanceEndpoint, submitLiveness, submitMvpAttendance,
   type HeadPose, type LivenessAction, type LivenessChallenge } from './enrollmentService';
 
-const messages: Record<string, string> = {
+export const attendanceVerificationMessages: Record<string, string> = {
   ...gpsMessages,
   IP_OBSERVATION_INVALID: 'Thiết bị chưa gửi được Public IPv4 hợp lệ.',
   IP_MISMATCH: 'Public IPv4 thiết bị báo cáo không khớp chi nhánh.',
@@ -22,6 +22,22 @@ const messages: Record<string, string> = {
   ALREADY_CHECKED_IN: 'Ca này đã chấm công vào.',
   ALREADY_CHECKED_OUT: 'Ca này đã chấm công ra.',
   CHECKOUT_DEADLINE: 'Đã quá hạn chấm công ra.',
+  CHECK_OUT_WINDOW: 'Giờ ra phải sau giờ vào.',
+  OTHER_SESSION_OPEN: 'Bạn đang có phiên chấm công khác chưa đóng.',
+  SCHEDULE_UNAVAILABLE: 'Ca này không còn khả dụng cho tài khoản của bạn.',
+  SCHEDULE_CANCELLED: 'Ca này đã bị hủy.',
+  EMPLOYEE_INACTIVE: 'Tài khoản nhân viên hiện không hoạt động.',
+  EMPLOYEE_NOT_STARTED: 'Bạn chưa đến ngày bắt đầu làm việc.',
+  BRANCH_INACTIVE: 'Chi nhánh hiện không hoạt động.',
+  ASSIGNMENT_INVALID: 'Bạn chưa có phân công hiệu lực cho ca này.',
+  VERIFICATION_CONTEXT_CHANGED: 'Thông tin ca hoặc chi nhánh đã thay đổi. Hãy tải lại và thử lại.',
+  VERIFICATION_REQUIRED: 'Chưa đủ kết quả xác minh để ghi chấm công.',
+  CHALLENGE_UNAVAILABLE: 'Thử thách đã dùng hoặc không còn hợp lệ. Hãy bắt đầu lại.',
+  attendance_unavailable: 'Dịch vụ ghi nhận chấm công hiện không khả dụng.',
+  verification_unavailable: 'Dịch vụ xác minh khuôn mặt hiện không khả dụng.',
+  model_unavailable: 'Dịch vụ xác minh khuôn mặt chưa sẵn sàng.',
+  inference_failed: 'Không xử lý được hình ảnh. Hãy thử lại ở nơi đủ sáng.',
+  liveness_busy: 'Dịch vụ xác minh đang bận. Vui lòng thử lại.',
   ENROLLMENT_CHANGED: 'Mẫu khuôn mặt đã thay đổi. Hãy bắt đầu lại.',
   CHALLENGE_EXPIRED: 'Thử thách đã hết hạn. Hãy bắt đầu lại.',
   not_enrolled: 'Bạn chưa đăng ký khuôn mặt.',
@@ -49,11 +65,13 @@ const messages: Record<string, string> = {
   face_mismatch: 'Khuôn mặt không khớp hoặc không nhất quán giữa các khung hình.',
 };
 
-const instructions: Record<HeadPose, string> = {
+export const attendancePoseInstructions: Record<HeadPose, string> = {
   STRAIGHT: 'Nhìn thẳng vào camera.',
   LEFT: 'Quay nhẹ đầu sang bên trái của bạn.',
   RIGHT: 'Quay nhẹ đầu sang bên phải của bạn.',
 };
+const messages = attendanceVerificationMessages;
+const instructions = attendancePoseInstructions;
 
 type Attempt = LivenessChallenge & { action: LivenessAction };
 

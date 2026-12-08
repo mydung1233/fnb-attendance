@@ -23,7 +23,11 @@ jest.mock('@/src/phase4/checkInService', () => ({ readCheckInScreen: (...args: u
 jest.mock('@/src/phase4/location', () => ({ acquireForegroundGps: (...args: unknown[]) => mockAcquire(...args) }));
 jest.mock('@/src/services/network.service', () => ({
   getCurrentPublicIpv4: (...args: unknown[]) => mockPublicIpv4(...args),
+  getWifiConnectionStatus: jest.fn(async () => ({ isWifi: true })),
+  readPublicIpv4: jest.fn(async () => '8.8.8.8'),
 }));
+jest.mock('@/src/hrm/UI', () => ({ Icon: () => null }));
+jest.mock('@/src/components/branches/BranchMap', () => ({ BranchMap: () => null }));
 jest.mock('@/src/phase4/verificationService', () => ({ verifyAttendanceGps: jest.fn() }));
 jest.mock('@/src/phase4/enrollmentService', () => ({
   livenessEndpoint: () => 'https://demo.example.test/face-liveness',
@@ -60,6 +64,9 @@ jest.mock('react-native', () => {
   const { createElement: create } = jest.requireActual<typeof import('react')>('react');
   return {
     Platform: { OS: 'ios' },
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
+    Pressable: ({ children, disabled, onPress }: { children?: ReactNode; disabled?: boolean; onPress?: () => void }) =>
+      create('button', { disabled, onClick: onPress }, children),
     View: ({ children }: { children?: ReactNode }) => create('div', null, children),
     ScrollView: ({ children }: { children?: ReactNode }) => create('main', null, children),
     Text: ({ children }: { children?: ReactNode }) => create('span', null, children),
@@ -76,15 +83,14 @@ beforeEach(() => {
   mockAuth.profileId = 'user';
 });
 
-it.each(['EMPLOYEE', 'MANAGER'] as const)('renders honest verification states and disabled actions for %s', (role) => {
+it.each(['EMPLOYEE', 'MANAGER'] as const)('renders one disabled attendance action without a schedule for %s', (role) => {
   mockAuth.role = role;
   const html = renderToStaticMarkup(createElement(AttendanceScreen));
-  expect(html).toContain('Chấm công MVP · mức đảm bảo giới hạn');
-  expect(html).toContain('Public IPv4 do thiết bị báo cáo');
-  expect(html).toContain('Chọn một ca cá nhân để thực hiện thử thách');
-  expect(html).toContain('FaceNet512 và FasNet');
-  expect(html).toContain('<button disabled="">Đồng ý và chấm công vào</button>');
-  expect(html).toContain('<button disabled="">Đồng ý và chấm công ra</button>');
+  expect(html).toContain('Public IPv4');
+  expect(html).toContain('Chưa kiểm tra');
+  expect(html).toContain('Chưa có ca làm cá nhân để chấm công.');
+  expect(html).toContain('<button disabled=""><span>Đồng ý và chấm công vào</span></button>');
+  expect(html).not.toContain('Đồng ý và chấm công ra');
 });
 
 it.each([false, true])('collects challenge frames and retries on failure (MVP=%s)', async (mvp) => {

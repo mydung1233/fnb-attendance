@@ -74,7 +74,34 @@ export function selectAttendanceShift(choices: ShiftChoice[], selectedId: string
     ?? choices[0];
 }
 
-// These are schedule and session hints only. Server verification remains disabled.
+export function selectDashboardAttendance(choices: ShiftChoice[], scope: AttendanceScope, now: number) {
+  const date = businessDate(new Date(now));
+  const relevant = choices.filter(({ schedule }) => schedule?.status === 'SCHEDULED'
+    && businessDate(new Date(schedule.scheduled_start_at)) <= date
+    && businessDate(new Date(schedule.scheduled_end_at)) >= date);
+  return choices.find(({ session }) => session?.state === 'OPEN')
+    ?? choices.find(choice => attendanceAction(choice, choices, scope, now).enabled)
+    ?? relevant.filter(({ session }) => session?.state === 'COMPLETED')
+      .sort((a, b) => Date.parse(b.session?.checked_out_at ?? '') - Date.parse(a.session?.checked_out_at ?? ''))[0]
+    ?? selectAttendanceShift(relevant, '', now);
+}
+
+const canCheckIn = 'Đang trong khung giờ chấm công vào.';
+const canCheckOut = 'Đang trong thời hạn chấm công ra.';
+
+export function attendanceAction(choice: ShiftChoice, choices: ShiftChoice[], scope: AttendanceScope, now: number) {
+  const availability = attendanceAvailability(choice, choices, scope, now);
+  const action = choice.session ? 'CHECK_OUT' as const : 'CHECK_IN' as const;
+  const reason = action === 'CHECK_IN' ? availability.checkIn : availability.checkOut;
+  return {
+    action,
+    enabled: reason === canCheckIn || reason === canCheckOut,
+    reason: choice.session?.state === 'COMPLETED' ? 'Đã hoàn thành chấm công'
+      : choice.session?.state === 'MISSING_CHECKOUT' ? 'Đã quá hạn chấm công ra.' : reason,
+  };
+}
+
+// The transaction applies the authoritative time and session rules.
 export function attendanceAvailability(choice: ShiftChoice, choices: ShiftChoice[], scope: AttendanceScope, now: number) {
   const { schedule, session, branch, branchId } = choice;
   const date = businessDate(new Date(now));
@@ -96,7 +123,7 @@ export function attendanceAvailability(choice: ShiftChoice, choices: ShiftChoice
       return { checkIn, checkOut: 'Đã quá hạn chấm công ra.' };
     }
     return { checkIn, checkOut: now <= Date.parse(session.checked_in_at)
-      ? 'Giờ ra phải sau giờ vào.' : 'Đang trong thời hạn chấm công ra.' };
+      ? 'Giờ ra phải sau giờ vào.' : canCheckOut };
   }
 
   if (scope.employee.start_date > date || !scope.assignments.some((assignment) =>
@@ -109,7 +136,7 @@ export function attendanceAvailability(choice: ShiftChoice, choices: ShiftChoice
   const start = Date.parse(schedule.scheduled_start_at);
   const end = Date.parse(schedule.scheduled_end_at);
   const inWindow = now >= start - EARLY_CHECK_IN && now <= start + 60 * MINUTE && now < end;
-  return { checkIn: inWindow ? 'Đang trong khung giờ chấm công vào.' : 'Ngoài khung giờ chấm công vào.', checkOut: noCheckout };
+  return { checkIn: inWindow ? canCheckIn : 'Ngoài khung giờ chấm công vào.', checkOut: noCheckout };
 }
 
 export function gpsPreview(sample: GpsSample, requestedAt: number, now: number, branch: AttendanceBranch) {

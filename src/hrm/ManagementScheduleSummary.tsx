@@ -44,7 +44,7 @@ export function ManagementScheduleSummary({ role }: { role: AppRole }) {
   const result = useFocusedScheduleData(useCallback(async () => {
     if (!branchId) return null;
     const [rows, directory] = await Promise.all([loadTimesheetRange(date, date, { branchId }), schedulingEmployees(branchId, date)]);
-    const ids = rows.map(row => row.schedule.id);
+    const ids = rows.flatMap(row => row.assignment ? [row.assignment.id] : []);
     const tasks = new Map<string, ShiftTask[]>();
     for (let offset = 0; offset < ids.length; offset += 50) {
       const batch = ids.slice(offset, offset + 50);
@@ -64,7 +64,7 @@ export function ManagementScheduleSummary({ role }: { role: AppRole }) {
   }, [branchId, date]));
   const data = result.data?.date === date && result.data.branchId === branchId ? result.data : null;
   const rows = data?.rows ?? [];
-  const scheduled = rows.filter(row => (row.schedule.status === 'SCHEDULED' || row.leave)
+  const scheduled = rows.filter(row => (row.assignment?.status === 'SCHEDULED' || row.leave)
     && matchesDepartment(department, row.schedule.department_id_snapshot));
   const counts = new Map<string, { scheduled: number; checkedIn: number }>();
   for (const row of scheduled) {
@@ -77,7 +77,7 @@ export function ManagementScheduleSummary({ role }: { role: AppRole }) {
   const names = new Map(departments.data?.map(item => [item.id, item.name]));
   const ended = scheduled.filter(row => now >= Date.parse(row.schedule.scheduled_end_at));
   const uniqueEmployees = (items: TimesheetRow[]) => new Set(items.map(row => row.schedule.employee_id)).size;
-  const groups = groupDailyShifts(scheduled.map(row => row.schedule), [], branchId ?? '', date);
+  const groups = groupDailyShifts(scheduled.flatMap(row => row.assignment ? [row.assignment] : []), [], branchId ?? '', date);
   const statusById = new Map(scheduled.map(row => [row.schedule.id, row]));
   const metrics = [
     ['Lịch ca', scheduled.length], ['Nhân viên có lịch', uniqueEmployees(scheduled)], ['Nhân viên đã vào', uniqueEmployees(scheduled.filter(row => !!row.session))],

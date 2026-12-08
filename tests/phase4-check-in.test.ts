@@ -1,7 +1,7 @@
 import { advanceDemo, demoShift, initialDemo, recordDemo } from '@/src/phase4/attendanceDemo';
 import {
-  attendanceAvailability, attendanceQueryWindow, buildShiftChoices, gpsPreview, isOvernight,
-  selectAttendanceShift, verificationFactors, type AttendanceBranch, type AttendanceSchedule, type CheckInSession,
+  attendanceAction, attendanceAvailability, attendanceQueryWindow, buildShiftChoices, gpsPreview, isOvernight,
+  selectAttendanceShift, selectDashboardAttendance, verificationFactors, type AttendanceBranch, type AttendanceSchedule, type CheckInSession,
 } from '@/src/phase4/checkIn';
 import { gpsMessages } from '@/src/phase4/errors';
 
@@ -56,6 +56,60 @@ it('respects the assignment and check-in time boundaries', () => {
   expect(hint(start + 60 * 60_000)).toMatch(/Đang trong khung/);
   expect(hint(start + 60 * 60_000 + 1)).toMatch(/Ngoài khung/);
   expect(attendanceAvailability(choices[0], choices, active, start).checkIn).toMatch(/Chưa có phân công/);
+});
+
+it('derives the single action from the recorded session and blocks a completed overnight shift', () => {
+  const scope = { ...active, assignments: [{ branch_id: branch.id, assigned_at: '2026-12-31' }] };
+  const [unstarted] = buildShiftChoices([night], [], [branch]);
+  const [checkedIn] = buildShiftChoices([night], [open], [branch]);
+  const [completed] = buildShiftChoices([night], [{
+    ...open, state: 'COMPLETED', checked_out_at: night.scheduled_end_at,
+  }], [branch]);
+  const start = Date.parse(night.scheduled_start_at);
+  const end = Date.parse(night.scheduled_end_at);
+  expect(attendanceAction(unstarted, [unstarted], scope, start)).toMatchObject({ action: 'CHECK_IN', enabled: true });
+  expect(attendanceAction(checkedIn, [checkedIn], scope, end)).toMatchObject({ action: 'CHECK_OUT', enabled: true });
+  expect(attendanceAction(completed, [completed], scope, end)).toMatchObject({
+    enabled: false, reason: 'Đã hoàn thành chấm công',
+  });
+});
+
+describe('dashboard attendance selection', () => {
+  const day = {
+    ...night, id: 'day', shift_name_snapshot: 'Ca sáng',
+    scheduled_start_at: '2027-01-01T08:00:00+07:00', scheduled_end_at: '2027-01-01T12:00:00+07:00',
+  };
+  const scope = { ...active, assignments: [{ branch_id: branch.id, assigned_at: '2026-12-31' }] };
+
+  it('keeps an overnight open session visible even when the next shift has become eligible', () => {
+    const choices = buildShiftChoices([day, night], [open], [branch]);
+    const now = Date.parse(day.scheduled_start_at) + 1;
+    const choice = selectDashboardAttendance(choices, scope, now)!;
+    expect(choice.id).toBe(night.id);
+    expect(attendanceAction(choice, choices, scope, now)).toMatchObject({
+      action: 'CHECK_OUT', enabled: false, reason: 'Đã quá hạn chấm công ra.',
+    });
+  });
+
+  it('shows completion until another shift becomes eligible, then offers check-in for that shift', () => {
+    const completed = { ...open, state: 'COMPLETED' as const, checked_out_at: night.scheduled_end_at };
+    const choices = buildShiftChoices([day, night], [completed], [branch]);
+    expect(selectDashboardAttendance(choices, scope, Date.parse(night.scheduled_end_at))?.session).toEqual(completed);
+    const now = Date.parse(day.scheduled_start_at);
+    const choice = selectDashboardAttendance(choices, scope, now)!;
+    expect(choice.id).toBe(day.id);
+    expect(attendanceAction(choice, choices, scope, now)).toMatchObject({ action: 'CHECK_IN', enabled: true });
+  });
+
+  it('shows a scheduled shift outside its window and distinguishes a day without a shift', () => {
+    const now = Date.parse(day.scheduled_start_at) - 60 * 60_000;
+    const choices = buildShiftChoices([day], [], [branch]);
+    const choice = selectDashboardAttendance(choices, scope, now)!;
+    expect(attendanceAction(choice, choices, scope, now)).toMatchObject({
+      action: 'CHECK_IN', enabled: false, reason: 'Ngoài khung giờ chấm công vào.',
+    });
+    expect(selectDashboardAttendance([], scope, now)).toBeUndefined();
+  });
 });
 
 it('previews GPS locally and rejects stale or out-of-radius samples', () => {

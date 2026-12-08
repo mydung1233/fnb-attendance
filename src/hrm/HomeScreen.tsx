@@ -13,6 +13,7 @@ import { Action, Feedback } from '@/src/components/scheduling/Workspace';
 import { hrm as s } from '@/src/styles/hrm.styles';
 import { theme } from '@/src/styles/theme';
 import { ManagementScheduleSummary } from './ManagementScheduleSummary';
+import { DashboardAttendanceCard } from './DashboardAttendanceCard';
 import { roleNames } from './taskNavigation';
 import { Avatar, EntryTile, HrmPage, Icon, type Entry } from './UI';
 
@@ -88,11 +89,7 @@ function Home({ uid, name, role }: { uid: string; name: string; role: 'EMPLOYEE'
       <View style={s.row}><Avatar name={name} /><Text accessibilityRole="header" style={s.heroTitle}>{name}</Text></View>
       <Text style={s.heroMeta}>{work || roleNames[role]}</Text>
     </View>
-    {personal && <Pressable accessibilityRole="button" style={[s.card, s.clickable, s.attendance]} onPress={() => router.push('/attendance')}>
-      <View style={s.iconTile}><Icon name="scan-outline" /></View><View style={s.grow}><Text style={[s.subtitle, s.white]}>Chấm công vào / ra</Text>
-        <Text style={s.heroMeta}>{summary?.current?.row.shift_name_snapshot ?? 'Mở chấm công'}</Text></View>
-      <Icon name="chevron-forward" color={theme.colors.white} />
-    </Pressable>}
+    {personal && <DashboardAttendanceCard uid={uid} date={today} now={now} />}
     <View style={s.grid}>{(personal ? quickLinks : adminLinks).map(entry => <EntryTile key={entry.label} entry={entry} desktop={desktop} />)}</View>
     {personal && <View style={desktop ? s.split : s.section}>
       <View style={[s.section, desktop && s.grow]}>
