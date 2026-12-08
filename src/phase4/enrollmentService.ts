@@ -52,10 +52,6 @@ export function enrollmentEndpoint(value = process.env.EXPO_PUBLIC_ENROLLMENT_OR
   }
 }
 
-export function faceVerificationEndpoint(): string | undefined {
-  return enrollmentEndpoint()?.replace(/\/enrollment$/, '/face-verification');
-}
-
 async function uploadFaceCapture(endpoint: string, token: string, signal: AbortSignal, capture: string | string[]) {
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   const body = new FormData();

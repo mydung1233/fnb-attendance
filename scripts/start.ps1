@@ -18,10 +18,5 @@ $pythonVersion = & $python --version 2>$null
 if ($LASTEXITCODE -ne 0 -or [string]$pythonVersion -notmatch '^Python 3\.11\.\d+') {
   throw 'The Python 3.11 environment cannot start. Install Python 3.11 (64-bit) if missing and run .\scripts\setup.ps1.'
 }
-$ca = Join-Path $repo 'ai-service\secrets\supabase-ca.crt'
-$connector = Join-Path $repo 'ai-service\.cache\tools\cloudflared.exe'
-if (-not (Test-Path -LiteralPath $ca -PathType Leaf)) {
-  throw 'Run .\scripts\setup.ps1 first to configure the Supabase CA certificate.'
-}
-& (Join-Path $PSScriptRoot 'start-enrollment-demo.ps1') -ConsentedTestData:$ConsentedTestData -CaFile $ca -Cloudflared $connector
+& (Join-Path $PSScriptRoot 'start-enrollment-demo.ps1') -ConsentedTestData:$ConsentedTestData
 exit $LASTEXITCODE

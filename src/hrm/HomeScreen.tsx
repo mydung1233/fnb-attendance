@@ -13,6 +13,7 @@ import { Action, Feedback } from '@/src/components/scheduling/Workspace';
 import { hrm as s } from '@/src/styles/hrm.styles';
 import { theme } from '@/src/styles/theme';
 import { ManagementScheduleSummary } from './ManagementScheduleSummary';
+import { roleNames } from './taskNavigation';
 import { Avatar, EntryTile, HrmPage, Icon, type Entry } from './UI';
 
 const quickLinks: Entry[] = [
@@ -28,9 +29,8 @@ const adminLinks: Entry[] = [
   { label: 'Trung tâm yêu cầu', href: '/requests', icon: 'document-text-outline' },
 ];
 
-function useMyTasks(uid: string, date: string, enabled: boolean) {
+function useMyTasks(uid: string, date: string) {
   return useFocusedScheduleData(useCallback(async () => {
-    if (!enabled) return [];
     const schedules = await listSchedules({ employeeId: uid, start: addDays(date, -1), end: addDays(date, 14), status: 'SCHEDULED' });
     const rows = new Map(schedules.map(shift => [shift.id, shift]));
     const ids = [...rows.keys()];
@@ -43,11 +43,11 @@ function useMyTasks(uid: string, date: string, enabled: boolean) {
     }
     return tasks.map(task => ({ ...task, shift: rows.get(task.schedule_id)! }))
       .sort((a, b) => a.shift.scheduled_start_at.localeCompare(b.shift.scheduled_start_at));
-  }, [uid, date, enabled]));
+  }, [uid, date]));
 }
 
 function Tasks({ uid, today, full = false }: { uid: string; today: string; full?: boolean }) {
-  const { data, error, loading, refresh } = useMyTasks(uid, today, true);
+  const { data, error, loading, refresh } = useMyTasks(uid, today);
   return <View style={s.section}>
     {!full && <Text style={s.subtitle}>Công việc cần làm</Text>}
     <Feedback loading={loading} error={error} />
@@ -86,7 +86,7 @@ function Home({ uid, name, role }: { uid: string; name: string; role: 'EMPLOYEE'
       <View style={s.sky}><Icon name={daytime === 'night' ? 'moon' : daytime === 'afternoon' ? 'partly-sunny' : 'sunny'} size={104} color={theme.colors.white} /></View>
       <Text style={s.heroMeta}>{greeting}</Text>
       <View style={s.row}><Avatar name={name} /><Text accessibilityRole="header" style={s.heroTitle}>{name}</Text></View>
-      <Text style={s.heroMeta}>{work || ({ ADMIN: 'Quản trị viên', MANAGER: 'Quản lý', EMPLOYEE: 'Nhân viên' })[role]}</Text>
+      <Text style={s.heroMeta}>{work || roleNames[role]}</Text>
     </View>
     {personal && <Pressable accessibilityRole="button" style={[s.card, s.clickable, s.attendance]} onPress={() => router.push('/attendance')}>
       <View style={s.iconTile}><Icon name="scan-outline" /></View><View style={s.grow}><Text style={[s.subtitle, s.white]}>Chấm công vào / ra</Text>

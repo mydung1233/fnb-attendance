@@ -1,6 +1,6 @@
 const ipv4Pattern = /^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/;
 
-// Conservative public-address check based on the retired ingress probe.
+// Reject special-purpose IPv4 ranges and multicast.
 const specialRanges = [
   ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
   ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
@@ -26,8 +26,7 @@ function configuredHost(configured: string | null) {
   return configured ? parsePublicIpv4(configured.replace(/\/32$/, '')) : null;
 }
 
-// The current hosted preview has no trusted ingress adapter. This result cannot
-// be used as evidence of a branch IPv4 match, regardless of the configuration.
+// Preview checks configuration without treating it as observed evidence.
 export function previewBranchIpv4(configured: string | null) {
   return configuredHost(configured)
     ? 'PUBLIC_IPV4_TRUST_NOT_ESTABLISHED' : 'MANDATORY_IP_UNCONFIGURED';

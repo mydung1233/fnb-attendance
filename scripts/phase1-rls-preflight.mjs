@@ -38,12 +38,11 @@ function validateEnvironment(environment) {
     if (!email || !password) throw new Error(`${role}: missing ${emailName} or ${passwordName}.`);
     if (!email.includes('@')) throw new Error(`${role}: ${emailName} is not a valid email format.`);
   }
-  return { url, key, keyLength: key.length };
+  return { url, key };
 }
 
 async function runPreflight(environment = process.env) {
-  const { url, key, keyLength } = validateEnvironment(environment);
-  console.log(`Preflight: Supabase URL format valid; publishable key present (length ${keyLength}).`);
+  const { url, key } = validateEnvironment(environment);
   try {
     const response = await fetch(`${url.replace(/\/$/, '')}/auth/v1/settings`, { headers: { apikey: key } });
     if (!response.ok) throw new Error(`status ${response.status}`);

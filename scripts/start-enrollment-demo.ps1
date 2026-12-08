@@ -25,6 +25,9 @@ if (-not $ConsentedTestData) {
 }
 if (-not $CaFile) { $CaFile = Join-Path $repo 'ai-service\secrets\supabase-ca.crt' }
 if (-not $Cloudflared) { $Cloudflared = Join-Path $repo 'ai-service\.cache\tools\cloudflared.exe' }
+if (-not (Test-Path -LiteralPath $CaFile -PathType Leaf)) {
+  throw 'Run .\scripts\setup.ps1 first to configure the Supabase CA certificate.'
+}
 $occupied = @(Get-NetTCPConnection -State Listen -LocalPort 8001,8081 -ErrorAction SilentlyContinue)
 if ($occupied) {
   $ownerInfo = ($occupied | ForEach-Object { "port $($_.LocalPort) (PID $($_.OwningProcess))" }) -join ', '

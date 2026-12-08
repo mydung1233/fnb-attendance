@@ -9,7 +9,7 @@ import { ProtectedScreen } from '@/src/phase2/access';
 import { listEmployees } from '@/src/phase2/service';
 import type { EmployeeDirectoryRow } from '@/src/phase2/types';
 import { useSession } from '@/src/auth/SessionProvider';
-import { employeeStyles as styles } from '@/src/styles/employees/employeeList.styles';
+import { employeeStyles as styles } from '@/src/styles/employees/employeeShared.styles';
 
 const roles: { label: string; value?: EmployeeDirectoryRow['role'] }[] = [
   { label: 'Tất cả' },
@@ -60,7 +60,7 @@ export default function EmployeesScreen() {
           <View style={styles.cardTop}><View style={styles.avatar}><Text style={styles.avatarText}>{initials(item)}</Text></View><View style={styles.cardMain}><Text style={styles.cardName}>{item.full_name || item.email}</Text><Text style={styles.cardMeta}>{item.employee_code} · {item.email}</Text></View><View style={styles.roleBadge}><Text style={styles.roleText}>{item.role}</Text></View></View>
           <View style={styles.cardBottom}><Text style={styles.detailText}>{item.branch_name || 'Chưa phân chi nhánh'} · {item.department_name || 'Chưa phân bộ phận'}</Text><Text style={item.is_active ? styles.activeText : styles.inactiveText}>{item.is_active ? 'ĐANG HOẠT ĐỘNG' : 'ĐÃ NGỪNG'}</Text></View>
         </Pressable>)}
-        {profile?.role === 'ADMIN' && <Pressable accessibilityRole="button" style={[styles.addButton, { marginTop: 8 }]} onPress={() => router.push('/employees/new')}><Text style={styles.addButtonText}>+ Thêm tài khoản nhân viên hoặc quản lý</Text></Pressable>}
+        {profile?.role === 'ADMIN' && <Pressable accessibilityRole="button" style={[styles.addButton, styles.footerAddButton]} onPress={() => router.push('/employees/new')}><Text style={styles.addButtonText}>+ Thêm tài khoản nhân viên hoặc quản lý</Text></Pressable>}
       </ScrollView>
     </View>
   </ProtectedScreen>;

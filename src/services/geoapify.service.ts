@@ -20,10 +20,10 @@ export async function autocompletePlaces(input: string, options: { province?: st
   return (result.data?.suggestions ?? []) as PlaceSuggestion[];
 }
 
-export async function reverseGeocode(latitude: number, longitude: number): Promise<string> {
+export async function reverseGeocodePlace(latitude: number, longitude: number): Promise<PlaceDetails> {
   const result = await supabase.functions.invoke('admin-places-proxy', { body: { action: 'reverse', latitude, longitude } });
   if (result.error) throw new Error(result.error.message || 'Không thể cập nhật địa chỉ từ vị trí bản đồ.');
   const address = result.data?.address;
   if (typeof address !== 'string' || !address) throw new Error('Không tìm thấy địa chỉ cho vị trí đã chọn.');
-  return address;
+  return { placeId: `map-${latitude}-${longitude}`, address, latitude, longitude };
 }

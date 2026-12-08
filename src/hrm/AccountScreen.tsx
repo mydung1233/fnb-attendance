@@ -12,8 +12,8 @@ import { attendanceRoles } from '@/src/phase4/checkIn';
 import { readEnrollmentStatus } from '@/src/phase4/enrollmentService';
 import { hrm as s } from '@/src/styles/hrm.styles';
 import { Avatar, HrmPage, Icon, type IconName } from './UI';
+import { roleNames } from './taskNavigation';
 
-const roles = { ADMIN: 'Quản trị viên', MANAGER: 'Quản lý', EMPLOYEE: 'Nhân viên' };
 const sections = ['Cá nhân', 'Công việc', 'Lịch sử'] as const;
 function Setting({ icon, label, value, href }: { icon: IconName; label: string; value?: string; href?: Href }) {
   const body = <><View style={s.iconTile}><Icon name={icon} /></View><View style={s.grow}>
@@ -48,7 +48,7 @@ function Account({ uid, name, email, role, personal }: { uid: string; name: stri
   }
   return <HrmPage title={personal ? 'Hồ sơ cá nhân' : 'Tài khoản'} root={!personal}>
     <View style={[s.card, s.clickable]}><Avatar name={name} /><View style={s.grow}>
-      <Text style={s.subtitle}>{name}</Text><Text style={s.muted}>{email}</Text><Text style={s.pill}>{roles[role]}</Text>
+      <Text style={s.subtitle}>{name}</Text><Text style={s.muted}>{email}</Text><Text style={s.pill}>{roleNames[role]}</Text>
     </View></View>
     <Feedback loading={loading || busy} error={loadError || error} />
     {!!loadError && <Action disabled={loading} onPress={() => void refresh()}>Thử tải lại</Action>}

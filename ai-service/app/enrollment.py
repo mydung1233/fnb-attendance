@@ -30,14 +30,20 @@ def deny(status: int, code: str) -> HTTPException:
     return HTTPException(status, detail={"code": code}, headers={"Cache-Control": "no-store"})
 
 
-def authenticate(token: str) -> UUID:
+def _supabase_request_settings(token: str) -> tuple[str, dict[str, str]]:
     url = os.environ["ENROLLMENT_SUPABASE_URL"].rstrip("/")
     if not url.startswith("https://"):
         raise RuntimeError("HTTPS required")
-    response = httpx.get(f"{url}/auth/v1/user", headers={
+    headers = {
         "apikey": os.environ["ENROLLMENT_SUPABASE_PUBLIC_KEY"],
         "Authorization": f"Bearer {token}",
-    }, timeout=8, follow_redirects=False, trust_env=False)
+    }
+    return url, headers
+
+
+def authenticate(token: str) -> UUID:
+    url, headers = _supabase_request_settings(token)
+    response = httpx.get(f"{url}/auth/v1/user", headers=headers, timeout=8, follow_redirects=False, trust_env=False)
     if response.status_code in {400, 401, 403}:
         raise deny(401, "invalid_session")
     response.raise_for_status()
@@ -45,15 +51,10 @@ def authenticate(token: str) -> UUID:
 
 
 def schedule_allowed(token: str, actor: UUID, schedule: UUID) -> bool:
-    url = os.environ["ENROLLMENT_SUPABASE_URL"].rstrip("/")
-    if not url.startswith("https://"):
-        raise RuntimeError("HTTPS required")
+    url, headers = _supabase_request_settings(token)
     response = httpx.get(f"{url}/rest/v1/work_schedules", params={
         "select": "id", "id": f"eq.{schedule}", "employee_id": f"eq.{actor}", "status": "eq.SCHEDULED",
-    }, headers={
-        "apikey": os.environ["ENROLLMENT_SUPABASE_PUBLIC_KEY"],
-        "Authorization": f"Bearer {token}",
-    }, timeout=8, follow_redirects=False, trust_env=False)
+    }, headers=headers, timeout=8, follow_redirects=False, trust_env=False)
     if response.status_code in {401, 403}:
         raise deny(401, "invalid_session")
     response.raise_for_status()
@@ -114,16 +115,11 @@ def begin_attendance(actor, challenge):
 
 
 def finalize_attendance(token, actor, challenge, report):
-    url = os.environ["ENROLLMENT_SUPABASE_URL"].rstrip("/")
-    if not url.startswith("https://"):
-        raise RuntimeError("HTTPS required")
+    url, headers = _supabase_request_settings(token)
     response = httpx.post(f"{url}/functions/v1/attendance-verify", json={
         "mode": "LIMITED_ASSURANCE_MVP", "scheduleId": str(challenge.schedule),
         "sample": report["sample"], "reportedIpv4": report.get("reportedIpv4"),
-    }, headers={
-        "apikey": os.environ["ENROLLMENT_SUPABASE_PUBLIC_KEY"],
-        "Authorization": f"Bearer {token}",
-    }, timeout=8, follow_redirects=False, trust_env=False)
+    }, headers=headers, timeout=8, follow_redirects=False, trust_env=False)
     response.raise_for_status()
     verdict = response.json()
     if verdict.get("ipv4EvidenceSource") != "CLIENT_REPORTED":

@@ -8,7 +8,7 @@ import { ProtectedScreen } from '@/src/phase2/access';
 import { assignEmployeeToBranch, listBranches, listEmployees, updateEmployee } from '@/src/phase2/service';
 import type { Branch, EmployeeDirectoryRow } from '@/src/phase2/types';
 import { useSession } from '@/src/auth/SessionProvider';
-import { employeeDetailStyles as styles } from '@/src/styles/employees/employeeDetail.styles';
+import { employeeStyles as styles } from '@/src/styles/employees/employeeShared.styles';
 
 export default function EmployeeDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

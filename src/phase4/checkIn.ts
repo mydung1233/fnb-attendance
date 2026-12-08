@@ -7,7 +7,6 @@ import type { AttendanceRow } from './history';
 import type { Coordinates, GpsSample } from './types';
 
 export const attendanceRoles: AppRole[] = ['EMPLOYEE', 'MANAGER'];
-export const realAttendanceEnabled = false;
 export const verificationFactors = ['GPS', 'PUBLIC_IPV4', 'FACE_1_TO_1', 'LIVENESS'] as const;
 export const verificationLabels = {
   GPS: 'Vị trí GPS',
