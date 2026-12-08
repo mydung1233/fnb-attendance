@@ -5,7 +5,7 @@ import type { AppRole } from '@/src/auth/rbac';
 import { addDays, businessDate, businessMidnight, isWorkDate } from './dates';
 import type { BulkScheduleEntry, PersonalSchedule, ScheduleValidity, Shift, ShiftCreateInput, ShiftUpdateInput, WorkSchedule, WorkScheduleCreateInput, WorkScheduleStatus, WorkScheduleUpdateInput } from './types';
 
-type BackendError = { code?: string; details?: string; status?: number };
+type BackendError = { code?: string; details?: string; status?: number; message?: string };
 const messages: Record<string, string> = {
   '23P01': 'Nhân viên đã có ca trùng giờ.',
   '23505': 'Mã ca hoặc cặp nhân viên và ngày bị trùng.',
@@ -24,11 +24,13 @@ export class SchedulingError extends Error {
   readonly uncertain: boolean;
   readonly concurrent: boolean;
 
-  constructor(error: BackendError, status?: number) {
+  constructor(error: BackendError, status?: number, displayMessage?: string) {
     const http = status ?? error.status;
-    const message = messages[error.code ?? ''] ?? messages[String(http)];
+    const message = error.message === 'SHIFT_DEPARTMENT_INELIGIBLE' ? 'Bộ phận của nhân viên không đủ điều kiện cho ca này.'
+      : error.message === 'DEPARTMENT_INACTIVE' ? 'Bộ phận đã ngừng hoạt động hoặc không tồn tại.'
+        : messages[error.code ?? ''] ?? messages[String(http)];
     const uncertain = !message && (http === undefined || http === 0 || http >= 500);
-    super(message ??
+    super(displayMessage ?? message ??
       (uncertain ? 'Lỗi kết nối hoặc máy chủ. Hãy kiểm tra dữ liệu trước khi thử lại.' : 'Không thể hoàn tất thao tác.'));
     this.uncertain = uncertain;
     this.concurrent = error.code === '40001';
@@ -67,22 +69,23 @@ export async function managementBranches(role: AppRole) {
   return active.filter((_, index) => permitted[index]);
 }
 
-export async function schedulingEmployees(branchId: string) {
+export async function schedulingEmployees(branchId: string, date = businessDate()) {
   const [employees, assignments] = await Promise.all([
     pages((start, end) => listEmployees({}, { start, end })), pages((start, end) => supabase.from('branch_assignments').select('user_id')
-      .eq('branch_id', branchId).is('ended_at', null).lte('assigned_at', businessDate()).order('user_id').range(start, end)),
+      .eq('branch_id', branchId).is('ended_at', null).lte('assigned_at', date).order('user_id').range(start, end)),
   ]);
   const eligibleIds = new Set(assignments.map((row) => row.user_id));
   return { employees, eligible: employees.filter((row: EmployeeDirectoryRow) => row.is_active && eligibleIds.has(row.user_id)) };
 }
 
-export function listShifts(branchId?: string, active?: boolean): Promise<Shift[]> {
-  return pages((start, end) => {
-    let query = supabase.from('shifts').select('*').order('code').order('id');
+export async function listShifts(branchId?: string, active?: boolean): Promise<Shift[]> {
+  const rows = await pages<Shift & { shift_departments: { department_id: string }[] }>((start, end) => {
+    let query = supabase.from('shifts').select('*,shift_departments(department_id)').order('code').order('id');
     if (branchId) query = query.eq('branch_id', branchId);
     if (active !== undefined) query = query.eq('is_active', active);
     return query.range(start, end);
   });
+  return rows.map(({ shift_departments, ...shift }) => ({ ...shift, department_ids: shift_departments.map(item => item.department_id) }));
 }
 
 function shiftArgs(input: ShiftUpdateInput | ShiftCreateInput) {
@@ -92,10 +95,20 @@ function shiftArgs(input: ShiftUpdateInput | ShiftCreateInput) {
   };
 }
 
+async function saveShiftDepartments(input: ShiftCreateInput | ShiftUpdateInput, branch: string | null, id: string | null) {
+  const args = shiftArgs(input);
+  return unwrap(await supabase.rpc('phase3_shift_save_with_departments', {
+    p_branch: branch, p_shift: id, p_code: args.requested_code, p_name: args.requested_name,
+    p_start: args.requested_start_time, p_end: args.requested_end_time,
+    p_break: args.requested_break_minutes, p_departments: input.department_ids,
+  }));
+}
 export async function createShift(input: ShiftCreateInput): Promise<string> {
+  if (input.department_ids) return saveShiftDepartments(input, input.branch_id, null);
   return unwrap(await supabase.rpc('phase3_shift_create', { ...shiftArgs(input), requested_branch_id: input.branch_id }));
 }
 export async function updateShift(input: ShiftUpdateInput): Promise<void> {
+  if (input.department_ids) { await saveShiftDepartments(input, null, input.id); return; }
   unwrap(await supabase.rpc('phase3_shift_update', { ...shiftArgs(input), requested_shift_id: input.id }));
 }
 export async function setShiftActive(id: string, active: boolean): Promise<void> {
@@ -138,6 +151,36 @@ export async function bulkCreateSchedules(branchId: string, shiftId: string, ent
 export async function cancelSchedule(id: string, reason: string): Promise<void> {
   unwrap(await supabase.rpc('phase3_work_schedule_cancel', { requested_schedule_id: id, requested_cancel_reason: reason.trim() }));
 }
+export async function protectedScheduleIds(ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const protectedIds = new Set<string>();
+  for (let offset = 0; offset < ids.length; offset += 50) {
+    const batch = ids.slice(offset, offset + 50);
+    const [attendance, tasks, requests] = await Promise.all([
+      supabase.from('attendance_sessions').select('schedule_id').in('schedule_id', batch),
+      supabase.from('shift_tasks').select('schedule_id').in('schedule_id', batch),
+      supabase.from('employee_requests').select('schedule_id,counterpart_schedule_id').in('status', ['APPROVED','PENDING'])
+        .or('schedule_id.in.(' + batch.join(',') + '),counterpart_schedule_id.in.(' + batch.join(',') + ')'),
+    ]);
+    for (const row of [...(unwrap(attendance) ?? []), ...(unwrap(tasks) ?? [])]) protectedIds.add(row.schedule_id);
+    for (const row of unwrap(requests) ?? []) {
+      protectedIds.add(row.schedule_id);
+      if (row.counterpart_schedule_id) protectedIds.add(row.counterpart_schedule_id);
+    }
+  }
+  return protectedIds;
+}
+
+export async function saveScheduleCell(branch: string, shift: Shift, date: string, expected: WorkSchedule[], add: string[], remove: string[]) {
+  const { error, status } = await supabase.rpc('phase3_save_schedule_cell', {
+    p_branch: branch, p_shift: shift.id, p_date: date, p_shift_version: shift.updated_at,
+    p_expected: expected.map(({ id, employee_id, updated_at }) => ({ id, employee_id, updated_at })),
+    p_add: add, p_remove: remove,
+  });
+  if (error) throw new SchedulingError(error, status, error.message === 'SCHEDULE_CELL_PROTECTED'
+    ? 'Không thể bỏ phân ca có chấm công, công việc hoặc yêu cầu đang xử lý hay đã duyệt.' : undefined);
+}
+
 export function listValidity(): Promise<ScheduleValidity[]> {
   return pages((start, end) => supabase.rpc('phase3_list_schedule_validity').order('schedule_id').range(start, end));
 }

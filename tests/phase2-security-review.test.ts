@@ -13,7 +13,7 @@ const finalAcceptanceWrapper = readFileSync('scripts/run-phase2-final-acceptance
 const finalPreflight = readFileSync('scripts/phase2-final-preflight.mjs', 'utf8');
 const branchesScreen = readFileSync('app/branches/index.tsx', 'utf8');
 const employeeService = readFileSync('src/phase2/service.ts', 'utf8');
-const employeeDetailScreen = readFileSync('app/employees/[id].tsx', 'utf8');
+const employeeDetailScreen = readFileSync('src/hrm/EmployeeDetailScreen.tsx', 'utf8');
 const phase2Environment = require('../scripts/phase2-environment.cjs');
 const phase2Network = require('../scripts/phase2-network.cjs');
 const phase2Safety = require('../scripts/phase2-safety.cjs');
@@ -50,7 +50,7 @@ describe('Phase 2 security review guardrails', () => {
 
   test('exposes employee edit/deactivation only through the ADMIN detail flow', () => {
     expect(employeeService).toContain('export async function updateEmployee');
-    expect(employeeService).toContain("is_active: input.is_active");
+    expect(employeeService).toContain('requested_is_active: input.is_active');
     expect(employeeDetailScreen).toContain("<ProtectedScreen roles={['ADMIN', 'MANAGER', 'EMPLOYEE']}>");
     expect(employeeDetailScreen).toContain("profile?.role === 'ADMIN'");
     expect(employeeDetailScreen).toContain('updateEmployee(employee.user_id');

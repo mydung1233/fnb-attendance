@@ -8,7 +8,10 @@ function readAppFile(...parts: string[]) {
 describe('Phase 2 navigation and action contracts', () => {
   test('management list actions navigate to existing create/detail routes', () => {
     const branches = readAppFile('branches', 'index.tsx');
-    const employees = readAppFile('employees', 'index.tsx');
+    const employees = fs.readFileSync('src/hrm/EmployeeListScreen.tsx', 'utf8');
+    expect(readAppFile('employees', 'index.tsx')).toContain('EmployeeListScreen');
+    expect(readAppFile('employees', 'new.tsx')).toContain('NewEmployeeScreen');
+    expect(readAppFile('employees', '[id].tsx')).toContain('EmployeeDetailScreen');
     expect(branches).toContain("router.push('/branches/new')");
     expect(branches).toContain('router.push(`/branches/${branch.id}`)');
     expect(employees).toContain("router.push('/employees/new')");
@@ -19,7 +22,7 @@ describe('Phase 2 navigation and action contracts', () => {
 
   test('forms have real submit handlers and preserve validation/service contracts', () => {
     const newBranch = readAppFile('branches', 'new.tsx');
-    const newEmployee = readAppFile('employees', 'new.tsx');
+    const newEmployee = fs.readFileSync('src/hrm/NewEmployeeScreen.tsx', 'utf8');
     expect(newBranch).toContain('validateBranchDraft');
     expect(newBranch).toContain('createBranch');
     expect(newBranch).toContain('onPress={() => void save()}');
@@ -30,7 +33,7 @@ describe('Phase 2 navigation and action contracts', () => {
 
   test('edit and deactivate controls are wired to existing actions', () => {
     const branchDetail = readAppFile('branches', '[id].tsx');
-    const employeeDetail = readAppFile('employees', '[id].tsx');
+    const employeeDetail = fs.readFileSync('src/hrm/EmployeeDetailScreen.tsx', 'utf8');
     expect(branchDetail).toContain('updateBranch');
     expect(branchDetail).toContain('onPress={() => void save()}');
     expect(employeeDetail).toContain('updateEmployee');

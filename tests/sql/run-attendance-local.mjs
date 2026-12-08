@@ -1,0 +1,48 @@
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+
+if (!process.argv[2]) throw new Error('Provide the absolute path to the temporary PGlite dist directory.');
+const dist = resolve(process.argv[2]);
+const { PGlite } = await import(pathToFileURL(join(dist, 'index.js')));
+const { btree_gist } = await import(pathToFileURL(join(dist, 'contrib', 'btree_gist.js')));
+const db = new PGlite({ extensions: { btree_gist } });
+const migrations = new URL('../../supabase/migrations/', import.meta.url);
+const fixtureSql = async file => (await readFile(new URL(file, import.meta.url), 'utf8'))
+  .replace(/^\\ir phase4a\.target\.sql\r?$/gm, '');
+try {
+  await db.exec(await fixtureSql('phase4a.bootstrap.sql'));
+  await db.exec(`
+    create role authenticator nologin;
+    create schema storage;
+    create table storage.buckets (
+      id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]
+    );
+    create table storage.objects (
+      bucket_id text references storage.buckets(id), name text, primary key (bucket_id, name)
+    );
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated, anon;
+    grant select, insert on storage.objects to authenticated, anon;
+  `);
+  const { readdir } = await import('node:fs/promises');
+  for (const name of (await readdir(migrations)).sort()) {
+    if (!name.endsWith('.sql')) continue;
+    if (name.startsWith('202612070003_')) {
+      await db.exec((await fixtureSql('phase45.local.sql')).replace('\\ir phase4a.fresh.sql', await fixtureSql('phase4a.fresh.sql')));
+    }
+    if (name.startsWith('202612070001_')) {
+      const { rows: [baseline] } = await db.query(`
+        select to_regprocedure('public.attendance_submit(uuid,uuid,uuid,text,bytea,bytea)') is not null as legacy_writer,
+               to_regprocedure('biometric_private.read_verification_template(uuid)') is not null as template_reader
+      `);
+      if (!baseline.legacy_writer || !baseline.template_reader) throw new Error('Unexpected pre-cutover schema');
+    }
+    await db.exec(await readFile(new URL(name, migrations), 'utf8'));
+  }
+  await db.exec(await fixtureSql('attendance-mvp.local.sql'));
+  await db.exec(await fixtureSql('shift-workflow.local.sql'));
+  console.log('PASS: isolated attendance, requests and shift workflow transaction assertions');
+} finally {
+  await db.close();
+}

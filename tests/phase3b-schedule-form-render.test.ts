@@ -5,6 +5,7 @@ import { useSchedulingData } from '@/src/phase3/hooks';
 
 jest.mock('@/src/phase3/hooks', () => ({ useSchedulingData: jest.fn() }));
 jest.mock('@/src/phase3/service', () => ({}));
+jest.mock('@/src/lib/supabase', () => ({}));
 jest.mock('@/src/auth/SessionProvider', () => ({}));
 jest.mock('@/src/phase2/access', () => ({}));
 jest.mock('expo-router', () => ({}));

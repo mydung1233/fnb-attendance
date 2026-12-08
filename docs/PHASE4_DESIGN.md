@@ -2,6 +2,20 @@
 
 **Status: IMPLEMENTED / MIGRATED / PARTIALLY VERIFIED.**
 
+## Graduation MVP
+
+Limited-assurance MVP attendance uses Public IPv4 reported by the employee device through the same ipify lookup as the ADMIN branch form. The Edge Function uses `compareBranchIpv4()`, and the private transaction rechecks the current branch configuration, GPS, and the bound biometric evidence. Accepted IP evidence is recorded as `CLIENT_REPORTED`. Strict trusted-IP attendance remains disabled. The ingress notes below describe the strict-mode investigation and historical release state. [MVP test steps](../README.md#kiểm-thử-mvp-trên-web-android-và-ios)
+
+## Phase 4.5 ingress and attendance activation gate
+
+**PUBLIC_IPV4_TRUST_NOT_ESTABLISHED. Real attendance remains disabled.** The hosted Supabase gateway documentation does not establish that an Edge Function receives an authoritative client IP across all invocation paths. B5 runtime observations do not resolve that gap. The enrollment API also uses a temporary Quick Tunnel with a loopback origin and has no authenticated source-IP assertion for an attendance request. GPS and biometric results shown on the attendance screen are separate previews. An IPv4 match would identify shared internet egress, which can include NAT or VPN traffic. [Supabase Edge Functions](https://supabase.com/docs/guides/functions) · [Cloudflare request headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/) · [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+
+Targeted follow-up on the app's exact development route, `POST /functions/v1/attendance-verify`. The anonymous baseline returned gateway version `1`, HTTP `401 UNAUTHORIZED_NO_AUTH_HEADER`, request ID `01a24932-2240-79fd-b76f-529e8638dee5`. With a synthetic documentation-range `CF-Connecting-IP`, it returned HTTP `403` with no Supabase request ID in the response. These calls show rejection on this path before any application-level IP observation was returned. The authenticated GPS preview has no source-IP observation contract. The evidence therefore does not establish what IPv4 an authenticated invocation receives, whether other headers could influence it, or what happens on alternate ingress paths. Gateway log fields, Auth rate-limit forwarding and Data API header examples do not supply the missing Edge Function runtime guarantee. [Log fields](https://supabase.com/docs/guides/observability/log-field-reference) · [Auth IP forwarding](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding) · [Data API](https://supabase.com/docs/guides/api/securing-your-api)
+
+The graduation build prepares a direct HTTPS FastAPI listener with Uvicorn proxy headers disabled. It reads the socket peer and returns a disabled response for public IPv4 peers. See the [direct HTTPS runbook](../ai-service/README.md#direct-https-attendance-listener).
+
+The recorded development ledger includes `202612050002` and `202612060001`. The deferred boundary `202612050001` is archived. The forward migration `202612070001` moves the original state machine behind the private database boundary, revokes the legacy writer, and adds a private finalizer that validates a fresh peer IPv4 against the locked branch configuration. An in-memory PostgreSQL fixture exercises challenge consumption, all four factor requirements, duplicate prevention, and timing. Hosted attendance submissions remain disabled. See the [migration and fixture runbook](SUPABASE.md#attendance-and-business-migration-order).
+
 ## Phase 4B.1 review and Phase 4B.2 local foundation
 
 The 4B.1 design review concluded **APPROVE WITH CHANGES** for the GPS foundation and isolated ADMIN probe. Phase 4B.2 is **IMPLEMENTED / LOCALLY VERIFIED**. Device GPS runtime verification remains pending. IPv4 provenance remains **PUBLIC_IPV4_TRUST_NOT_ESTABLISHED**. Real attendance remains disabled.
@@ -68,7 +82,7 @@ Trust `postgres`, explicitly approved migration principals able to assume it, an
 
 The PostgreSQL 17 path verifies the bootstrap superuser at OID 10 and an empty creator self-grant setting. It captures exactly one automatic row for owner → `postgres`, granted by the bootstrap identity, with ADMIN true, INHERIT false and SET false. It creates a separate creator-granted SET-only membership and checks that the original row did not change. With temporary schema CREATE it transfers exactly five objects after seeding, attaching triggers, and removing built-in PUBLIC EXECUTE. It then revokes CREATE and revokes only the creator's grant using grantor-qualified RESTRICT. The final bootstrap tuple must match the captured row. No runtime membership or administrative path is permitted. [Grant options](https://www.postgresql.org/docs/17/sql-grant.html) · [Grantor-scoped revoke](https://www.postgresql.org/docs/17/sql-revoke.html)
 
-**Activation remains blocked.** `PUBLIC_IPV4_TRUST_NOT_ESTABLISHED`. GPS, `PUBLIC_IPV4`, `FACE_1_TO_1`, and `LIVENESS` remain mandatory. No untrusted IP fallback is permitted and real attendance remains disabled. The database boundary does not establish hosted producer credential isolation. [Proposed migration](../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql) · [4B.4B validation and deployment gates](PHASE4_ACCEPTANCE.md#phase-4b4b-disabled-boundary-verification)
+**Activation remains blocked.** `PUBLIC_IPV4_TRUST_NOT_ESTABLISHED`. GPS, `PUBLIC_IPV4`, `FACE_1_TO_1`, and `LIVENESS` remain mandatory. No untrusted IP fallback is permitted and real attendance remains disabled. The database boundary does not establish hosted producer credential isolation. [Proposed migration](archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql) · [4B.4B validation and deployment gates](PHASE4_ACCEPTANCE.md#phase-4b4b-disabled-boundary-verification)
 
 ### Approved 4B.4A-R future contract
 

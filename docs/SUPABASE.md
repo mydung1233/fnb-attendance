@@ -282,3 +282,25 @@ Migration `202612010004_phase2_inactive_branch_directory_guard.sql` is a local, 
 Branch maps use server-side Geoapify proxies. `GEOAPIFY_API_KEY` is never sent to Web or mobile. `admin-map-tiles` authorizes ticket issuance with the authenticated Supabase JWT and uses short-lived HMAC tickets for tile GET requests. Required Function Secrets are `GEOAPIFY_API_KEY` and `TILE_TOKEN_SECRET`; neither belongs in `.env.local`.
 
 The tile limiter/cache is in-memory and per function instance, not a whole-system quota guarantee. No Phase 2 redeploy is required unless the deployed function differs from the accepted source. GPS attendance, trusted source-IP verification, Face Verification 1:1, and Liveness Detection remain Phase 4.
+
+## Attendance and business migration order
+
+The recorded development baseline ends at `202612060001` and includes the face enrollment and template-read migrations. The older `202612050001` proposal is [archived](archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql) because it removes the state machine that the forward transaction reuses. Its historical rollback tests still reference that SQL.
+
+Before a hosted rollout, confirm the development project ref and the environment classification, authenticate the CLI, and compare the remote migration ledger with the local list. The linked display name is `fnb-attendance-dev`, but the linked ref `bxsnyhzcewnzkpcvumlo` is classified as production by the CLI and the repository safety configuration. Resolve that conflict with the owner before deploying.
+
+For the recorded baseline, `202612070001` makes the legacy transaction private, `202612070002` adds the business request table and functions, and `202612070003` adds client-reported IP provenance and MVP functions for the existing restricted enrollment role. Review the pending sequence with `npx supabase db push --dry-run` on the confirmed development target. If the ledger includes the archived version or a different sequence, reconcile the actual schema and ledger before applying. With owner approval, apply the reviewed forward migrations and deploy `attendance-verify` to the same confirmed development ref. The migrations preserve stored branch configuration and attendance history.
+
+The Phase 5 shift workflow adds `202612070004_phase5_shift_workflow.sql` after the deployed MVP baseline. This migration extends requests, adds shift tasks, and reuses the existing overlap constraint. It needs no Edge Function deployment. Run the updated Expo client against the migrated schema.
+
+### Isolated attendance and business test
+
+Use a temporary PGlite installation. The runner creates an in-memory database, replays the active SQL migrations in order, and uses fixture-only employees, schedules, trusted verifier rows, and simulated factor evidence. It uses no Supabase URL or credentials.
+
+```powershell
+$fixture = Join-Path ([System.IO.Path]::GetTempPath()) ('fnb-attendance-sql-' + [guid]::NewGuid())
+npm install --prefix "$fixture" --no-package-lock @electric-sql/pglite@0.6.1
+node tests/sql/run-attendance-local.mjs (Join-Path "$fixture" 'node_modules/@electric-sql/pglite/dist')
+```
+
+The fixtures cover four-factor attendance, challenge consumption, terminal replay, duplicate attempts, late arrival, early departure, overdue sessions, overnight checkout, and request decisions. The MVP fixture also rejects invalid, missing, private, and mismatched IP reports, verifies recorded provenance, and checks that API roles and the strict listener cannot execute the MVP writer. Face and liveness evidence in the SQL tests comes from a fixture. Device acceptance covers live inference.

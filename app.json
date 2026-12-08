@@ -1,3 +1,36 @@
 {
-  "expo": { "name": "FNB Attendance", "slug": "fnb-attendance", "version": "1.0.0", "orientation": "portrait", "scheme": "fnbattendance", "userInterfaceStyle": "light", "plugins": ["expo-router"], "experiments": { "typedRoutes": true }, "web": { "bundler": "metro" } }
+  "expo": {
+    "name": "FNB Attendance",
+    "slug": "fnb-attendance",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "fnbattendance",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cho phép FNB Attendance dùng camera để chụp thử ảnh khuôn mặt.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép FNB Attendance chọn ảnh đính kèm yêu cầu.",
+          "cameraPermission": "Cho phép FNB Attendance chụp ảnh đính kèm yêu cầu.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-sharing"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
 }

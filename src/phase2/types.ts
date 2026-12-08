@@ -13,6 +13,11 @@ export type Branch = {
   wifi_verification_enabled: boolean;
 };
 
+export type Department = {
+  id: string; code: string; name: string; description: string | null;
+  is_active: boolean; created_at: string; updated_at: string;
+};
+
 export type EmployeeDirectoryRow = {
   user_id: string;
   email: string;
@@ -26,4 +31,6 @@ export type EmployeeDirectoryRow = {
   branch_id: string | null;
   branch_code: string | null;
   branch_name: string | null;
+  department_id?: string | null;
+  department_name?: string | null;
 };

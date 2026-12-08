@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import type { Branch } from '@/src/phase2/types';
+import { departmentOptions, listDepartments } from '@/src/phase2/departments';
+import type { Branch, Department } from '@/src/phase2/types';
 import { shiftDuration } from '@/src/phase3/dates';
 import { useSchedulingData, useSchedulingMutation } from '@/src/phase3/hooks';
 import { createShift, listShifts, setShiftActive, updateShift } from '@/src/phase3/service';
@@ -9,8 +10,9 @@ import { validateShift } from '@/src/phase3/validation';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
 import { Action, Choices, Feedback, Field, SchedulingWorkspace } from './Workspace';
 
-function ShiftEditor({ branch, original, pending, blocked, onSave, onClose }: {
+function ShiftEditor({ branch, original, pending, blocked, departments, onSave, onClose }: {
   branch: Branch; original: Shift | null; pending: boolean; blocked: boolean;
+  departments: Department[];
   onSave: (draft: ShiftCreateInput) => void;
   onClose: () => void;
 }) {
@@ -19,11 +21,12 @@ function ShiftEditor({ branch, original, pending, blocked, onSave, onClose }: {
   const [start, setStart] = useState(original?.start_time.slice(0, 5) ?? '08:00');
   const [end, setEnd] = useState(original?.end_time.slice(0, 5) ?? '16:00');
   const [pause, setPause] = useState(String(original?.break_minutes ?? 0));
+  const [departmentIds, setDepartmentIds] = useState(original?.department_ids ?? []);
   const [error, setError] = useState('');
   const minutes = shiftDuration(start, end);
   const pauseMinutes = /^\d+$/.test(pause.trim()) ? Number(pause) : NaN;
   const save = () => {
-    const input = { branch_id: branch.id, code, name, start_time: start, end_time: end, break_minutes: pauseMinutes };
+    const input = { branch_id: branch.id, code, name, start_time: start, end_time: end, break_minutes: pauseMinutes, department_ids: departmentIds };
     const problem = validateShift(input);
     if (problem) return setError(problem);
     setError('');
@@ -41,6 +44,10 @@ function ShiftEditor({ branch, original, pending, blocked, onSave, onClose }: {
       {end < start ? 'Ca qua đêm · ' : ''}Tổng {minutes} phút
       {pauseMinutes >= 0 && pauseMinutes < minutes ? ` · Thời lượng làm việc ${minutes - pauseMinutes} phút` : ''}
     </Text>}
+    <Choices label="Bộ phận đủ điều kiện" multiple selected={departmentIds}
+      options={departmentOptions(departments.filter(item => item.is_active || departmentIds.includes(item.id)))}
+      onSelect={id => setDepartmentIds(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id])} />
+    <Text style={s.muted}>Để trống để mọi bộ phận đủ điều kiện theo quy tắc chi nhánh.</Text>
     <Feedback error={error} />
     <View style={s.row}>
       <Action kind="primary" disabled={pending || blocked} onPress={save}>Lưu ca làm</Action>
@@ -56,6 +63,7 @@ function ShiftList({ branch, reloadScope }: { branch: Branch; reloadScope: () =>
   const [confirmation, setConfirmation] = useState<Shift>();
   const load = useCallback(() => listShifts(branch.id), [branch.id]);
   const { data, error, refresh, loading } = useSchedulingData(load);
+  const departments = useSchedulingData(listDepartments);
   const mutation = useSchedulingMutation(refresh);
   const matches = data?.filter((shift) =>
     (status === 'all' || shift.is_active === (status === 'active')) &&
@@ -66,9 +74,9 @@ function ShiftList({ branch, reloadScope }: { branch: Branch; reloadScope: () =>
       setConfirmation(undefined);
   }
   return <>
-    <Feedback error={mutation.error || error} success={mutation.success} loading={loading || mutation.pending} />
+    <Feedback error={mutation.error || error || departments.error} success={mutation.success} loading={loading || mutation.pending} />
     {!!error && <Action disabled={loading || mutation.pending} onPress={() => { void refresh(); void reloadScope(); }}>Th? t?i l?i</Action>}
-    {editor !== undefined ? <ShiftEditor branch={branch} original={editor} pending={mutation.pending} blocked={loading || !data}
+    {editor !== undefined ? <ShiftEditor branch={branch} original={editor} pending={mutation.pending} blocked={loading || !data || !departments.data} departments={departments.data ?? []}
       onClose={() => { setEditor(undefined); mutation.clear(); }}
       onSave={async (input) => {
         if (await mutation.submit(() => editor ? updateShift({ ...input, id: editor.id }) : createShift(input), 'Đã lưu ca làm.')) setEditor(undefined);
@@ -94,6 +102,8 @@ function ShiftList({ branch, reloadScope }: { branch: Branch; reloadScope: () =>
         return <View key={shift.id} style={s.card}>
           <Text style={s.subtitle}>{shift.code} · {shift.name}</Text>
           <Text style={s.body}>{start}–{end}{end < start ? ' · Ca qua đêm' : ''} · Nghỉ {shift.break_minutes} phút</Text>
+          {!!shift.department_ids?.length && <Text style={s.muted}>Bộ phận · {shift.department_ids.map(id =>
+            departments.data?.find(item => item.id === id)?.name ?? 'Không xác định').join(', ')}</Text>}
           <Text style={s.muted}>Thời lượng làm việc {duration - shift.break_minutes} phút · {shift.is_active ? 'Đang hoạt động' : 'Ngừng hoạt động'}</Text>
           <View style={s.row}>
             <Action disabled={mutation.pending || loading || !!confirmation} onPress={() => open(shift)}>Chỉnh sửa ca làm</Action>

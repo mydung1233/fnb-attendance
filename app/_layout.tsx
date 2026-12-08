@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { SessionProvider } from '@/src/auth/SessionProvider';
+import { AppShell } from '@/src/hrm/AppShell';
 
 export default function RootLayout() {
-  return <SessionProvider><Stack screenOptions={{ headerShown: false }} /></SessionProvider>;
+  return <SessionProvider><AppShell><Stack screenOptions={{ headerShown: false }} /></AppShell></SessionProvider>;
 }

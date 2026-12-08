@@ -88,8 +88,11 @@ export async function acquireForegroundGps(signal: AbortSignal): Promise<Acquisi
     if (!fix || !canContinue()) return stopped();
     const { coords, timestamp, mocked } = fix;
     if (coords.accuracy == null) return { error: 'GPS_ACCURACY_UNAVAILABLE' };
+    // Core Location can return fractional epoch milliseconds. Match Date.now()
+    // and the server's whole-millisecond sample contract without changing units.
+    const sampleTimestamp = timestamp >= 0 && timestamp <= 8.64e15 ? Math.floor(timestamp) : timestamp;
     return { sample: {
-      latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy, timestamp,
+      latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy, timestamp: sampleTimestamp,
       ...(typeof mocked === 'boolean' ? { mocked } : {}),
     } };
   } catch {

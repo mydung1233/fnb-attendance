@@ -44,7 +44,7 @@ export function AddressAutocomplete({ value, onChangeText, onPlaceSelected, disa
     <View style={styles.inputRow}><Text style={styles.icon}>⌕</Text><TextInput accessibilityLabel="Tìm kiếm địa chỉ Việt Nam" style={styles.input} value={value} editable={!disabled} placeholder="Nhập địa chỉ tại Việt Nam" placeholderTextColor="#94a3b8" onChangeText={search} /></View>
     <TextInput accessibilityLabel="Ưu tiên tỉnh hoặc thành phố" style={styles.provinceInput} value={province} editable={!disabled} placeholder="Ưu tiên tỉnh/thành phố (không bắt buộc)" placeholderTextColor="#94a3b8" onChangeText={setProvince} />
     {loading && <ActivityIndicator style={styles.loading} color="#123b68" />}
-    {error && <Text style={styles.error}>{error}</Text>}
-    {suggestions.length > 0 && <View style={styles.suggestionList}>{suggestions.map((suggestion) => <Pressable accessibilityRole="button" key={suggestion.placeId} style={styles.suggestion} onPress={() => select(suggestion)}><Text style={styles.primaryText}>{suggestion.primaryText}</Text>{suggestion.secondaryText && <Text style={styles.secondaryText}>{suggestion.secondaryText}</Text>}</Pressable>)}</View>}
+    {!!error && <Text style={styles.error}>{error}</Text>}
+    {suggestions.length > 0 && <View style={styles.suggestionList}>{suggestions.map((suggestion) => <Pressable accessibilityRole="button" key={suggestion.placeId} style={styles.suggestion} onPress={() => select(suggestion)}><Text style={styles.primaryText}>{suggestion.primaryText}</Text>{!!suggestion.secondaryText && <Text style={styles.secondaryText}>{suggestion.secondaryText}</Text>}</Pressable>)}</View>}
   </View>;
 }

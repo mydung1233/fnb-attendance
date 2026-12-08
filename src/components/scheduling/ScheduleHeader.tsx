@@ -16,7 +16,7 @@ export function ScheduleHeader({ title, onBack, disabled, children }: {
   title: string; onBack?: () => void; disabled?: boolean; children?: ReactNode;
 }) {
   const home = () => router.navigate('/dashboard');
-  return <View style={s.header}>
+  return <View style={s.pageHeader}>
     <IconAction label="Quay lại" glyph="‹" disabled={disabled} onPress={onBack ?? (() => router.canGoBack() ? router.back() : home())} />
     <Text accessibilityRole="header" style={s.headerTitle}>{title}</Text>
     {children}

@@ -8,10 +8,10 @@ export const gpsMessages = {
   GPS_UNAVAILABLE: 'Không lấy được vị trí trên thiết bị này.',
   GPS_INVALID_SAMPLE: 'Thông tin vị trí không hợp lệ.',
   GPS_ACCURACY_UNAVAILABLE: 'Thiết bị chưa cung cấp độ chính xác vị trí.',
-  GPS_ACCURACY_LOW: 'Độ chính xác vị trí chưa đạt yêu cầu.',
+  GPS_ACCURACY_LOW: 'Độ chính xác GPS chưa đạt yêu cầu.',
   GPS_STALE: 'Vị trí đã cũ. Vui lòng lấy lại.',
   GPS_CLOCK_INVALID: 'Thời gian lấy vị trí không hợp lệ. Hãy kiểm tra giờ thiết bị.',
   GPS_MOCKED: 'Thiết bị báo vị trí mô phỏng.',
   GPS_BRANCH_INVALID: 'Chưa có cấu hình vị trí chi nhánh hợp lệ.',
-  GPS_OUTSIDE_RADIUS: 'Vị trí chưa nằm trong phạm vi chi nhánh.',
+  GPS_OUTSIDE_RADIUS: 'Ngoài bán kính chấm công.',
 } as const;

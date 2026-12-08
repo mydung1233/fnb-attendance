@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { departmentAllows, departmentFilters, listDepartments, matchesDepartment } from '@/src/phase2/departments';
 import type { Branch } from '@/src/phase2/types';
 import { formatInstant, isWorkDate, shiftInterval } from '@/src/phase3/dates';
 import { templateGroupKey } from '@/src/phase3/grouping';
@@ -23,6 +24,7 @@ export function ScheduleForm({ original, initialShiftId, initialDate, weekDays, 
 }) {
   const [branchId, setBranchId] = useState(original?.branch_id ?? branch.id);
   const [selected, setSelected] = useState<string[]>(original ? [original.employee_id] : []);
+  const [department, setDepartment] = useState('');
   const [shiftId, setShiftId] = useState(original?.shift_id ?? initialShiftId ?? '');
   const [date, setDate] = useState(original?.work_date ?? initialDate);
   const [dates, setDates] = useState([initialDate]);
@@ -33,14 +35,16 @@ export function ScheduleForm({ original, initialShiftId, initialDate, weekDays, 
   const targetBranch = branches.find(({ id }) => id === branchId);
 
   const load = useCallback(async () => {
-    const [shifts, directory] = await Promise.all([listShifts(branchId, true), schedulingEmployees(branchId)]);
-    return { branchId, shifts, eligible: directory.eligible };
+    const [shifts, directory, departments] = await Promise.all([listShifts(branchId, true), schedulingEmployees(branchId), listDepartments()]);
+    return { branchId, shifts, eligible: directory.eligible, departments };
   }, [branchId]);
   const lookup = useSchedulingData(load);
   const options = targetBranch?.is_active && lookup.data?.branchId === branchId ? lookup.data : undefined;
   const shift = options?.shifts.find(({ id }) => id === shiftId);
-  const employeeOptions = options?.eligible.map((row) => ({
-    id: row.user_id, label: `${row.full_name ?? row.employee_code} · ${row.employee_code}`,
+  const departmentEligible = options?.eligible.filter(row => departmentAllows(shift?.department_ids, row.department_id, options.departments));
+  const employeeOptions = departmentEligible?.filter(row => matchesDepartment(department, row.department_id)
+    || selected.includes(row.user_id)).map((row) => ({
+    id: row.user_id, label: [row.full_name ?? row.employee_code, row.employee_code, row.department_name].filter(Boolean).join(' · '),
   })) ?? [];
   const label = (id: string) => employeeOptions.find((item) => item.id === id)?.label ?? employeeLabel(id);
   if (original && branchId === original.branch_id && !employeeOptions.some(({ id }) => id === original.employee_id))
@@ -68,6 +72,10 @@ export function ScheduleForm({ original, initialShiftId, initialDate, weekDays, 
     if (blocked || pending) return;
     if (changesAssignment && (!options || selected.some((id) => !options.eligible.some((row) => row.user_id === id)))) {
       setError('Chọn nhân viên đang được phân công tại chi nhánh hoạt động.');
+      return;
+    }
+    if (changesAssignment && selected.some(id => !departmentEligible?.some(row => row.user_id === id))) {
+      setError('Bộ phận của nhân viên không đủ điều kiện cho ca đã chọn.');
       return;
     }
     if (bulk && bulkError) { setError(bulkError); return; }
@@ -109,6 +117,7 @@ export function ScheduleForm({ original, initialShiftId, initialDate, weekDays, 
       }} /> : <Text style={s.body}>Chi nhánh · {branch.name}</Text>}
     <Feedback error={lookup.error || error} loading={lookup.loading} />
     {(!!lookup.error || !!initialShiftId) && <Action disabled={lookup.loading || pending} onPress={() => void lookup.refresh()}>Tải lại lựa chọn</Action>}
+    <Choices label="Bộ phận" options={departmentFilters(options?.departments ?? [])} selected={[department]} onSelect={setDepartment} />
     <Choices label={bulk ? 'Nhân viên được phân lịch' : 'Nhân viên'} options={employeeOptions} selected={selected}
       onSelect={(id) => setSelected((value) => bulk ? toggle(value, id) : [id])} searchable multiple={bulk} />
     <Choices label="Ca làm" options={shiftOptions} selected={[shiftId]} onSelect={setShiftId} />

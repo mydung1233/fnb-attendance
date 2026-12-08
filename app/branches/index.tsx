@@ -52,7 +52,7 @@ export default function BranchesScreen() {
           <View><Text style={styles.eyebrow}>F&B ATTENDANCE</Text><Text style={styles.title}>Chi nhánh</Text><Text style={styles.subtitle}>Cấu hình địa điểm và bán kính chấm công</Text></View>
           {profile?.role === 'ADMIN' && <Pressable accessibilityRole="button" style={styles.addButton} onPress={() => router.push('/branches/new')}><Text style={styles.addButtonText}>+ Thêm</Text></Pressable>}
         </View>
-        {error && <Text style={styles.error}>{error}</Text>}
+        {!!error && <Text style={styles.error}>{error}</Text>}
         {loading && branches.length === 0 ? <View style={styles.empty}><ActivityIndicator color="#123b68" /><Text style={styles.emptyText}>Đang tải chi nhánh...</Text></View> : branches.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Chưa có chi nhánh</Text><Text style={styles.emptyText}>Tạo chi nhánh đầu tiên để bắt đầu quản lý địa điểm.</Text></View> : branches.map((branch) => <View key={branch.id} style={styles.card}>
           <Pressable accessibilityRole="button" onPress={() => router.push(`/branches/${branch.id}`)}>
             <View style={styles.cardHeader}><View style={styles.cardTitle}><Text style={styles.cardName}>{branch.name}</Text><Text style={styles.code}>{branch.branch_code}</Text></View><View style={[styles.status, branch.is_active ? styles.activeStatus : styles.inactiveStatus]}><Text style={[styles.statusText, branch.is_active ? styles.activeText : styles.inactiveText]}>{branch.is_active ? 'ĐANG HOẠT ĐỘNG' : 'ĐÃ NGỪNG'}</Text></View></View>

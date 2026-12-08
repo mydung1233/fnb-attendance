@@ -184,7 +184,7 @@ select pg_temp.assert_ownership(pg_temp.original_boundary(), 'fixture must start
 savepoint unsupported_principal;
 -- Effective bootstrap superuser on PG17 is deliberately unsupported.
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -196,7 +196,7 @@ savepoint unexpected_self_grant;
 set session authorization postgres;
 set local createrole_self_grant = 'inherit';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -209,7 +209,7 @@ set local phase4b4b_fixture.ownership_drift = 'extra';
 set session authorization postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -222,7 +222,7 @@ set local phase4b4b_fixture.ownership_drift = 'set';
 set session authorization postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -235,7 +235,7 @@ set local phase4b4b_fixture.ownership_drift = 'inherit';
 set session authorization postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -249,7 +249,7 @@ create function boundary_fixture_pg17.attendance_fixture_unexpected() returns in
 set session authorization postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -262,7 +262,7 @@ set local phase4b4b_fixture.ownership_drift = 'outgoing';
 set session authorization postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -275,7 +275,7 @@ set local phase4b4b_fixture.ownership_drift = 'create';
 set session authorization postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -295,7 +295,7 @@ set session authorization cli_login_postgres;
 set role postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -316,7 +316,7 @@ set session authorization cli_login_postgres;
 set role postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -331,7 +331,7 @@ set session authorization cli_login_postgres;
 set role postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -345,7 +345,7 @@ set session authorization boundary17_fixture_other_login;
 set role postgres;
 set local createrole_self_grant = '';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set failure_code :SQLSTATE
 \set failure_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -357,7 +357,7 @@ select pg_temp.assert_ownership(:'failure_code' = 'P0001' and :'failure_message'
 savepoint positive_direct_postgres;
 set session authorization postgres;
 set local createrole_self_grant = '';
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 reset session authorization;
 select pg_temp.assert_ownership(pg_temp.expected_bootstrap_membership()
   and to_regprocedure('public.attendance_submit(uuid,uuid,uuid,text,bytea,bytea)') is null
@@ -372,7 +372,7 @@ grant postgres to cli_login_postgres with admin false, inherit false, set true;
 set session authorization cli_login_postgres;
 set role postgres;
 set local createrole_self_grant = '';
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 reset role;
 reset session authorization;
 

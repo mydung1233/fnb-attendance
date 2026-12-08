@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { theme } from './theme';
 
-const { colors } = theme;
+const { colors, radius } = theme;
 export const schedulingStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, gap: 14, width: '100%', maxWidth: 1560, alignSelf: 'center' },
@@ -10,9 +10,9 @@ export const schedulingStyles = StyleSheet.create({
   body: { color: colors.ink, fontSize: 14, flexShrink: 1 },
   strong: { color: colors.ink, fontWeight: '700', flexShrink: 1 },
   muted: { color: colors.muted, fontSize: 13, flexShrink: 1 },
-  button: { backgroundColor: colors.navy, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center', borderRadius: 9 },
+  button: { backgroundColor: colors.action, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center', borderRadius: 9 },
   buttonText: { color: colors.white, fontWeight: '700' },
-  secondary: { backgroundColor: '#e5edf7' },
+  secondary: { backgroundColor: colors.lightBlue },
   secondaryText: { color: colors.navy },
   danger: { backgroundColor: colors.danger },
   disabled: { opacity: 0.5 },
@@ -28,16 +28,18 @@ export const schedulingStyles = StyleSheet.create({
   cell: { width: 170, padding: 8, gap: 8, borderRightWidth: 1, borderBottomWidth: 1, borderColor: colors.border },
   nameCell: { width: 155, backgroundColor: '#eff4fb' },
   head: { backgroundColor: '#e5edf7' },
-  schedule: { backgroundColor: '#edf4fc', borderColor: '#d0deef', borderWidth: 1, padding: 9, borderRadius: 8, gap: 4, minHeight: 44 },
+  schedule: { backgroundColor: colors.lightBlue, borderColor: '#d0deef', borderWidth: 1, padding: 9, borderRadius: 8, gap: 4, minHeight: 44 },
   cancelled: { backgroundColor: '#f0f1f3' },
   list: { maxHeight: 280 },
   mobileContent: { padding: 12, gap: 10, maxWidth: 760 },
   header: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+  pageHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.white, padding: 6, borderRadius: radius.medium, borderWidth: 1, borderColor: colors.border },
   headerTitle: { flex: 1, color: colors.ink, fontSize: 18, fontWeight: '800' },
   icon: { minWidth: 44, minHeight: 44, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   iconText: { color: colors.navy, fontWeight: '700', fontSize: 19 },
   selected: { backgroundColor: colors.navy },
   selectedText: { color: colors.white },
+  currentDayCard: { borderColor: colors.action, borderWidth: 2 },
   today: { color: colors.warning, fontWeight: '700' },
   dayStrip: { flexDirection: 'row', flexGrow: 1, gap: 4 },
   dayButton: { flex: 1, minWidth: 46, minHeight: 52, borderRadius: 9, paddingVertical: 5, gap: 2, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },

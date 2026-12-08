@@ -1,6 +1,8 @@
 import * as Location from 'expo-location';
 import { AppState } from 'react-native';
 import { acquireForegroundGps, LOCATION_TIMEOUT_MS } from '../src/phase4/location';
+import { GPS_POLICY_V1, validateGpsSample } from '../src/phase4/gpsValidation';
+import { evaluateGps } from '../supabase/functions/_shared/attendanceGps';
 
 jest.mock('expo-location', () => ({
   Accuracy: { High: 4 },
@@ -61,6 +63,35 @@ function deferred<T>() {
   const promise = new Promise<T>((complete) => { resolve = complete; });
   return { promise, resolve };
 }
+
+test('validates a fractional iOS fix against the clock after asynchronous acquisition', async () => {
+  const requestedAt = Date.now();
+  const fix = deferred<Location.LocationObject>();
+  location.getCurrentPositionAsync.mockReturnValueOnce(fix.promise);
+  const pending = acquireForegroundGps(new AbortController().signal);
+  await jest.advanceTimersByTimeAsync(2_000);
+  const measuredAt = Date.now() - 1;
+  fix.resolve({ ...position, timestamp: measuredAt + 0.75 });
+  const result = await pending;
+  if (!('sample' in result)) throw new Error('Expected the GPS sample');
+  expect(result.sample.timestamp).toBe(measuredAt);
+  expect(validateGpsSample(result.sample, GPS_POLICY_V1, requestedAt, requestedAt)).toBe('GPS_CLOCK_INVALID');
+  expect(validateGpsSample(result.sample, GPS_POLICY_V1, requestedAt, Date.now())).toBeNull();
+  expect(evaluateGps(result.sample, position.coords, 100, Date.now())).toBe('GPS_WITHIN_RADIUS');
+});
+
+test.each([
+  { offset: -30_000, error: null, server: 'GPS_WITHIN_RADIUS' },
+  { offset: -30_001, error: 'GPS_STALE', server: 'GPS_STALE' },
+  { offset: 1, error: 'GPS_CLOCK_INVALID', server: 'GPS_CLOCK_INVALID' },
+])('preserves native sample age and future checks at offset $offset ms', async ({ offset, error, server }) => {
+  const now = Date.now();
+  location.getCurrentPositionAsync.mockResolvedValueOnce({ ...position, timestamp: now + offset + 0.5 });
+  const result = await acquireForegroundGps(new AbortController().signal);
+  if (!('sample' in result)) throw new Error('Expected the GPS sample');
+  expect(validateGpsSample(result.sample, GPS_POLICY_V1, 0, now)).toBe(error);
+  expect(evaluateGps(result.sample, position.coords, 100, now)).toBe(server);
+});
 
 test.each(['lookup', 'prompt', 'services'] as const)('invalidates a GPS attempt on background during %s', async (stage) => {
   const permission = deferred<Location.LocationPermissionResponse>();

@@ -30,7 +30,7 @@ savepoint boundary_dependency_case;
 create view private.boundary_fixture_dependency as
 select public.attendance_submit(null::uuid, null::uuid, null::uuid, null::text, null::bytea, null::bytea);
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set boundary_failure :SQLSTATE
 \set boundary_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -45,7 +45,7 @@ savepoint boundary_assertion_case;
 create schema boundary_fixture_other;
 create function boundary_fixture_other.attendance_fixture_unexpected() returns integer language sql as 'select 1';
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set boundary_failure :SQLSTATE
 \set boundary_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -61,7 +61,7 @@ savepoint boundary_acl_case;
 -- Column-only effective access on a previously unchecked private table.
 grant select (transaction_ref) on private.attendance_provider_transactions to service_role;
 \set ON_ERROR_STOP off
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 \set boundary_failure :SQLSTATE
 \set boundary_message :LAST_ERROR_MESSAGE
 \set ON_ERROR_STOP on
@@ -122,7 +122,7 @@ end;
 $seed$;
 
 create temp table boundary_schedule_stamp as select id, updated_at from public.work_schedules;
-\ir ../../supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql
+\ir ../../docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql
 
 select pg_temp.assert_boundary(to_regprocedure('public.attendance_submit(uuid,uuid,uuid,text,bytea,bytea)') is null
   and not has_function_privilege('service_role', 'public.attendance_close_overdue(uuid)', 'EXECUTE'),

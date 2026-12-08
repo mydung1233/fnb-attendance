@@ -11,12 +11,12 @@ export async function getWifiConnectionStatus(): Promise<WifiConnectionStatus> {
   return { isWifi: false, label: 'Chưa xác định loại kết nối', isUnknown: true };
 }
 
-export async function getCurrentPublicIpv4(options: { allowUnknownNetwork?: boolean } = {}): Promise<string> {
+export async function getCurrentPublicIpv4(options: { allowUnknownNetwork?: boolean; signal?: AbortSignal } = {}): Promise<string> {
   const connection = await getWifiConnectionStatus();
   if (!connection.isWifi && !(options.allowUnknownNetwork && connection.isUnknown)) {
     throw new Error('Chỉ tự động lấy Public IPv4 khi thiết bị đang kết nối Wi-Fi.');
   }
-  const response = await fetch(`https://api.ipify.org?format=json&_=${Date.now()}`, { cache: 'no-store' });
+  const response = await fetch(`https://api.ipify.org?format=json&_=${Date.now()}`, { cache: 'no-store', signal: options.signal });
   if (!response.ok) throw new Error('Không thể xác định Public IPv4 hiện tại.');
   const payload = await response.json() as { ip?: string };
   if (!payload.ip || !isPublicIpv4(payload.ip)) throw new Error('Nhà cung cấp mạng không trả về Public IPv4 hợp lệ.');

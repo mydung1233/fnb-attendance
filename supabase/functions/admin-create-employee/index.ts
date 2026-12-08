@@ -15,6 +15,7 @@ type CreateEmployeeInput = {
   employmentType: 'FULL_TIME' | 'PART_TIME';
   startDate: string;
   branchId?: string | null;
+  departmentId?: string | null;
 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -81,6 +82,10 @@ Deno.serve(async (request) => {
   if (input.phone !== undefined && input.phone !== null && (typeof input.phone !== 'string' || (input.phone.trim().length > 0 && !/^[0-9+() .-]{7,32}$/.test(input.phone.trim())))) return json({ error: 'Invalid phone.' }, 400);
   if (input.branchId !== undefined && input.branchId !== null && (typeof input.branchId !== 'string' || !uuidPattern.test(input.branchId))) return json({ error: 'Invalid branch ID.' }, 400);
 
+  if (input.departmentId != null && (typeof input.departmentId !== 'string' || !uuidPattern.test(input.departmentId))) {
+    return json({ error: 'Invalid department ID.' }, 400);
+  }
+
   const { data: duplicateCode } = await admin.from('employees')
     .select('user_id').ilike('employee_code', input.employeeCode.trim()).maybeSingle();
   if (duplicateCode) return json({ error: 'Employee code already exists.' }, 409);
@@ -105,13 +110,17 @@ Deno.serve(async (request) => {
       requested_employment_type: input.employmentType,
       requested_start_date: input.startDate,
       requested_branch_id: input.branchId || null,
+      ...(input.departmentId ? { requested_department_id: input.departmentId } : {}),
     });
     if (recordError) throw recordError;
-  } catch {
+  } catch (failure) {
     // Auth and Postgres are separate systems; the RPC is atomic and this is
     // compensation for the newly created Auth user if it fails.
     const { error: cleanupError } = await admin.auth.admin.deleteUser(userId);
     if (cleanupError) return json({ error: 'Employee setup failed; manual cleanup of the newly created Authentication user is required.' }, 500);
+    if (failure && typeof failure === 'object' && 'message' in failure && failure.message === 'DEPARTMENT_INACTIVE') {
+      return json({ error: 'Bộ phận không còn hoạt động. Hãy chọn lại bộ phận.' }, 409);
+    }
     return json({ error: 'Employee setup failed; the new Authentication user was rolled back.' }, 500);
   }
 

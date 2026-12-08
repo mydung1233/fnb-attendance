@@ -1,0 +1,438 @@
+import { act, createElement, type ReactNode } from 'react';
+import { router } from 'expo-router';
+import type { AppRole } from '@/src/auth/rbac';
+import type { WorkSchedule } from '@/src/phase3/types';
+import { BusinessScreen } from '@/src/phase5/BusinessScreen';
+import { canRequest, requestLabels, requestStatusLabel, validateRequestTimes } from '@/src/phase5/requestPolicy';
+import { ShiftRequestScreen } from '@/src/phase5/ShiftRequestScreen';
+import { ShiftDetailsScreen } from '@/src/phase5/ShiftDetailsScreen';
+
+const mockReadShiftDetails = jest.fn();
+const mockShiftRequestOptions = jest.fn();
+const mockSubmitRequest = jest.fn();
+const mockSaveShiftTask = jest.fn();
+const mockListRequests = jest.fn();
+const mockLoadLabels = jest.fn();
+const mockDecideRequest = jest.fn();
+const mockRespondToRequest = jest.fn();
+const mockListSchedules = jest.fn();
+const mockManagementBranches = jest.fn();
+
+const mockAuth = {
+  current: {
+    session: { user: { id: 'emp-1' } },
+    profile: { id: 'emp-1', role: 'EMPLOYEE' as AppRole, full_name: 'Nguyễn Văn A' },
+    loading: false,
+  },
+};
+const mockParams: { id?: string; kind?: string } = { id: 'sched-1' };
+const mockNow = { current: Date.parse('2026-12-08T07:00:00+07:00') };
+
+jest.mock('@/src/phase2/departments', () => ({
+  ...jest.requireActual('@/src/phase2/departments'), listDepartments: async () => [],
+}));
+jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/src/auth/SessionProvider', () => ({ useSession: () => mockAuth.current }));
+jest.mock('@/src/phase3/hooks', () => {
+  const actual = jest.requireActual<typeof import('@/src/phase3/hooks')>('@/src/phase3/hooks');
+  return {
+    ...actual,
+    useScheduleClock: () => mockNow.current,
+  };
+});
+jest.mock('@/src/phase3/service', () => ({
+  listSchedules: (...args: unknown[]) => mockListSchedules(...args),
+  managementBranches: (...args: unknown[]) => mockManagementBranches(...args),
+  SchedulingError: class SchedulingError extends Error {},
+}));
+jest.mock('@/src/phase5/requestAttachments', () => ({ uploadRequestImage: jest.fn(), readRequestImage: jest.fn() }));
+jest.mock('@/src/phase5/RequestImageField', () => ({ RequestImageField: () => null }));
+jest.mock('@/src/phase5/RequestPicker', () => jest.requireActual('@/src/phase5/RequestPicker.web'));
+jest.mock('@expo/vector-icons/Ionicons', () => () => null);
+jest.mock('@/src/phase5/export', () => ({ exportWorkbook: jest.fn() }));
+jest.mock('@/src/phase5/service', () => ({
+  readShiftDetails: (...args: unknown[]) => mockReadShiftDetails(...args),
+  shiftRequestOptions: (...args: unknown[]) => mockShiftRequestOptions(...args),
+  submitRequest: (...args: unknown[]) => mockSubmitRequest(...args),
+  saveShiftTask: (...args: unknown[]) => mockSaveShiftTask(...args),
+  listRequests: (...args: unknown[]) => mockListRequests(...args),
+  loadLabels: (...args: unknown[]) => mockLoadLabels(...args),
+  decideRequest: (...args: unknown[]) => mockDecideRequest(...args),
+  respondToRequest: (...args: unknown[]) => mockRespondToRequest(...args),
+  loadTimesheet: jest.fn(),
+}));
+jest.mock('expo-router', () => {
+  const { createElement, useEffect } = jest.requireActual<typeof import('react')>('react');
+  return {
+    Link: ({ children, href }: { children: ReactNode; href: string }) => createElement('a', { href }, children),
+    Redirect: () => createElement('span', null, 'Đăng nhập'),
+    router: { navigate: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: () => false },
+    useLocalSearchParams: () => mockParams,
+    useFocusEffect: (callback: () => void | (() => void)) => {
+      useEffect(() => callback(), [callback]);
+    },
+  };
+});
+jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: ({ children }: { children: ReactNode }) =>
+    jest.requireActual<typeof import('react')>('react').createElement('div', null, children),
+}));
+jest.mock('react-native', () => {
+  const { JSDOM } = jest.requireActual<{ JSDOM: new (html: string, options: { pretendToBeVisual: boolean }) => { window: Window & typeof globalThis } }>('jsdom');
+  const { window } = new JSDOM('', { pretendToBeVisual: true });
+  Object.assign(globalThis, { window, document: window.document, ShadowRoot: window.ShadowRoot });
+  const web = jest.requireActual('react-native-web');
+  return web;
+});
+
+const { createRoot } = jest.requireActual<{ createRoot: (node: HTMLElement) => {
+  render: (node: ReactNode) => void; unmount: () => void;
+} }>('react-dom/client');
+
+const baseShift: WorkSchedule = {
+  id: 'sched-1',
+  branch_id: 'branch-1',
+  employee_id: 'emp-1',
+  shift_id: 'shift-day',
+  work_date: '2026-12-08',
+  scheduled_start_at: '2026-12-08T08:00:00+07:00',
+  scheduled_end_at: '2026-12-08T14:00:00+07:00',
+  shift_code_snapshot: 'CA-SANG',
+  shift_name_snapshot: 'Ca sáng',
+  break_minutes_snapshot: 30,
+  status: 'SCHEDULED',
+  note: 'Mở quầy',
+  cancelled_at: null,
+  cancelled_by: null,
+  cancel_reason: null,
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+  created_by: 'mgr-1',
+  updated_by: 'mgr-1',
+  assignment_request_id: null,
+};
+
+let host: HTMLElement;
+let root: ReturnType<typeof createRoot>;
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.useFakeTimers();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  mockParams.id = 'sched-1';
+  mockParams.kind = undefined;
+  mockNow.current = Date.parse('2026-12-08T07:00:00+07:00');
+  mockAuth.current = {
+    session: { user: { id: 'emp-1' } },
+    profile: { id: 'emp-1', role: 'EMPLOYEE', full_name: 'Nguyễn Văn A' },
+    loading: false,
+  };
+  mockListSchedules.mockResolvedValue([baseShift]);
+  mockManagementBranches.mockResolvedValue([]);
+  mockLoadLabels.mockResolvedValue({ employees: new Map([['emp-1', 'Nguyễn Văn A']]), branches: new Map([['branch-1', 'Chi nhánh 1']]) });
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  jest.useRealTimers();
+});
+
+afterAll(() => window.close());
+
+async function flush() {
+  await act(async () => { jest.advanceTimersByTime(1); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+}
+
+function findButton(label: string) {
+  return [...host.querySelectorAll<HTMLElement>('button, [role="button"]')].find(
+    (item) => (item.getAttribute('aria-label') ?? item.textContent)?.includes(label),
+  );
+}
+
+function click(label: string) {
+  const target = findButton(label);
+  expect(target).toBeDefined();
+  act(() => target?.click());
+}
+
+function setInput(label: string, value: string) {
+  const input = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`);
+  expect(input).toBeTruthy();
+  const proto = input instanceof window.HTMLTextAreaElement
+    ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  act(() => {
+    setter?.call(input, value);
+    input!.dispatchEvent(new window.Event('input', { bubbles: true }));
+    input!.dispatchEvent(new window.Event('change', { bubbles: true }));
+  });
+}
+
+describe('Phase 5 requestPolicy', () => {
+  it('restricts shift actions by shift status and timing', () => {
+    const before = Date.parse('2026-12-08T07:30:00+07:00');
+    const during = Date.parse('2026-12-08T10:00:00+07:00');
+    const after = Date.parse('2026-12-08T15:00:00+07:00');
+
+    expect(canRequest('LEAVE', baseShift, before)).toBe(true);
+    expect(canRequest('EXCHANGE', baseShift, before)).toBe(true);
+    expect(canRequest('REPLACEMENT', baseShift, before)).toBe(true);
+    expect(canRequest('RESCHEDULE', baseShift, before)).toBe(true);
+    expect(canRequest('LATE', baseShift, before)).toBe(true);
+    expect(canRequest('ADJUSTMENT', baseShift, before)).toBe(false);
+
+    expect(canRequest('LEAVE', baseShift, during)).toBe(false);
+    expect(canRequest('LATE', baseShift, during)).toBe(false);
+    expect(canRequest('EARLY', baseShift, during)).toBe(true);
+    expect(canRequest('TEMPORARY_LEAVE', baseShift, during)).toBe(true);
+    expect(canRequest('ADJUSTMENT', baseShift, during)).toBe(false);
+
+    expect(canRequest('EARLY', baseShift, after)).toBe(false);
+    expect(canRequest('TEMPORARY_LEAVE', baseShift, after)).toBe(false);
+    expect(canRequest('ADJUSTMENT', baseShift, after)).toBe(true);
+
+    const cancelled = { ...baseShift, status: 'CANCELLED' as const };
+    expect(canRequest('LEAVE', cancelled, before)).toBe(false);
+    expect(canRequest('ADJUSTMENT', cancelled, after)).toBe(false);
+  });
+
+  it('validates time windows for LATE, EARLY, TEMPORARY_LEAVE and ADJUSTMENT', () => {
+    const before = Date.parse('2026-12-08T07:30:00+07:00');
+    const during = Date.parse('2026-12-08T10:00:00+07:00');
+    const after = Date.parse('2026-12-08T15:00:00+07:00');
+
+    expect(validateRequestTimes('LATE', baseShift, '2026-12-08T08:30:00+07:00', null, before)).toBeNull();
+    expect(validateRequestTimes('LATE', baseShift, '2026-12-08T07:45:00+07:00', null, before)).not.toBeNull();
+    expect(validateRequestTimes('EARLY', baseShift, null, '2026-12-08T13:00:00+07:00', during)).toBeNull();
+    expect(validateRequestTimes('EARLY', baseShift, null, '2026-12-08T09:30:00+07:00', during)).not.toBeNull();
+    expect(validateRequestTimes('TEMPORARY_LEAVE', baseShift, '2026-12-08T11:00:00+07:00', '2026-12-08T11:30:00+07:00', during)).toBeNull();
+    expect(validateRequestTimes('TEMPORARY_LEAVE', baseShift, '2026-12-08T09:00:00+07:00', '2026-12-08T09:30:00+07:00', during)).not.toBeNull();
+    expect(validateRequestTimes('ADJUSTMENT', baseShift, '2026-12-08T07:30:00+07:00', '2026-12-08T14:00:00+07:00', after)).toBeNull();
+    expect(validateRequestTimes('ADJUSTMENT', baseShift, '2026-12-08T05:00:00+07:00', '2026-12-08T14:00:00+07:00', after)).not.toBeNull();
+  });
+
+  it('formats Vietnamese request tracking statuses including counterpart gating', () => {
+    expect(requestStatusLabel({ status: 'PENDING', counterpart_id: 'emp-2', counterpart_accepted: null })).toBe('Chờ nhân viên đồng ý');
+    expect(requestStatusLabel({ status: 'PENDING', counterpart_id: 'emp-2', counterpart_accepted: true })).toBe('Chờ quản lý duyệt');
+    expect(requestStatusLabel({ status: 'PENDING' })).toBe('Chờ duyệt');
+    expect(requestStatusLabel({ status: 'APPROVED' })).toBe('Đã duyệt');
+    expect(requestStatusLabel({ status: 'REJECTED' })).toBe('Đã từ chối');
+  });
+});
+
+describe('Phase 5 ShiftDetailsScreen', () => {
+  it('renders Supabase shift metrics, all 9 menu items, and opens attendance with scheduleId populated', async () => {
+    mockNow.current = Date.parse('2026-12-08T07:50:00+07:00');
+    mockReadShiftDetails.mockResolvedValue({
+      row: { ...baseShift, assignment_request_id: 'req-src' },
+      branch: 'Chi nhánh Trung tâm',
+      employee: 'Nguyễn Văn A',
+      session: null,
+      requests: [{
+        id: 'req-away',
+        kind: 'TEMPORARY_LEAVE',
+        status: 'APPROVED',
+        reason: 'Việc cá nhân',
+        proposed_in: '2026-12-08T10:00:00+07:00',
+        proposed_out: '2026-12-08T10:30:00+07:00',
+        created_at: '2026-12-08T07:00:00+07:00',
+        decided_at: '2026-12-08T07:10:00+07:00',
+        counterpart_id: null,
+        counterpart_accepted: null,
+        counterpart_name: null,
+        counterpart_label: null,
+        proposed_shift_label: null,
+      }],
+      tasks: [{ id: 'task-1', title: 'Kiểm kê quầy', completed_at: null, reviewed_at: null, review_note: null }],
+      canManage: false,
+      source: 'EXCHANGE',
+    });
+
+    act(() => root.render(createElement(ShiftDetailsScreen)));
+    await flush();
+
+    expect(host.textContent).toContain('Chi nhánh Trung tâm');
+    expect(host.textContent).toContain('08/12/2026');
+    expect(host.textContent).toContain('Nguyễn Văn A');
+    expect(host.textContent).toContain('Ca sáng');
+    expect(host.textContent).toContain('Đổi ca đã duyệt');
+    expect(host.textContent).toContain('Công việc của ca');
+    for (const label of Object.values(requestLabels)) {
+      expect(host.textContent).toContain(label);
+    }
+
+    click('Chấm công vào');
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/attendance', params: { scheduleId: 'sched-1' } });
+  });
+
+  it('submits shift-specific requests with the selected shift populated', async () => {
+    mockReadShiftDetails.mockResolvedValue({
+      row: baseShift,
+      branch: 'Chi nhánh Trung tâm',
+      employee: 'Nguyễn Văn A',
+      session: null,
+      requests: [],
+      tasks: [],
+      canManage: false,
+      source: undefined,
+    });
+    mockShiftRequestOptions.mockResolvedValue({
+      employees: [{ id: 'emp-2', label: 'Trần Thị B' }],
+      exchanges: [
+        { id: 'sched-2', label: 'Lịch B', date: '2026-12-09', shiftId: 'shift-pm',
+          shiftLabel: 'Ca tối · 15:00–21:00', employeeLabel: 'Trần Thị B' },
+        { id: 'sched-3', label: 'Lịch C', date: '2026-12-10', shiftId: 'shift-pm',
+          shiftLabel: 'Ca tối · 15:00–21:00', employeeLabel: 'Trần Thị C' },
+      ],
+      shifts: [{ id: 'shift-pm', label: 'Ca tối · 15:00–21:00' }],
+    });
+    mockSubmitRequest.mockResolvedValue(undefined);
+
+    act(() => root.render(createElement(ShiftDetailsScreen)));
+    await flush();
+
+    click('Đổi ca');
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/shift-request/[id]/[kind]', params: { id: 'sched-1', kind: 'EXCHANGE' },
+    });
+    expect(host.textContent).not.toContain('Gửi yêu cầu');
+
+    mockParams.kind = 'EXCHANGE';
+    act(() => root.render(createElement(ShiftRequestScreen)));
+    await flush();
+    await flush();
+    setInput('Ngày muốn đổi', '2026-12-09');
+    click('Ca muốn đổi');
+    click('Ca tối · 15:00–21:00');
+    click('Nhân viên đổi ca');
+    expect(host.textContent).not.toContain('Trần Thị C');
+    click('Trần Thị B');
+    click('Gửi yêu cầu');
+    await flush();
+
+    expect(mockSubmitRequest).toHaveBeenCalledWith('sched-1', 'EXCHANGE', 'Đề nghị đổi ca.', null, null,
+      { schedule: 'sched-2' }, undefined);
+    expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/shift-details/[id]', params: { id: 'sched-1', sent: '1' } });
+  });
+
+  it('lets manager assign, review tasks and approve pending shift requests', async () => {
+    mockNow.current = Date.parse('2026-12-08T10:00:00+07:00');
+    mockAuth.current = {
+      session: { user: { id: 'mgr-1' } },
+      profile: { id: 'mgr-1', role: 'MANAGER', full_name: 'Quản lý M' },
+      loading: false,
+    };
+    mockReadShiftDetails.mockResolvedValue({
+      row: baseShift,
+      branch: 'Chi nhánh Trung tâm',
+      employee: 'Nguyễn Văn A',
+      session: { schedule_id: 'sched-1', state: 'OPEN', checked_in_at: '2026-12-08T08:00:00+07:00', checked_out_at: null, checkout_deadline_at: '2026-12-08T16:00:00+07:00' },
+      requests: [{
+        id: 'req-1',
+        kind: 'EARLY',
+        status: 'PENDING',
+        reason: 'Có việc gia đình',
+        proposed_in: null,
+        proposed_out: '2026-12-08T13:00:00+07:00',
+        created_at: '2026-12-08T09:30:00+07:00',
+        decided_at: null,
+        counterpart_id: null,
+        counterpart_accepted: null,
+        counterpart_name: null,
+        counterpart_label: null,
+        proposed_shift_label: null,
+      }],
+      tasks: [{ id: 'task-1', title: 'Lau quầy', completed_at: '2026-12-08T09:45:00+07:00', reviewed_at: null, review_note: null }],
+      canManage: true,
+      source: undefined,
+    });
+    mockSaveShiftTask.mockResolvedValue(undefined);
+    mockDecideRequest.mockResolvedValue(undefined);
+
+    act(() => root.render(createElement(ShiftDetailsScreen)));
+    await flush();
+
+    expect(host.textContent).toContain('Lau quầy');
+    click('Xem xét');
+    setInput('Nhận xét của quản lý', 'Đạt yêu cầu');
+    click('Xác nhận hoàn thành');
+    await flush();
+    expect(mockSaveShiftTask).toHaveBeenCalledWith('sched-1', 'REVIEW', 'task-1', 'Đạt yêu cầu');
+
+    setInput('Công việc cần giao', 'Vệ sinh máy pha');
+    click('Giao công việc');
+    await flush();
+    expect(mockSaveShiftTask).toHaveBeenCalledWith('sched-1', 'ASSIGN', null, 'Vệ sinh máy pha');
+
+    click('Duyệt');
+    await flush();
+    expect(mockDecideRequest).toHaveBeenCalledWith('req-1', true);
+  });
+});
+
+describe('Phase 5 notifications and approvals', () => {
+  it('allows counterpart employee to accept exchange and notifies manager only after acceptance', async () => {
+    const pendingCounterpart = {
+      id: 'req-ex',
+      schedule_id: 'sched-1',
+      employee_id: 'emp-1',
+      branch_id: 'branch-1',
+      kind: 'EXCHANGE' as const,
+      reason: 'Đổi ca cuối tuần',
+      proposed_in: null,
+      proposed_out: null,
+      created_at: '2026-12-07T00:00:00Z',
+      decided_at: null,
+      status: 'PENDING' as const,
+      counterpart_id: 'emp-2',
+      counterpart_accepted: null,
+      schedule_label: 'Ca sáng · 08/12/2026',
+      counterpart_label: 'Ca tối · 09/12/2026',
+      proposed_shift_label: null,
+      requester_name: 'Nguyễn Văn A',
+      counterpart_name: 'Trần Thị B',
+      schedule: { work_date: '2026-12-08', shift_name_snapshot: 'Ca sáng' },
+    };
+
+    mockAuth.current = {
+      session: { user: { id: 'emp-2' } },
+      profile: { id: 'emp-2', role: 'EMPLOYEE', full_name: 'Trần Thị B' },
+      loading: false,
+    };
+    mockListRequests.mockResolvedValue([pendingCounterpart]);
+    mockRespondToRequest.mockResolvedValue(undefined);
+
+    act(() => root.render(createElement(BusinessScreen, { screen: 'notifications' })));
+    await flush();
+    expect(host.textContent).toContain('Chờ nhân viên đồng ý');
+    click('Đồng ý');
+    await flush();
+    expect(mockRespondToRequest).toHaveBeenCalledWith('req-ex', true);
+
+    mockAuth.current = {
+      session: { user: { id: 'mgr-1' } },
+      profile: { id: 'mgr-1', role: 'MANAGER', full_name: 'Quản lý M' },
+      loading: false,
+    };
+    mockManagementBranches.mockResolvedValue([{ id: 'branch-1', name: 'Chi nhánh 1', is_active: true }]);
+    mockListRequests.mockResolvedValue([pendingCounterpart]);
+
+    act(() => root.render(createElement(BusinessScreen, { screen: 'notifications' })));
+    await flush();
+    expect(host.textContent).toContain('Chưa có thông báo.');
+
+    mockListRequests.mockResolvedValue([{ ...pendingCounterpart, counterpart_accepted: true }]);
+    mockDecideRequest.mockResolvedValue(undefined);
+    click('Làm mới');
+    await flush();
+    expect(host.textContent).toContain('Chờ quản lý duyệt');
+    click('Duyệt');
+    await flush();
+    expect(mockDecideRequest).toHaveBeenCalledWith('req-ex', true);
+  });
+});

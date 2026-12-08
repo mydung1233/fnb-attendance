@@ -1,0 +1,260 @@
+import base64
+import hashlib
+import hmac
+import socket
+import ssl
+import struct
+from unittest.mock import MagicMock, Mock
+from urllib.error import HTTPError, URLError
+
+import pytest
+from pg8000 import dbapi
+import scramp
+
+from app import setup_enrollment as setup
+
+
+def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
+    server = Mock(started=True, should_exit=False)
+    worker = Mock()
+    worker.is_alive.return_value = True
+    monkeypatch.setattr(setup.threading, "Thread", Mock(return_value=worker))
+    monkeypatch.setattr(setup.time, "sleep", Mock())
+    origin = "https://demo.trycloudflare.com"
+    opener = Mock()
+    opener.open.side_effect = [
+        HTTPError("", 401, "", {}, None),
+        URLError(socket.gaierror("not ready")),
+        *[HTTPError("", code, "", {}, None) for code in (401, 401, 404, 404, 401, 401)],
+    ]
+    monkeypatch.setattr(setup, "build_opener", Mock(return_value=opener))
+
+    def launch(*_args, **kwargs):
+        assert not server.should_exit
+        assert kwargs["env"]["EXPO_PUBLIC_ENROLLMENT_ORIGIN"] == origin
+        child = Mock()
+        child.wait.return_value = 0
+        child.poll.return_value = 0
+        return child
+
+    monkeypatch.setattr(setup.subprocess, "Popen", launch)
+    assert setup.run_demo(server, origin) == 0
+    assert [call.args[0].full_url for call in opener.open.call_args_list] == [
+        "http://127.0.0.1:8001/enrollment",
+        *[origin + path for path in ("/enrollment", "/enrollment", "/enrollment", "/health", "/verify", "/face-verification",
+                                     "/face-liveness/00000000-0000-0000-0000-000000000000/CHECK_IN")],
+    ]
+    assert server.should_exit
+    worker.join.assert_called_once()
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_first_demo_start_stores_only_after_verification_and_consent(monkeypatch, allow):
+    actions = Mock()
+    monkeypatch.setattr(setup.enrollment_credentials, "read", lambda: None)
+    monkeypatch.setattr(setup.enrollment_credentials, "write", actions.save)
+    monkeypatch.setattr(setup, "hidden_password", lambda _: "synthetic")
+    monkeypatch.setattr(setup, "verify_login", actions.verify)
+    monkeypatch.setattr("builtins.input", lambda _: "y" if allow else "")
+    assert setup.demo_password(None, "pooler.example") == "synthetic"
+    assert [call[0] for call in actions.mock_calls] == (["verify", "save"] if allow else ["verify"])
+
+
+def test_demo_reuses_saved_password_without_prompting(monkeypatch):
+    monkeypatch.setattr(setup.enrollment_credentials, "read", lambda: "synthetic")
+    monkeypatch.setattr(setup, "verify_login", Mock())
+    prompt = Mock(side_effect=AssertionError("unexpected prompt"))
+    monkeypatch.setattr(setup, "hidden_password", prompt)
+    monkeypatch.setattr("builtins.input", prompt)
+    assert setup.demo_password(None, "pooler.example") == "synthetic"
+
+
+@pytest.mark.parametrize("replacement_succeeds", [True, False])
+def test_demo_replaces_rejected_password_only_after_fresh_login(monkeypatch, replacement_succeeds):
+    monkeypatch.setattr(setup.enrollment_credentials, "read", lambda: "stale")
+    monkeypatch.setattr(setup, "hidden_password", lambda _: "replacement")
+    save = Mock()
+    monkeypatch.setattr(setup.enrollment_credentials, "write", save)
+
+    def verify(_tls, password, _host):
+        if password == "stale" or not replacement_succeeds:
+            with setup.at("dedicated login PostgreSQL connection"):
+                raise dbapi.DatabaseError({"C": "28P01", "M": "private server message"})
+
+    monkeypatch.setattr(setup, "verify_login", verify)
+    if replacement_succeeds:
+        assert setup.demo_password(None, "pooler.example") == "replacement"
+        save.assert_called_once_with("replacement")
+    else:
+        with pytest.raises(setup.SetupFailure):
+            setup.demo_password(None, "pooler.example")
+        save.assert_not_called()
+
+
+def test_demo_does_not_prompt_again_for_unrelated_saved_login_failure(monkeypatch):
+    monkeypatch.setattr(setup.enrollment_credentials, "read", lambda: "synthetic")
+    prompt = Mock(side_effect=AssertionError("unexpected prompt"))
+    monkeypatch.setattr(setup, "hidden_password", prompt)
+
+    def fail(*_args):
+        with setup.at("dedicated login PostgreSQL connection"):
+            raise OSError("network failure")
+
+    monkeypatch.setattr(setup, "verify_login", fail)
+    with pytest.raises(setup.SetupFailure):
+        setup.demo_password(None, "pooler.example")
+
+
+def test_quick_tunnel_origin_requires_explicit_demo_mode():
+    origin = "https://supervised-test.trycloudflare.com"
+    assert setup.enrollment_origin(origin, quick_tunnel_demo=True) == origin
+    with pytest.raises(ValueError):
+        setup.enrollment_origin(origin)
+    for invalid in ("http://supervised-test.trycloudflare.com", origin + "/enrollment", origin + ":444",
+                    origin + ".example.com", "https://user@supervised-test.trycloudflare.com"):
+        with pytest.raises(ValueError):
+            setup.enrollment_origin(invalid, quick_tunnel_demo=True)
+
+
+def test_pooler_host_comes_from_matching_linked_project(tmp_path):
+    config = tmp_path / "pooler-url"
+    host = "aws-1-ap-northeast-1.pooler.supabase.com"
+    url = f"postgresql://postgres.{setup.PROJECT}@{host}:5432/postgres"
+    config.write_text(url, encoding="utf-8")
+    assert setup.session_pooler_host(config) == host
+    for wrong in (url.replace("5432", "6543"), url.replace(setup.PROJECT, "wrong-project")):
+        config.write_text(wrong, encoding="utf-8")
+        with pytest.raises(RuntimeError, match="Session Pooler"):
+            setup.session_pooler_host(config)
+
+
+def test_fresh_clone_uses_verified_pooler_without_cli_link_metadata(tmp_path, monkeypatch):
+    monkeypatch.setattr(setup, "__file__", str(tmp_path / "ai-service/app/setup_enrollment.py"))
+    assert setup.session_pooler_host() == "aws-1-ap-northeast-1.pooler.supabase.com"
+
+
+def test_pooler_login_uses_project_suffix_but_checks_actual_database_role(monkeypatch):
+    connect = MagicMock()
+    connection = connect.return_value
+    cursor = connection.cursor.return_value
+    cursor.fetchone.side_effect = [(setup.ROLE, setup.ROLE), (True, True, True, True), None]
+    cursor.execute.side_effect = [None] * 4 + [dbapi.DatabaseError({"C": "42501"})]
+    monkeypatch.setattr(setup, "connect", connect)
+    tls = ssl.create_default_context()
+    host = "aws-1-ap-northeast-1.pooler.supabase.com"
+    setup.verify_login(tls, "test-password", host)
+    connect.assert_called_once_with(f"{setup.ROLE}.{setup.PROJECT}", "test-password", tls, host=host)
+    assert all("pg_stat_ssl" not in call.args[0] for call in cursor.execute.call_args_list)
+    connection.rollback.assert_called_once()
+
+
+def test_pooler_validation_rejects_insecure_tls_before_connecting(monkeypatch):
+    connect = Mock()
+    monkeypatch.setattr(setup, "connect", connect)
+    with pytest.raises(setup.EnrollmentCheckFailed, match="certificate and hostname"):
+        setup.verify_login(ssl._create_unverified_context(), "test-password", "pooler.example")
+    connect.assert_not_called()
+
+
+@pytest.mark.parametrize(("rows", "expected"), [
+    ([("unexpected-user", setup.ROLE)], "current_user or session_user"),
+    ([(setup.ROLE, "unexpected-user")], "current_user or session_user"),
+    ([(setup.ROLE, setup.ROLE), (False, True, True, True)], "missing enrollment_state"),
+    ([(setup.ROLE, setup.ROLE), (True, False, True, True)], "missing insert_enrollment"),
+    ([(setup.ROLE, setup.ROLE), (True, True, False, True)], "unexpected direct table"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, False)], "unexpected execute permission"),
+])
+def test_pooler_validation_reports_safe_specific_reasons(monkeypatch, rows, expected):
+    connection = MagicMock()
+    connection.cursor.return_value.fetchone.side_effect = rows
+    monkeypatch.setattr(setup, "connect", Mock(return_value=connection))
+    with pytest.raises(setup.EnrollmentCheckFailed, match=expected) as caught:
+        setup.verify_login(ssl.create_default_context(), "test-password", "pooler.example")
+    message = setup.diagnostic("dedicated login checks", caught.value)
+    assert expected in message and "unexpected-user" not in message
+
+
+def test_administrator_connection_reaches_scram_with_verified_tls_socket(monkeypatch):
+    class ScramStarted(Exception):
+        pass
+
+    raw = Mock(spec=socket.socket)
+    raw.recv.return_value = b"S"
+    encrypted = Mock(spec=ssl.SSLSocket)
+    channel = encrypted.makefile.return_value
+    challenge = struct.pack("!I", 10) + b"SCRAM-SHA-256-PLUS\0SCRAM-SHA-256\0\0"
+    channel.read.side_effect = [struct.pack("!cI", b"R", 4 + len(challenge)), challenge]
+    tls = Mock(wrap_socket=Mock(return_value=encrypted))
+    start_scram = Mock(side_effect=ScramStarted)
+    monkeypatch.setattr(socket, "create_connection", Mock(return_value=raw))
+    monkeypatch.setattr(scramp, "ScramClient", start_scram)
+
+    with pytest.raises(ScramStarted):
+        setup.connect("postgres", "synthetic-test-password", tls)
+
+    tls.wrap_socket.assert_called_once_with(raw, server_hostname=setup.DB_HOST)
+    start_scram.assert_called_once_with(
+        ["SCRAM-SHA-256-PLUS", "SCRAM-SHA-256"], "postgres", "synthetic-test-password",
+        channel_binding=("tls-server-end-point", encrypted),
+    )
+
+
+def test_verifier_matches_postgresql_scram_format():
+    password = "local-test-password-not-a-credential"
+    mechanism, setup_data, keys = setup.postgres_scram(password).split("$")
+    iterations, salt = setup_data.split(":")
+    stored, server = keys.split(":")
+    salted = hashlib.pbkdf2_hmac("sha256", password.encode(), base64.b64decode(salt), int(iterations))
+    assert mechanism == "SCRAM-SHA-256"
+    assert base64.b64decode(stored) == hashlib.sha256(hmac.digest(salted, b"Client Key", "sha256")).digest()
+    assert base64.b64decode(server) == hmac.digest(salted, b"Server Key", "sha256")
+
+
+def test_password_update_only_sends_a_verifier_to_postgres(monkeypatch):
+    admin, enrollment = "admin-test-password", "enrollment-test-password"
+    mock_connect = MagicMock()
+    connection = mock_connect.return_value
+    cursor = connection.cursor.return_value
+    cursor.fetchone.side_effect = [("postgres", "postgres", True), (True,)]
+    monkeypatch.setattr(setup, "connect", mock_connect)
+    monkeypatch.setattr(setup, "hidden_password", lambda _: admin)
+    tls = object()
+
+    setup.set_password(tls, enrollment)
+
+    mock_connect.assert_called_once_with("postgres", admin, tls)
+    statements = [call.args[0] for call in cursor.execute.call_args_list]
+    assert statements[-1].startswith("alter role face_enrollment_login password 'SCRAM-SHA-256$")
+    assert all(admin not in statement and enrollment not in statement for statement in statements)
+    connection.commit.assert_called_once()
+
+
+def test_authentication_diagnostic_reports_only_class_and_sqlstate():
+    error = dbapi.DatabaseError({"C": "28P01", "M": "private URI", "D": "private verifier"})
+    assert setup.diagnostic("administrator PostgreSQL connection", error) == (
+        "Setup stopped during administrator PostgreSQL authentication (DatabaseError, SQLSTATE 28P01)."
+    )
+
+
+@pytest.mark.parametrize(("code", "stage"), [(62, "hostname"), (20, "certificate")])
+def test_tls_diagnostic_distinguishes_hostname_from_certificate(code, stage):
+    error = ssl.SSLCertVerificationError("private certificate context")
+    error.verify_code = code
+    assert setup.diagnostic("TLS handshake", error) == (
+        f"Setup stopped during TLS {stage} validation (SSLCertVerificationError, verify code {code})."
+    )
+
+
+def test_alter_role_failure_is_reported_as_update_without_sql(monkeypatch):
+    mock_connect = MagicMock()
+    connection = mock_connect.return_value
+    cursor = connection.cursor.return_value
+    cursor.fetchone.side_effect = [("postgres", "postgres", True), (True,)]
+    cursor.execute.side_effect = [None, None, dbapi.DatabaseError({"C": "42501", "M": "private SQL"})]
+    monkeypatch.setattr(setup, "connect", mock_connect)
+    monkeypatch.setattr(setup, "hidden_password", lambda _: "admin-test-password")
+    with pytest.raises(setup.SetupFailure, match="enrollment password update") as caught:
+        setup.set_password(object(), "enrollment-test-password")
+    assert "SQLSTATE 42501" in setup.diagnostic(caught.value.args[0], caught.value.__cause__)
+    assert "private SQL" not in setup.diagnostic(caught.value.args[0], caught.value.__cause__)
+    connection.commit.assert_not_called()

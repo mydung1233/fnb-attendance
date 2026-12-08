@@ -11,3 +11,7 @@ verify_jwt = true
 # short-lived HMAC ticket before forwarding any tile request.
 [functions.admin-map-tiles]
 verify_jwt = false
+
+# The attendance function verifies the bearer token with Supabase Auth before reading schedules.
+[functions.attendance-verify]
+verify_jwt = false

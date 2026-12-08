@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const path = 'supabase/migrations/202612050001_phase4b_disabled_attendance_boundary.sql';
+const path = 'docs/archive/phase4b4b/202612050001_phase4b_disabled_attendance_boundary.sql';
 const migration = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 
 describe('Phase 4B.4B source contract (no database execution)', () => {

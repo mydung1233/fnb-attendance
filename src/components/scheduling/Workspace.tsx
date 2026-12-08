@@ -70,12 +70,12 @@ export function Feedback({ error, success, loading }: { error?: string; success?
 }
 
 type Scope = { branches: Branch[]; branch: Branch; isAdmin: boolean; reloadScope: () => Promise<boolean>; selectBranch: (id: string) => void };
-function BranchWorkspace({ title, compact, children }: { title: string; compact: boolean; children: (scope: Scope) => ReactNode }) {
+function BranchWorkspace({ title, compact, initialBranch, children }: { title: string; compact: boolean; initialBranch?: string; children: (scope: Scope) => ReactNode }) {
   const { profile } = useSession();
   const role = profile?.role ?? 'EMPLOYEE';
   const load = useCallback(() => managementBranches(role), [role]);
   const { data, error, loading, refresh } = useSchedulingData(load);
-  const [selection, setSelection] = useState('');
+  const [selection, setSelection] = useState(initialBranch ?? '');
   const allowed = data ?? [];
   const branch = allowed.find(({ id }) => id === scopedBranchId(role, allowed.map((item) => item.id), selection));
   return <SafeAreaView style={s.safe}>
@@ -103,9 +103,9 @@ function BranchWorkspace({ title, compact, children }: { title: string; compact:
   </SafeAreaView>;
 }
 
-export function SchedulingWorkspace({ title, compact = false, children }: { title: string; compact?: boolean; children: (scope: Scope) => ReactNode }) {
+export function SchedulingWorkspace({ title, compact = false, initialBranch, children }: { title: string; compact?: boolean; initialBranch?: string; children: (scope: Scope) => ReactNode }) {
   const { session, profile } = useSession();
   return <ProtectedScreen roles={['ADMIN', 'MANAGER']}>
-    {session && profile?.id === session.user.id && <BranchWorkspace key={session.user.id + profile.role} title={title} compact={compact}>{children}</BranchWorkspace>}
+    {session && profile?.id === session.user.id && <BranchWorkspace key={session.user.id + profile.role} title={title} compact={compact} initialBranch={initialBranch}>{children}</BranchWorkspace>}
   </ProtectedScreen>;
 }

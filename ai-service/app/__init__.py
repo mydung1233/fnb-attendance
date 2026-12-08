@@ -1,0 +1,1 @@
+"""Local attendance AI foundation."""

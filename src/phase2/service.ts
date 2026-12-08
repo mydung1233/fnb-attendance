@@ -1,3 +1,4 @@
+import { unassignedDepartment } from './departments';
 import { supabase } from '@/src/lib/supabase';
 import type { Branch, EmployeeDirectoryRow, EmploymentType } from '@/src/phase2/types';
 
@@ -17,14 +18,16 @@ export async function updateBranch(id: string, input: Partial<Pick<Branch, 'name
   return supabase.from('branches').update(input).eq('id', id).select().single();
 }
 
-export async function listEmployees(filters: { searchText?: string; branchId?: string; role?: EmployeeDirectoryRow['role']; employmentType?: EmploymentType; active?: boolean; userId?: string } = {}, range?: { start: number; end: number }) {
-  const query = supabase.rpc('list_employee_directory', {
+export async function listEmployees(filters: { searchText?: string; branchId?: string; role?: EmployeeDirectoryRow['role']; employmentType?: EmploymentType; active?: boolean; userId?: string; departmentId?: string } = {}, range?: { start: number; end: number }) {
+  const query = supabase.rpc('list_employee_directory_departments', {
     search_text: filters.searchText || null,
     branch_filter: filters.branchId || null,
     role_filter: filters.role || null,
     employment_type_filter: filters.employmentType || null,
     active_filter: filters.active ?? null,
     user_filter: filters.userId || null,
+    department_filter: filters.departmentId && filters.departmentId !== unassignedDepartment ? filters.departmentId : null,
+    unassigned_filter: filters.departmentId === unassignedDepartment,
   });
   const result = await (range ? query.order('user_id').range(range.start, range.end) : query);
   return result as { data: EmployeeDirectoryRow[] | null; error: typeof result.error; status: number };
@@ -40,11 +43,12 @@ export async function createEmployee(input: {
   employmentType: EmploymentType;
   startDate: string;
   branchId?: string | null;
+  departmentId?: string | null;
 }) {
   return supabase.functions.invoke('admin-create-employee', { body: input });
 }
 
-export async function updateEmployee(userId: string, input: Pick<EmployeeDirectoryRow, 'full_name' | 'phone' | 'employment_type' | 'start_date' | 'is_active'>) {
+export async function updateEmployee(userId: string, input: Pick<EmployeeDirectoryRow, 'full_name' | 'phone' | 'employment_type' | 'start_date' | 'is_active' | 'department_id'>) {
   return supabase.rpc('admin_update_employee_record', {
     requested_user_id: userId,
     requested_full_name: input.full_name,
@@ -52,6 +56,7 @@ export async function updateEmployee(userId: string, input: Pick<EmployeeDirecto
     requested_employment_type: input.employment_type,
     requested_start_date: input.start_date,
     requested_is_active: input.is_active,
+    ...(input.department_id !== undefined ? { requested_department_id: input.department_id } : {}),
   });
 }
 

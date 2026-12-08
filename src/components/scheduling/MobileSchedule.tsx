@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import type { EmployeeDirectoryRow } from '@/src/phase2/types';
 import { addDays, businessDate, displayDay, formatClock } from '@/src/phase3/dates';
@@ -5,6 +6,7 @@ import { activeEmployeeCount, canAssignFromShift, type ShiftGroup } from '@/src/
 import type { ScheduleValidityWarning } from '@/src/phase3/types';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
 import { IconAction } from './ScheduleHeader';
+import { Action } from './Workspace';
 import { warnings } from './Snapshot';
 
 const weekdays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -53,8 +55,7 @@ export function DailyShiftCards({ groups, date, now, status, searching, allowedE
           <Text style={s.body}>{group.code} · {period(start)} – {period(end)}{overnight ? ' · Ca qua đêm' : ''}</Text>
           <Text style={s.muted}>{activeEmployeeCount(group.rows)} nhân viên · Nghỉ {group.breakMinutes} phút</Text>
         </View>
-        {template && <IconAction label={`Thêm nhân viên vào mẫu ca ${template.name}`} glyph="+"
-          disabled={!available} onPress={() => assign(template.id)} />}
+        {template && <Action disabled={!available} onPress={() => assign(template.id)}>Phân nhân viên</Action>}
       </View>
       {group.changed && template && <Text style={s.warning}>Lịch mới dùng mẫu hiện hành · {template.name} · {template.start_time.slice(0, 5)}–{template.end_time.slice(0, 5)}</Text>}
       {rows.length > 0 && <View style={s.divider}>
@@ -75,6 +76,10 @@ export function DailyShiftCards({ groups, date, now, status, searching, allowedE
           </Pressable>;
         })}
       </View>}
+      {!!rows.find(row => row.status === 'SCHEDULED') && <View style={s.row}>{rows.filter(row => row.status === 'SCHEDULED').map(row => <Action key={row.id}
+        onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.id, panel: 'TASKS' } })}>
+        {'Công việc · ' + (directory.get(row.employee_id)?.full_name ?? directory.get(row.employee_id)?.employee_code ?? 'Nhân viên')}
+      </Action>)}</View>}
     </View>;
   });
 }

@@ -31,6 +31,7 @@ describe('Phase 2 employee CRUD service contract', () => {
       employmentType: 'FULL_TIME' as const,
       startDate: '2026-12-01',
       branchId: 'branch-a',
+      departmentId: 'department-a',
     };
 
     await createEmployee(input);
@@ -41,15 +42,17 @@ describe('Phase 2 employee CRUD service contract', () => {
   test('reads the protected employee directory with explicit filters', async () => {
     mockRpc.mockResolvedValue({ data: [], error: null });
 
-    await listEmployees({ userId: 'employee-a', active: true });
+    await listEmployees({ userId: 'employee-a', active: true, departmentId: 'department-a' });
 
-    expect(mockRpc).toHaveBeenCalledWith('list_employee_directory', {
+    expect(mockRpc).toHaveBeenCalledWith('list_employee_directory_departments', {
       search_text: null,
       branch_filter: null,
       role_filter: null,
       employment_type_filter: null,
       active_filter: true,
       user_filter: 'employee-a',
+      department_filter: 'department-a',
+      unassigned_filter: false,
     });
   });
 
@@ -61,6 +64,7 @@ describe('Phase 2 employee CRUD service contract', () => {
       employment_type: 'PART_TIME' as const,
       start_date: '2026-12-02',
       is_active: true,
+      department_id: 'department-a',
     };
 
     await updateEmployee('employee-a', input);
@@ -72,6 +76,7 @@ describe('Phase 2 employee CRUD service contract', () => {
       requested_employment_type: 'PART_TIME',
       requested_start_date: '2026-12-02',
       requested_is_active: true,
+      requested_department_id: 'department-a',
     });
   });
 
