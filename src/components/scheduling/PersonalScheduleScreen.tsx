@@ -10,6 +10,7 @@ import { personalDays, personalRoles, scheduleStatus } from '@/src/phase3/person
 import { listPersonalWeek } from '@/src/phase3/service';
 import type { PersonalSchedule } from '@/src/phase3/types';
 import { loadTimesheetRange } from '@/src/phase5/service';
+import type { TimesheetRow } from '@/src/phase5/timesheet';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
 import { IconAction, ScheduleHeader } from './ScheduleHeader';
 import { warnings } from './Snapshot';
@@ -18,14 +19,18 @@ import { Action, Feedback } from './Workspace';
 
 const weekdays = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 
-function ShiftContent({ card, now, attendance }: { card: PersonalSchedule; now: number; attendance?: string }) {
+function ShiftContent({ card, now, attendance }: { card: PersonalSchedule; now: number; attendance?: TimesheetRow }) {
   const { row, branchName, warning } = card;
   const overnight = businessDate(new Date(row.scheduled_start_at)) !== businessDate(new Date(row.scheduled_end_at));
   return <>
     <Text style={s.subtitle}>{row.shift_name_snapshot}</Text>
     <Text style={s.body}>{formatClock(row.scheduled_start_at)} – {formatClock(row.scheduled_end_at)}{overnight ? ' · Ca qua đêm' : ''}</Text>
     <Text style={s.muted}>{branchName}</Text>
-    <Text style={s.accent}>{attendance ?? scheduleStatus(row, now)}</Text>
+    <Text style={s.accent}>{attendance?.status ?? scheduleStatus(row, now)}</Text>
+    {!!attendance?.closing && <Text style={s.muted}>Đã chốt công · {attendance.minutes} phút công</Text>}
+    {!!attendance?.correction && <Text style={s.muted}>{attendance.source} · {attendance.minutes} phút công
+      {attendance.adjustment?.correction && attendance.start && attendance.end
+        ? ` · ${formatClock(attendance.start)} – ${formatClock(attendance.end)}` : ''}</Text>}
     {!!warning && scheduleStatus(row, now) === 'Sắp tới' &&
       <Text style={s.warning}>{warnings[warning]} Vui lòng liên hệ quản lý.</Text>}
   </>;
@@ -40,8 +45,8 @@ function PersonalWeek({ uid }: { uid: string }) {
   const load = useCallback(async () => {
     const [cards, attendance] = await Promise.all([listPersonalWeek(uid, monday),
       loadTimesheetRange(monday, addDays(monday, 6), { employeeId: uid }).catch(() => null)]);
-    return { monday, cards, attendanceUnavailable: attendance === null, supplemental: attendance?.filter(row => row.requestId) ?? [], statuses: new Map((attendance ?? []).filter(item => item.session || item.leave || item.start)
-      .map(item => [item.schedule.id, item.status])) };
+    return { monday, cards, attendanceUnavailable: attendance === null, supplemental: attendance?.filter(row => row.requestId) ?? [], statuses: new Map((attendance ?? []).filter(item => item.session || item.leave || item.start || item.correction || item.closing)
+      .map(item => [item.schedule.id, item])) };
   }, [uid, monday]);
   const { data, loading, error, refresh } = useFocusedScheduleData(load);
   const result = data?.monday === monday ? data : undefined;

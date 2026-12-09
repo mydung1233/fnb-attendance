@@ -11,7 +11,7 @@ import { useFocusedScheduleData, useScheduleClock } from '@/src/phase3/hooks';
 import { managementBranches, schedulingEmployees } from '@/src/phase3/service';
 import { CompactDays } from '@/src/components/scheduling/MobileSchedule';
 import { loadTimesheetRange, type ShiftTask } from '@/src/phase5/service';
-import type { TimesheetRow } from '@/src/phase5/timesheet';
+import { effectiveAttendanceTiming, type TimesheetRow } from '@/src/phase5/timesheet';
 import { hrm as s } from '@/src/styles/hrm.styles';
 import { Icon } from './UI';
 
@@ -81,10 +81,10 @@ export function ManagementScheduleSummary({ role }: { role: AppRole }) {
   const statusById = new Map(scheduled.map(row => [row.schedule.id, row]));
   const metrics = [
     ['Lịch ca', scheduled.length], ['Nhân viên có lịch', uniqueEmployees(scheduled)], ['Nhân viên đã vào', uniqueEmployees(scheduled.filter(row => !!row.session))],
-    ['Đi muộn', scheduled.filter(row => row.session?.check_in_timing === 'LATE_IN').length],
-    ['Về sớm', scheduled.filter(row => row.session?.check_out_timing === 'EARLY_OUT').length],
-    ['Đang chấm công', scheduled.filter(row => row.session?.state === 'OPEN').length],
-    ['Thiếu giờ ra', scheduled.filter(row => row.session?.state === 'MISSING_CHECKOUT').length],
+    ['Đi muộn', scheduled.filter(row => effectiveAttendanceTiming(row).late).length],
+    ['Về sớm', scheduled.filter(row => effectiveAttendanceTiming(row).early).length],
+    ['Đang chấm công', scheduled.filter(row => row.session?.state === 'OPEN' && !row.end).length],
+    ['Thiếu giờ ra', scheduled.filter(row => effectiveAttendanceTiming(row).missingOut).length],
     ['Nghỉ đã duyệt', scheduled.filter(row => row.leave).length],
     ['Vắng mặt', ended.filter(row => !row.leave && !row.session && !row.start).length],
     ['Công việc đã giao', scheduled.reduce((total, row) => total + (data?.tasks.get(row.schedule.id)?.length ?? 0), 0)],

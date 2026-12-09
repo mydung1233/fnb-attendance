@@ -17,13 +17,13 @@ export type ScheduleSubmission =
   | { kind: 'bulk'; branchId: string; shiftId: string; entries: BulkScheduleEntry[] }
   | { kind: 'edit'; id: string; input: WorkScheduleCreateInput };
 
-export function ScheduleForm({ original, initialShiftId, initialDate, weekDays, branch, branches, isAdmin, bulk, pending, blocked, employeeLabel, onSubmit, onClose }: {
-  original?: WorkSchedule; initialShiftId?: string; initialDate: string; weekDays: string[]; branch: Branch; branches: Branch[]; isAdmin: boolean;
+export function ScheduleForm({ original, initialShiftId, initialEmployeeId, initialDate, weekDays, branch, branches, isAdmin, bulk, pending, blocked, employeeLabel, onSubmit, onClose }: {
+  original?: WorkSchedule; initialShiftId?: string; initialEmployeeId?: string; initialDate: string; weekDays: string[]; branch: Branch; branches: Branch[]; isAdmin: boolean;
   bulk: boolean; pending: boolean; blocked: boolean; employeeLabel: (id: string) => string;
   onSubmit: (submission: ScheduleSubmission, employeeLabel: (id: string) => string) => void; onClose: () => void;
 }) {
   const [branchId, setBranchId] = useState(original?.branch_id ?? branch.id);
-  const [selected, setSelected] = useState<string[]>(original ? [original.employee_id] : []);
+  const [selected, setSelected] = useState<string[]>(original ? [original.employee_id] : initialEmployeeId ? [initialEmployeeId] : []);
   const [department, setDepartment] = useState('');
   const [shiftId, setShiftId] = useState(original?.shift_id ?? initialShiftId ?? '');
   const [date, setDate] = useState(original?.work_date ?? initialDate);

@@ -7,6 +7,7 @@ import type { BulkScheduleEntry, PersonalSchedule, ScheduleValidity, Shift, Shif
 
 type BackendError = { code?: string; details?: string; status?: number; message?: string };
 const messages: Record<string, string> = {
+  '55000': 'Bảng công tháng này đã chốt. Quản trị viên cần mở khóa trước khi thay đổi.',
   '23P01': 'Nhân viên đã có ca trùng giờ.',
   '23505': 'Mã ca hoặc cặp nhân viên và ngày bị trùng.',
   '23514': 'Dữ liệu không hợp lệ hoặc đối tượng đã ngừng hoạt động.',

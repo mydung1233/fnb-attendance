@@ -1,5 +1,6 @@
 import type { WorkSchedule } from '@/src/phase3/types';
 import { buildTimesheet, excelTimesheet } from '@/src/phase5/timesheet';
+import type { AttendanceCorrection } from '@/src/phase5/attendanceCorrections';
 
 const schedule: WorkSchedule = {
   id: 'night', employee_id: 'employee', branch_id: 'branch', shift_id: 'shift',
@@ -15,6 +16,48 @@ const session = {
   schedule_id: schedule.id, state: 'COMPLETED' as const,
   checked_in_at: '2026-12-01T23:10:00+07:00', checked_out_at: '2026-12-02T04:50:00+07:00',
 };
+
+it('uses finalized snapshot minutes and stamps the closed version and approver in Excel', () => {
+  const [row] = buildTimesheet([schedule], [session], [], [], [], [{
+    row_id: schedule.id, month: '2026-12-01', version: 2, scheduled_minutes: 330,
+    supplemental_minutes: 20, adjusted_minutes: 0, overtime_minutes: 10, credited_minutes: 340,
+    effective_in: schedule.scheduled_start_at, effective_out: schedule.scheduled_end_at, zero_credit_reason: null,
+  }]);
+  expect(row).toMatchObject({ minutes: 340, overtimeMinutes: 10, originalMinutes: 340, closing: { version: 2 } });
+  const workbook = excelTimesheet([row], { employees: new Map(), branches: new Map([['branch', 'Chi nhánh A']]) }, [{
+    action: 'CLOSE', actor_id: 'admin', actor_name: 'Quản trị A', note: null, branch_id: 'branch',
+    occurred_at: '2027-01-02T08:00:00+07:00', month: '2026-12-01', version: 2, credited_minutes: 340,
+  }]);
+  expect(workbook).toContain('Quản trị A');
+  expect(workbook).toContain('Đã chốt công');
+  expect(workbook).toContain('Phiên bản chốt');
+  expect(workbook).not.toContain('Tạm tính');
+});
+
+it('uses administrative credit in both reporting and Excel and restores the employee approval after revocation', () => {
+  const correction: AttendanceCorrection = {
+    id: 'admin-correction', employee_id: schedule.employee_id, branch_id: schedule.branch_id,
+    department_id_snapshot: schedule.department_id_snapshot ?? null, schedule_id: schedule.id, work_date: schedule.work_date,
+    actor_id: 'admin', actor_name: 'Quản trị viên', actor_role: 'ADMIN', correction_type: 'CORRECTION',
+    original_in: session.checked_in_at, original_out: session.checked_out_at,
+    previous_in: schedule.scheduled_start_at, previous_out: schedule.scheduled_end_at,
+    proposed_in: schedule.scheduled_start_at, proposed_out: '2026-12-02T05:15:00+07:00',
+    previous_minutes: 330, approved_minutes: 345, reason: 'Xác nhận giờ làm', attachment_path: null,
+    created_at: '2026-12-02T10:00:00+07:00', status: 'EFFECTIVE',
+    revoked_at: null, revoked_by: null, revoked_by_name: null, revocation_reason: null,
+    revoked_previous_minutes: null, revoked_result_minutes: null,
+  };
+  const requests = [{ schedule_id: schedule.id, kind: 'ADJUSTMENT' as const,
+    proposed_in: schedule.scheduled_start_at, proposed_out: schedule.scheduled_end_at }];
+  const [applied] = buildTimesheet([schedule], [session], requests, [], [correction]);
+  const [revoked] = buildTimesheet([schedule], [session], requests, [], [{ ...correction, status: 'REVOKED' }]);
+  expect(applied).toMatchObject({ session, minutes: 345, originalMinutes: 340, adjustedMinutes: 345, supplementalMinutes: 0 });
+  expect(revoked).toMatchObject({ session, minutes: 330, adjustedMinutes: 0, supplementalMinutes: 330 });
+  const labels = { branches: new Map(), employees: new Map() };
+  expect(excelTimesheet([applied], labels)).toContain('Quản trị viên bổ sung công');
+  expect(excelTimesheet([applied], labels)).toContain('<Data ss:Type="Number">345</Data>');
+  expect(excelTimesheet([revoked], labels)).not.toContain('<Data ss:Type="Number">345</Data>');
+});
 
 it('calculates overnight work by elapsed time and retains the shift date', () => {
   const [row] = buildTimesheet([schedule], [session], []);

@@ -18,6 +18,9 @@ import {
 } from './history';
 import { listAttendanceHistory } from './historyService';
 import { loadLabels, loadTimesheet } from '@/src/phase5/service';
+import { listAttendanceCorrections } from '@/src/phase5/attendanceCorrections';
+import { supplementalLabels as adjustmentLabels } from '@/src/phase5/supplementalAttendance';
+import { addDays } from '@/src/phase3/dates';
 import type { TimesheetRow } from '@/src/phase5/timesheet';
 
 const emptyFilters: HistoryFilters = { departmentId: '', branchId: '', employeeId: '', state: '' };
@@ -50,8 +53,10 @@ export function AttendanceHistoryFilters({ role, rows, filters, supplementalLabe
 
 function CreditSummary({ row }: { row: TimesheetRow }) {
   return <>
+    <Text style={s.muted}>{row.closing ? `Đã chốt công · Phiên bản ${row.closing.version}` : 'Tạm tính'}</Text>
     <Text style={s.muted}>Giờ công theo lịch · {row.scheduledMinutes} phút</Text>
     <Text style={s.muted}>Giờ công bổ sung được duyệt · {row.supplementalMinutes} phút</Text>
+    <Text style={s.muted}>Giờ công điều chỉnh · {row.adjustedMinutes} phút</Text>
     <Text style={s.muted}>Giờ làm thêm được duyệt · {row.overtimeMinutes} phút</Text>
     <Text style={s.muted}>Tổng giờ công được ghi nhận · {row.minutes} phút</Text>
     <Text style={s.muted}>Nguồn ghi nhận · {row.source || 'Chưa ghi nhận'}</Text>
@@ -79,6 +84,7 @@ function HistoryCard({ row, showEmployee, credit }: { row: AttendanceRecord; sho
       {timingLabels(row).map((label) => <Text key={label} style={s.indicator}>{label}</Text>)}
     </View>}
     {credit ? <CreditSummary row={credit} /> : <Text style={s.muted}>Nguồn ghi nhận · Chấm công trực tiếp</Text>}
+    <Action onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.schedule_id } })}>Xem lịch sử điều chỉnh công</Action>
   </View>;
 }
 
@@ -101,11 +107,15 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [limit, setLimit] = useState(pageSize);
   const load = useCallback(async () => {
-    const [rows, credits] = await Promise.all([listAttendanceHistory(month, role, uid), loadTimesheet(month, uid, role === 'EMPLOYEE')]);
+    const [rows, credits, audit] = await Promise.all([
+      listAttendanceHistory(month, role, uid), loadTimesheet(month, uid, role === 'EMPLOYEE'),
+      listAttendanceCorrections({ start: month + '-01', end: addDays(shiftMonth(month, 1) + '-01', -1),
+        employeeId: role === 'EMPLOYEE' ? uid : undefined }),
+    ]);
     const direct = new Set(rows.map(row => row.schedule_id));
-    const labels = credits.some(row => !direct.has(row.schedule.id) && row.source.includes('Bổ sung được duyệt'))
+    const labels = credits.some(row => !direct.has(row.schedule.id) && (row.adjustment || row.approval || row.overtimeMinutes || row.closing))
       ? await loadLabels() : undefined;
-    return { month, rows, credits, labels };
+    return { month, rows, credits, labels, audit };
   }, [month, role, uid]);
   const { data, loading, error, refresh } = useFocusedScheduleData(load);
   const departments = useFocusedScheduleData(listDepartments);
@@ -113,19 +123,22 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
   const credits = data?.month === month ? data.credits : [];
   const creditBySchedule = new Map(credits.map(row => [row.schedule.id, row]));
   const directIds = new Set(result?.map(row => row.schedule_id));
-  const supplementalOnly = credits.filter(row => !directIds.has(row.schedule.id) && row.source.includes('Bổ sung được duyệt'));
+  const supplementalOnly = credits.filter(row => !directIds.has(row.schedule.id) && (row.adjustment || row.approval || row.overtimeMinutes || row.closing));
   const supplementalLabels = supplementalOnly.map(({ schedule }) => ({
     branch_id: schedule.branch_id, employee_id: schedule.employee_id,
     branchName: data?.labels?.branches.get(schedule.branch_id) ?? 'Chi nhánh · ' + schedule.branch_id.slice(0,8),
     employeeName: data?.labels?.employees.get(schedule.employee_id) ?? 'Nhân viên · ' + schedule.employee_id.slice(0,8),
   }));
   const supplemental = supplementalOnly.filter(row =>
-    (!filters.state || filters.state === 'COMPLETED')
+    (!filters.state || (filters.state === 'COMPLETED' && !!row.start && !!row.end))
     && (!filters.branchId || row.schedule.branch_id === filters.branchId)
     && (!filters.employeeId || row.schedule.employee_id === filters.employeeId)
     && matchesDepartment(filters.departmentId ?? '', row.schedule.department_id_snapshot));
   const selected = filterAttendance(result ?? [], filters)
     .filter(row => matchesDepartment(filters.departmentId ?? '', row.schedule?.department_id_snapshot));
+  const revoked = (data?.month === month ? data.audit : []).filter(row => row.status === 'REVOKED' &&
+    (!filters.branchId || row.branch_id === filters.branchId) && (!filters.employeeId || row.employee_id === filters.employeeId) &&
+    matchesDepartment(filters.departmentId ?? '', row.department_id_snapshot));
   const busy = loading || (!result && !error);
 
   function changeMonth(offset: number) {
@@ -172,13 +185,21 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
           <Text style={s.muted}>Giờ chấm công thực tế · {formatAttendanceTime(row.session?.checked_in_at ?? null)} → {formatAttendanceTime(row.session?.checked_out_at ?? null)}</Text>
           {!!row.start && <Text style={s.muted}>Khoảng đã duyệt · {formatAttendanceTime(row.start)} → {formatAttendanceTime(row.end)}</Text>}
           <CreditSummary row={row} />
-          {row.requestId && <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: row.requestId! } })}>
+          {row.correction ? <Action onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.correction!.id, correction: '1' } })}>
+            Xem lịch sử điều chỉnh công
+          </Action> : row.requestId && <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: row.requestId! } })}>
             Xem yêu cầu đã duyệt
           </Action>}
         </View>)}
         {selected.length + supplemental.length > limit && <View style={s.actions}>
           <Text style={s.muted}>Đã hiển thị {limit}/{selected.length + supplemental.length} ca</Text>
           <Action onPress={() => setLimit(limit + pageSize)}>Xem thêm</Action>
+        </View>}
+        {!!revoked.length && <View style={s.card}>
+          <Text style={s.cardTitle}>Điều chỉnh công đã thu hồi</Text>
+          {revoked.map(row => <Action key={row.id} onPress={() => router.push({
+            pathname: '/shift-details/[id]', params: { id: row.id, correction: '1' },
+          })}>{`${adjustmentLabels[row.correction_type]} · ${row.work_date.split('-').reverse().join('/')}`}</Action>)}
         </View>}
       </>}
     </ScrollView>

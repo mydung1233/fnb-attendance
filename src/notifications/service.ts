@@ -154,11 +154,15 @@ export function syncReminders(uid: string | undefined, session: string, active: 
     const syncKey = storageKey(uid, 'last-sync');
     const changesSince = remote ? now - 2 * minute : Math.min(now - 2 * minute, await read(syncKey, now - 10 * minute));
     const preferences = await loadPreferences(uid);
-    const [starts, checkout] = await Promise.all([
+    const [starts, checkout, adjustments] = await Promise.all([
       personalReminders(uid, preferences, now, changesSince),
       preferences.enabled ? readUnresolvedCheckouts(uid, new Date(now - 2 * minute).toISOString()).catch(() => null) : [],
+      supabase.from('shift_notification_events').select('payload').eq('user_id', uid)
+        .eq('payload->>type', 'ATTENDANCE_CORRECTION').gte('created_at', new Date(changesSince).toISOString())
+        .limit(100).returns<{ payload: Reminder }[]>(),
     ]);
-    const plan = [...starts, ...buildCheckoutReminders(uid, checkout ?? [], now)].sort((a, b) => a.at - b.at);
+    const plan = [...starts, ...buildCheckoutReminders(uid, checkout ?? [], now),
+      ...(adjustments.data ?? []).map(row => row.payload)].sort((a, b) => a.at - b.at);
     if (!active() || stoppedUid === uid) return;
     const historyKey = storageKey(uid, 'history');
     const history = new Map((await read<Reminder[]>(historyKey, [])).filter(item => item.at > now - 30 * 1440 * minute)
@@ -190,7 +194,8 @@ export function syncReminders(uid: string | undefined, session: string, active: 
       const previous = existing.get(identifier)?.data as Partial<Reminder> | undefined;
       if (previous?.body !== item.body || previous.at !== item.at) await platform.schedule(item);
     }
-    if (granted && !remote) due.forEach(item => platform.present(item, open));
+    if (granted && !remote) due.filter(item => item.type !== 'ATTENDANCE_CORRECTION' || preferences.enabled && preferences.changes)
+      .forEach(item => platform.present(item, open));
     await AsyncStorage.setItem(syncKey, JSON.stringify(now));
   });
 }

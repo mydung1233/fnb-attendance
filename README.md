@@ -6,8 +6,8 @@
 
 | Vai trò | Chức năng chính |
 | --- | --- |
-| ADMIN | Quản lý chi nhánh, tài khoản nhân viên, bộ phận và mẫu ca. Phân lịch tuần, xem báo cáo và xuất bảng công theo quyền quản trị. |
-| MANAGER | Theo dõi chấm công, phân ca hàng loạt, giao việc, xử lý yêu cầu và xem bảng công tại chi nhánh được quản lý. Sử dụng lịch và chấm công cá nhân khi có ca. |
+| ADMIN | Quản lý chi nhánh, tài khoản nhân viên, bộ phận và mẫu ca. Điều chỉnh hoặc thu hồi bổ sung công, chốt hoặc mở khóa bảng công tháng và xuất Excel. |
+| MANAGER | Theo dõi chấm công, phân ca, giao việc, xử lý yêu cầu, bổ sung công cho nhân viên và xuất bảng công tại chi nhánh được quản lý. Sử dụng lịch và chấm công cá nhân khi có ca. |
 | EMPLOYEE | Xem lịch, chấm công vào/ra, hoàn thành công việc, gửi yêu cầu theo ca, đính kèm ảnh khi biểu mẫu hỗ trợ, xem thông báo, hồ sơ và bảng công cá nhân. |
 
 Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi muộn, về sớm, ra ngoài tạm thời và điều chỉnh công. Đổi ca và làm thay cần người liên quan xác nhận trước khi quản lý duyệt. Bộ phận dùng để tổ chức nhân sự, giới hạn mẫu ca và lọc báo cáo. Quyền truy cập được xác định theo vai trò và phạm vi chi nhánh.
@@ -21,6 +21,12 @@ Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi mu�
 - Ca làm việc chưa được phân lịch xuất hiện với nhãn **Ca làm việc bổ sung** sau khi được duyệt. Lịch cá nhân, lịch chi nhánh và chi tiết ca dùng cùng dữ liệu công bổ sung đã duyệt.
 - Hạn Check-out kéo dài đến đúng 120 phút sau giờ kết thúc ca. Sau hạn, trang chủ hiển thị **Bạn có ca chưa Check-out** bên cạnh thao tác chấm công cho ca tiếp theo. Từ cảnh báo, mở **Bổ sung giờ ra** với ngày làm việc, chi nhánh và giờ vào đã ghi nhận. Giờ ra bổ sung đã duyệt được ghi vào bảng công, còn giờ chấm công sinh trắc giữ nguyên.
 
+### Bảng chấm công và chốt công
+
+- **Bảng chấm công** theo tuần hiển thị ca đã phân, giờ chấm công gốc, giờ công được duyệt và ca bổ sung. ADMIN và MANAGER có thể mở ô chấm công để xem lịch sử và bổ sung công trong phạm vi được phép. Nhân viên nhận thông báo khi công được điều chỉnh hoặc thu hồi.
+- **Tổng hợp công theo tháng** cho phép chọn chi nhánh, tháng và năm, xem các ca thiếu dữ liệu và yêu cầu chờ xử lý, rồi xuất Excel. ADMIN xác nhận ca không tính công bằng lý do rõ ràng và chốt kỳ đã kết thúc sau khi giải quyết các vướng mắc.
+- Bảng công đã chốt lưu số liệu theo phiên bản. Hệ thống khóa các thay đổi ảnh hưởng giờ công của kỳ đó. ADMIN có thể mở khóa bằng lý do bắt buộc rồi chốt lại thành phiên bản mới. Báo cáo và Excel phân biệt số liệu tạm tính với số liệu đã chốt.
+
 ### Thông báo ca làm việc
 
 - Mặc định nhắc trước ca 30 phút và 5 phút. Khi đã Check-in, ứng dụng nhắc vào giờ kết thúc ca, trước hạn Check-out 15 phút và sau hạn nếu vẫn thiếu giờ ra. **Tài khoản → Cài đặt thông báo** cho phép chỉnh thời điểm nhắc và thông báo khi lịch thay đổi.
@@ -31,12 +37,17 @@ Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi mu�
 
 - **Ứng dụng.** Expo SDK 58, React Native, Expo Router và TypeScript. Route trong `app/` mở màn hình trong `src/`. Style nằm trong `src/styles/`.
 - **Dữ liệu và xác thực.** Supabase Auth dùng email và mật khẩu. PostgreSQL, RLS và RPC kiểm soát truy cập và ghi dữ liệu. Edge Functions xử lý tạo tài khoản, dịch vụ bản đồ và giao dịch chấm công. Migrations nằm trong `supabase/migrations/`.
-- **Xác minh khuôn mặt.** Dịch vụ FastAPI trong `ai-service/` chạy trên Windows, dùng ONNX Runtime trên CPU, FaceNet512, FasNet và thử thách tư thế qua camera. Launcher chạy dịch vụ trên loopback, tạo HTTPS tunnel tạm cho buổi demo và truyền origin cho Expo.
+- **Xác minh khuôn mặt.** Dịch vụ FastAPI trong `ai-service/` chạy trên Windows, dùng ONNX Runtime trên CPU, YuNet, FaceNet512, FasNet và thử thách tư thế qua camera. Launcher chạy dịch vụ trên loopback, tạo HTTPS tunnel tạm cho buổi demo và truyền origin cho Expo.
 
 ## Cài đặt lần đầu trên Windows
 
 1. Cài Git, Node.js 22 LTS trở lên và Python 3.11 64-bit cùng Python Launcher. Mở PowerShell mới. Cài Expo Go tương thích với SDK của dự án trên thiết bị cần kiểm thử.
-2. Clone repository vào thư mục tùy chọn rồi mở PowerShell tại thư mục chứa `package.json`. Cần Internet để tải dependencies, model và chạy tunnel.
+2. Clone nhánh `main` bằng PowerShell. Cần Internet để tải dependencies, model và chạy tunnel.
+
+   ```powershell
+   git clone --branch main https://github.com/mydung1233/fnb-attendance.git
+   cd fnb-attendance
+   ```
 3. Nhận publishable key, chứng chỉ CA và mật khẩu hiện có của tài khoản DB giới hạn `face_enrollment_login` từ chủ dự án. Dự án dùng Supabase **fnb-attendance-dev** (`bxsnyhzcewnzkpcvumlo`). Tải CA từ **Supabase → Database Settings → SSL Configuration**. Chuẩn bị tài khoản ứng dụng thử nghiệm được cấp đúng vai trò.
 4. Chạy lệnh dưới đây. Khi thiếu cấu hình, script hỏi publishable key và đường dẫn đến CA, sau đó kiểm tra TLS và quyền của tài khoản enrollment. Mật khẩu được nhập ở lời nhắc ẩn. Chỉ chọn lưu khi muốn Windows Credential Manager dùng lại mật khẩu trên máy này.
 

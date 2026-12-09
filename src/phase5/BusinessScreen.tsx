@@ -17,7 +17,7 @@ import { exportWorkbook } from './export';
 import { decideRequest, listRequests, loadLabels, loadTimesheet, respondToRequest } from './service';
 import { RequestImagePreview } from './RequestImagePreview';
 import { requestKinds, requestLabels, requestStatusLabel } from './requestPolicy';
-import { excelTimesheet } from './timesheet';
+import { effectiveAttendanceTiming, excelTimesheet } from './timesheet';
 
 import { Icon } from '@/src/hrm/UI';
 import { notificationRows } from '@/src/hrm/notificationRules';
@@ -27,6 +27,8 @@ import { RequestSelect } from './RequestFields';
 import { supplementalLabels, supplementalTitle } from './supplementalAttendance';
 import { listShiftNotifications, markShiftNotificationsRead } from '@/src/notifications/service';
 import { onShiftInboxChange } from '@/src/notifications/signals';
+import { readClosingEvents } from './timesheetClosing';
+import { TimesheetClosingToolbar } from './TimesheetClosingToolbar';
 
 function Page({ title, children, root }: { title: string; children: ReactNode; root?: boolean }) {
   return <SafeAreaView style={s.safe} edges={root ? ['top'] : ['top', 'bottom']}>
@@ -104,6 +106,8 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
         void markShiftNotificationsRead(uid, [item.id]).catch(() => {});
         if (item.type === 'CHECKOUT_MISSING') {
           router.push({ pathname: '/supplemental-attendance', params: { scheduleId: item.scheduleId, checkout: '1' } });
+        } else if (item.type === 'ATTENDANCE_CORRECTION' && item.correctionId) {
+          router.push({ pathname: '/shift-details/[id]', params: { id: item.correctionId, correction: '1' } });
         } else router.push({ pathname: '/shift-details/[id]', params: { id: item.scheduleId } });
       }}>
       <View style={hrm.row}><View style={hrm.iconTile}><Icon name={item.type === 'SHIFT_CHANGE' ? 'calendar-outline' : 'notifications-outline'} /></View>
@@ -178,58 +182,78 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
   </Page>;
 }
 
-function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
+export function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
   const [month, setMonth] = useState(currentAttendanceMonth);
   const [department, setDepartment] = useState('');
   const departments = useFocusedScheduleData(listDepartments);
   const [personal, setPersonal] = useState(role !== 'ADMIN');
+  const [pickedBranch, setBranch] = useState<string>();
+  const loadBranches = useCallback(() => managementBranches(role), [role]);
+  const branches = useFocusedScheduleData(loadBranches);
+  const branch = personal ? undefined : branches.data?.find(item => item.id === pickedBranch) ?? branches.data?.[0];
   const now = useScheduleClock();
   const [limit, setLimit] = useState(30);
   const load = useCallback(async () => {
-    const [rows, labels] = await Promise.all([loadTimesheet(month, uid, personal),
-      loadLabels()]);
-    return { month, rows, labels, personal };
-  }, [month, uid, personal]);
+    if (!personal && !branch) return null;
+    const [rows, labels, events] = await Promise.all([loadTimesheet(month, uid, personal, branch?.id),
+      loadLabels(), role === 'EMPLOYEE' ? [] : readClosingEvents(month + '-01', branch?.id)]);
+    return { month, rows, labels, personal, branchId: branch?.id, events };
+  }, [month, uid, role, personal, branch]);
   const { data, error, loading, refresh } = useFocusedScheduleData(load);
-  const result = data?.month === month && data.personal === personal ? data : null;
+  const result = data?.month === month && data.personal === personal && data.branchId === branch?.id ? data : null;
   const selected = result?.rows.filter(row => matchesDepartment(department, row.schedule.department_id_snapshot));
   const names = new Map(departments.data?.map(item => [item.id, item.name]));
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const lastClosingEvent = result?.events[0];
+  const emptyClosing = branch && result?.rows.length === 0 && lastClosingEvent?.action === 'CLOSE' ? lastClosingEvent : undefined;
   async function download() {
-    if (!result || !selected?.length || exporting) return;
+    if (!result || !selected || (!selected.length && !emptyClosing) || exporting) return;
     setExporting(true); setExportError('');
-    try { await exportWorkbook(excelTimesheet(selected, { ...result.labels, departments: names }), month); }
+    try { await exportWorkbook(excelTimesheet(selected, { ...result.labels, departments: names }, result.events, emptyClosing), month); }
     catch { setExportError('Không thể xuất bảng công trên thiết bị này.'); }
     finally { setExporting(false); }
   }
-  function move(offset: number) { setMonth(shiftMonth(month, offset)); setLimit(30); setExportError(''); }
+  function selectMonth(value: string) { setMonth(value); setLimit(30); setExportError(''); }
+  function move(offset: number) { selectMonth(shiftMonth(month, offset)); }
+  const currentMonth = currentAttendanceMonth();
+  const [yearValue, monthValue] = month.split('-');
+  const [latestYear, latestMonth] = currentMonth.split('-');
+  const years = Array.from({ length: 6 }, (_, index) => String(Number(latestYear) - index));
+  if (!years.includes(yearValue)) years.push(yearValue);
   const totals = selected?.reduce((sum, row) => {
-    const { schedule, session } = row;
+    const { schedule } = row;
+    const timing = effectiveAttendanceTiming(row);
+    const timingIn = row.adjustment?.correction ? row.start : row.session?.checked_in_at;
+    const timingOut = row.adjustment?.correction ? row.end : row.session?.checked_out_at;
     const start = Date.parse(schedule.scheduled_start_at);
     const end = Date.parse(schedule.scheduled_end_at);
     sum.assigned += row.scheduledMinutes;
+    sum.original += row.originalMinutes;
     sum.credited += row.minutes;
     sum.supplemental += row.supplementalMinutes;
+    sum.adjusted += row.adjustedMinutes;
     sum.overtime += row.overtimeMinutes;
     if (row.start && row.end) sum.complete++;
-    if (session?.check_in_timing === 'LATE_IN') {
+    if (timing.late && timingIn) {
       sum.late++;
-      sum.lateMinutes += Math.max(0, Math.floor((Date.parse(session.checked_in_at) - start) / 60_000));
+      sum.lateMinutes += Math.max(0, Math.floor((Date.parse(timingIn) - start) / 60_000));
     }
-    if (session?.check_out_timing === 'EARLY_OUT' && session.checked_out_at) {
+    if (timing.early && timingOut) {
       sum.early++;
-      sum.earlyMinutes += Math.max(0, Math.floor((end - Date.parse(session.checked_out_at)) / 60_000));
+      sum.earlyMinutes += Math.max(0, Math.floor((end - Date.parse(timingOut)) / 60_000));
     }
     if (row.leave) sum.leave++;
-    if (session?.state === 'MISSING_CHECKOUT') sum.missing++;
-    if (!row.leave && !session && !row.start && now >= end) sum.absent++;
+    if (timing.missingOut) sum.missing++;
+    if (!row.leave && !row.session && !row.start && now >= end) sum.absent++;
     return sum;
-  }, { assigned: 0, credited: 0, supplemental: 0, overtime: 0, complete: 0, late: 0, lateMinutes: 0, early: 0, earlyMinutes: 0, leave: 0, missing: 0, absent: 0 });
+  }, { assigned: 0, original: 0, credited: 0, supplemental: 0, adjusted: 0, overtime: 0, complete: 0, late: 0, lateMinutes: 0, early: 0, earlyMinutes: 0, leave: 0, missing: 0, absent: 0 });
   const hours = (value: number) => Math.floor(value / 60) + ' giờ ' + (value % 60) + ' phút';
   const metrics = result && totals && [
     { label: 'Giờ công theo lịch', value: hours(totals.assigned) },
+    { label: 'Giờ chấm công gốc', value: hours(totals.original) },
     { label: 'Giờ công bổ sung được duyệt', value: hours(totals.supplemental) },
+    { label: 'Giờ công điều chỉnh', value: hours(totals.adjusted) },
     { label: 'Giờ làm thêm được duyệt', value: hours(totals.overtime) },
     { label: 'Tổng giờ công được ghi nhận', value: hours(totals.credited), note: totals.complete + ' ca hoàn tất' },
     { label: 'Đi muộn', value: totals.late + ' ca', note: totals.lateMinutes + ' phút' },
@@ -238,7 +262,7 @@ function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
     { label: 'Thiếu giờ ra', value: totals.missing + ' ca' },
     { label: 'Vắng mặt', value: totals.absent + ' ca' },
   ];
-  return <Page title="Hiệu quả làm việc">
+  return <Page title="Tổng hợp công theo tháng">
     {role === 'MANAGER' && <View style={s.actions}>
       <Action kind={personal ? 'primary' : 'secondary'} onPress={() => { setLimit(30); setPersonal(true); }}>Cá nhân</Action>
       <Action kind={!personal ? 'primary' : 'secondary'} onPress={() => { setLimit(30); setPersonal(false); }}>Chi nhánh</Action>
@@ -247,14 +271,30 @@ function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
       <Action onPress={() => move(-1)}>Tháng trước</Action><Text style={s.title}>{formatAttendanceMonth(month)}</Text>
       <Action onPress={() => move(1)} disabled={month >= currentAttendanceMonth()}>Tháng sau</Action>
     </View>
+    <View style={s.actions}>
+      <RequestSelect label="Tháng tính công" required value={monthValue}
+        options={Array.from({ length: yearValue === latestYear ? Number(latestMonth) : 12 }, (_, index) => {
+          const id = String(index + 1).padStart(2, '0');
+          return { id, label: id };
+        })} onChange={value => selectMonth(yearValue + '-' + value)} />
+      <RequestSelect label="Năm tính công" required value={yearValue}
+        options={years.map(id => ({ id, label: id }))}
+        onChange={value => selectMonth(value + '-' + (value === latestYear && monthValue > latestMonth ? latestMonth : monthValue))} />
+    </View>
+    {!personal && <RequestSelect label="Chi nhánh" required value={branch?.id ?? ''} disabled={branches.loading}
+      options={(branches.data ?? []).map(item => ({ id: item.id, label: item.name }))}
+      onChange={id => { setBranch(id); setLimit(30); setExportError(''); }} />}
+    {branch && <TimesheetClosingToolbar key={branch.id + month} month={month} branch={branch.id} branchName={branch.name}
+      admin={role === 'ADMIN'} rows={result?.rows ?? []} events={result?.events ?? []}
+      ready={!!result && !loading} canCloseMonth={month < currentAttendanceMonth()} refresh={refresh} />}
     <Choices label="Bộ phận lúc phân ca" selected={[department]} options={departmentFilters(departments.data ?? [])}
       onSelect={id => { setDepartment(id); setLimit(30); }} />
     <View style={s.actions}>
       <Action disabled={loading} onPress={() => { void refresh(); void departments.refresh(); }}>Làm mới</Action>
       <Action onPress={() => router.push('/attendance-history')}>Lịch sử chấm công</Action>
-      <Action disabled={loading || exporting || !selected?.length} onPress={() => void download()}>Xuất Excel</Action>
+      {role !== 'EMPLOYEE' && <Action disabled={loading || exporting || (!selected?.length && !emptyClosing)} onPress={() => void download()}>Xuất Excel</Action>}
     </View>
-    <Feedback loading={loading} error={error || exportError || departments.error} />
+    <Feedback loading={loading || branches.loading} error={error || exportError || branches.error || departments.error} />
     {selected?.length === 0 && <Text style={s.muted}>Không có ca phù hợp.</Text>}
     {metrics && <View style={hrm.grid}>{metrics.map(metric => <View style={[hrm.card, hrm.smallTile]} key={metric.label}>
       <Text style={hrm.muted}>{metric.label}</Text><Text style={hrm.subtitle}>{metric.value}</Text>
@@ -265,8 +305,9 @@ function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
       {!personal && <Text>{result.labels.employees.get(row.schedule.employee_id) ?? row.schedule.employee_id.slice(0, 8)}</Text>}
       <Text style={s.muted}>{names.get(row.schedule.department_id_snapshot ?? '') ?? 'Chưa ghi nhận bộ phận'}</Text>
       <Text>{row.status} · {row.minutes} phút</Text>
+      <Text style={s.muted}>{row.closing ? `Đã chốt công · Phiên bản ${row.closing.version}` : 'Tạm tính'}</Text>
       <Text style={s.muted}>Giờ chấm công thực tế · {formatAttendanceTime(row.session?.checked_in_at ?? null)} → {formatAttendanceTime(row.session?.checked_out_at ?? null)}</Text>
-      <Text style={s.muted}>Theo lịch {hours(row.scheduledMinutes)} · Bổ sung {hours(row.supplementalMinutes)} · Làm thêm {hours(row.overtimeMinutes)}</Text>
+      <Text style={s.muted}>Theo lịch {hours(row.scheduledMinutes)} · Chấm công gốc {hours(row.originalMinutes)} · Bổ sung {hours(row.supplementalMinutes)} · Điều chỉnh {hours(row.adjustedMinutes)} · Làm thêm {hours(row.overtimeMinutes)}</Text>
       {!!row.source && <Text style={s.muted}>{row.source}</Text>}
       {!!row.start && <Text style={s.muted}>{formatInstant(row.start)} → {row.end ? formatInstant(row.end) : 'Chưa có giờ ra'}</Text>}
     </View>)}

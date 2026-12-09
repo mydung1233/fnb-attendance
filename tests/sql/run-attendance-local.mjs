@@ -46,7 +46,9 @@ try {
   await db.exec(await fixtureSql('attendance-mvp.local.sql'));
   await db.exec(await fixtureSql('shift-workflow.local.sql'));
   await db.exec(await fixtureSql('shift-notifications.local.sql'));
-  console.log('PASS: isolated attendance, requests, shift workflow and reminder dispatch assertions');
+  await db.exec(await fixtureSql('attendance-corrections.local.sql'));
+  await db.exec(await fixtureSql('timesheet-closing.local.sql'));
+  console.log('PASS: isolated attendance, requests, reminders, administrative corrections and monthly closing');
 } finally {
   await db.close();
 }

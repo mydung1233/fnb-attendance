@@ -1,6 +1,8 @@
 import { act, createElement, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import AssignmentScreen from '@/src/hrm/AssignmentScreen';
+import AttendanceOverview from '@/src/hrm/AttendanceOverview';
+import { buildTimesheet } from '@/src/phase5/timesheet';
 import Dashboard from '@/app/dashboard';
 import { PersonalScheduleScreen } from '@/src/components/scheduling/PersonalScheduleScreen';
 import { ScheduleScreen } from '@/src/components/scheduling/ScheduleScreen';
@@ -9,6 +11,13 @@ import type { Branch, EmployeeDirectoryRow } from '@/src/phase2/types';
 import type { PersonalSchedule, Shift, WorkSchedule } from '@/src/phase3/types';
 
 jest.mock('@/src/hrm/ManagementScheduleSummary', () => ({ ManagementScheduleSummary: () => null }));
+jest.mock('@/src/phase5/RequestImageField', () => ({ RequestImageField: () => null }));
+jest.mock('@/src/phase5/requestAttachments', () => ({ uploadRequestImage: async () => undefined }));
+jest.mock('@/src/phase5/attendanceCorrections', () => ({
+  listAttendanceCorrections: async () => [], listCorrectionBranchAssignments: (...args: unknown[]) => mockCorrectionAssignments(...args),
+  correctionRevision: () => null,
+  newCorrectionId: () => 'test-correction', applyAttendanceCorrection: (...args: unknown[]) => mockApplyCorrection(...args),
+}));
 
 const mockPersonalWeek = jest.fn();
 const mockPersonalSummary = jest.fn();
@@ -19,6 +28,9 @@ const mockListShifts = jest.fn();
 const mockSaveScheduleCell = jest.fn();
 const mockCreateSchedule = jest.fn();
 const mockReadCreatedSchedule = jest.fn();
+const mockWeeklyAttendance = jest.fn();
+const mockApplyCorrection = jest.fn();
+const mockCorrectionAssignments = jest.fn();
 const mockFocus = { current: true };
 const mockWidth = { current: 390 };
 const mockAuth = { current: {} as ReturnType<typeof auth> };
@@ -32,7 +44,12 @@ jest.mock('@/src/phase4/checkInService', () => ({
 }));
 jest.mock('@/src/phase4/checkoutService', () => ({ readUnresolvedCheckouts: async () => [] }));
 jest.mock('@/src/phase2/service', () => ({ listEmployees: async () => ({ data: [] }) }));
-jest.mock('@/src/phase5/service', () => ({ loadTimesheetRange: async () => [] }));
+jest.mock('@/src/phase5/BusinessScreen', () => ({ Timesheet: () => null }));
+jest.mock('@/src/phase5/export', () => ({ exportWorkbook: async () => {} }));
+jest.mock('@/src/phase5/service', () => ({
+  loadTimesheetRange: (...args: unknown[]) => mockWeeklyAttendance(...args),
+  loadLabels: async () => ({ employees: new Map(), branches: new Map() }),
+}));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('@/src/auth/SessionProvider', () => ({ useSession: () => mockAuth.current }));
 jest.mock('@/src/phase3/service', () => ({
@@ -141,6 +158,8 @@ beforeEach(() => {
   mockDirectory.mockResolvedValue({ employees: [employee], eligible: [employee] });
   mockListSchedules.mockResolvedValue([row]);
   mockListShifts.mockResolvedValue([shift]);
+  mockWeeklyAttendance.mockResolvedValue([]);
+  mockCorrectionAssignments.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -156,12 +175,100 @@ async function flush() {
 }
 
 function click(label: string) {
-  const target = [...host.querySelectorAll<HTMLElement>('button, [role="button"], [role="checkbox"]')].find(
+  const target = [...document.body.querySelectorAll<HTMLElement>('button, [role="button"], [role="checkbox"]')].find(
     (item) => (item.getAttribute('aria-label') ?? item.textContent) === label,
   );
   expect(target).toBeDefined();
   act(() => target?.click());
 }
+
+test('renders a scoped weekly attendance grid and opens the details modal on compact and desktop widths', async () => {
+  mockAuth.current = auth('MANAGER');
+  mockDirectory.mockResolvedValue({ employees: [employee, { ...employee, user_id: 'unscheduled', full_name: 'Chưa phân ca' }],
+    eligible: [employee, { ...employee, user_id: 'unscheduled' }] });
+  mockWeeklyAttendance.mockResolvedValue(buildTimesheet([row], [], []));
+  act(() => root.render(createElement(AttendanceOverview)));
+  await flush();
+  await flush();
+  expect(mockWeeklyAttendance).toHaveBeenCalledWith('2026-11-30', '2026-12-06', { branchId: branch.id });
+  expect(host.textContent).toContain('Chưa phân ca');
+  expect(host.textContent).toContain('Chủ nhật');
+  click('Ảnh chụp ca cũ, 21:00 – 06:00 (+1), Chưa đến giờ');
+  expect(document.body.textContent).toContain('Thông tin lịch làm việc');
+  expect(document.body.textContent).toContain('Giờ Check-out gốc');
+  expect(document.body.textContent).not.toContain('Bổ sung công');
+  mockWidth.current = 1440;
+  act(() => root.render(createElement(AttendanceOverview)));
+  expect(document.body.textContent).toContain('Thông tin lịch làm việc');
+});
+
+test('opens the administrative form with its schedule, confirms and refreshes the weekly grid', async () => {
+  jest.setSystemTime(new Date('2026-12-05T08:00:00Z'));
+  mockAuth.current = auth('ADMIN', 'administrator');
+  mockWeeklyAttendance.mockResolvedValue(buildTimesheet([row], [], []));
+  mockApplyCorrection.mockImplementation(async () => {
+    mockWeeklyAttendance.mockResolvedValue(buildTimesheet([row], [], [{
+      schedule_id: row.id, kind: 'ADJUSTMENT', supplemental_type: 'MISSING_BOTH',
+      proposed_in: row.scheduled_start_at, proposed_out: row.scheduled_end_at,
+    }]));
+  });
+  act(() => root.render(createElement(AttendanceOverview)));
+  await flush();
+  await flush();
+  click('Ảnh chụp ca cũ, 21:00 – 06:00 (+1), Thiếu Check-in');
+  await flush();
+  click('Bổ sung công');
+  expect(document.body.textContent).toContain('Bổ sung công cho nhân viên');
+  expect(document.body.textContent).toContain('Ảnh chụp ca cũ');
+  const reason = document.body.querySelector<HTMLTextAreaElement>('textarea[aria-label="Lý do bổ sung"]');
+  expect(reason).toBeTruthy();
+  act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set?.call(reason, 'Quên chấm công');
+    reason?.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  click('Xác nhận bổ sung công');
+  expect(mockApplyCorrection).not.toHaveBeenCalled();
+  click('Áp dụng điều chỉnh');
+  await flush();
+  expect(mockApplyCorrection).toHaveBeenCalledWith(expect.objectContaining({
+    employee: employee.user_id, branch: branch.id, date, schedule: row.id, type: 'MISSING_BOTH', reason: 'Quên chấm công',
+  }));
+  expect(mockWeeklyAttendance).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).toContain('Điều chỉnh đã duyệt');
+});
+
+test('offers distinct scheduling and supplemental work actions in an unassigned daily cell', async () => {
+  mockAuth.current = auth('MANAGER', 'manager');
+  mockCorrectionAssignments.mockResolvedValue([{ ...employee, id: 'assignment', branch_id: branch.id,
+    assigned_at: date, ended_at: null }]);
+  act(() => root.render(createElement(AttendanceOverview)));
+  await flush();
+  await flush();
+  click('Thêm ca cho Nhân viên thử nghiệm ngày 03/12');
+  expect(document.body.textContent).toContain('Thêm lịch làm việc');
+  click('Bổ sung công');
+  expect(document.body.textContent).toContain('Bổ sung công cho nhân viên');
+  expect(document.body.textContent).toContain('Bổ sung ca làm việc');
+  expect(document.body.textContent).toContain('Chi nhánh A');
+  expect(document.body.textContent).not.toContain('Chọn ca làm việc');
+});
+
+test('opens scheduling with the selected employee and checks the next week in the managed branch', async () => {
+  mockAuth.current = auth('MANAGER');
+  act(() => root.render(createElement(AttendanceOverview)));
+  await flush();
+  await flush();
+  click('Thêm ca cho Nhân viên thử nghiệm ngày 03/12');
+  await flush();
+  expect(document.body.textContent).toContain('Phân lịch làm việc');
+  expect(document.body.querySelector('[aria-label="Nhân viên"]')?.textContent).toContain(employee.employee_code);
+  const close = document.body.querySelector<HTMLElement>('[aria-label="Đóng"]');
+  expect(close).toBeTruthy();
+  act(() => close?.click());
+  click('Tuần sau');
+  await flush();
+  expect(mockWeeklyAttendance).toHaveBeenLastCalledWith('2026-12-07', '2026-12-13', { branchId: branch.id });
+});
 
 test('renders seven days and opens the selected shift details route', async () => {
   mockPersonalWeek.mockResolvedValue([

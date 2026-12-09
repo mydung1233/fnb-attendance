@@ -26,7 +26,10 @@ export function ReminderRuntime() {
       if (id && uid) {
         const eventId = (data as { id?: unknown }).id;
         if (typeof eventId === 'string') void markShiftNotificationsRead(uid, [eventId]).catch(() => {});
-        if ((data as Partial<Reminder>).type === 'CHECKOUT_MISSING') {
+        const item = data as Partial<Reminder>;
+        if (item.type === 'ATTENDANCE_CORRECTION') {
+          router.push({ pathname: '/shift-details/[id]', params: { id, correction: '1' } });
+        } else if (item.type === 'CHECKOUT_MISSING') {
           router.push({ pathname: '/supplemental-attendance', params: { scheduleId: id, checkout: '1' } });
         } else router.push({ pathname: '/shift-details/[id]', params: { id } });
       }

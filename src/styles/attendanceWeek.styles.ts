@@ -1,0 +1,53 @@
+import { StyleSheet } from 'react-native';
+import { theme } from './theme';
+
+const navy = theme.colors.navy;
+const blue = theme.colors.action;
+const border = '#DCE5EC';
+
+export const attendanceWeekStyles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#E6F0F7' },
+  page: { flex: 1, padding: 12, gap: 8 },
+  toolbar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  control: { minHeight: 40, paddingHorizontal: 10, borderWidth: 1, borderColor: border, borderRadius: 6,
+    backgroundColor: 'white', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 5 },
+  primary: { backgroundColor: blue, borderColor: blue },
+  controlText: { color: navy, fontSize: 13, fontWeight: '700' },
+  primaryText: { color: 'white' },
+  pressed: { opacity: 0.72 },
+  focus: { borderColor: blue, backgroundColor: '#E6F0F7' },
+  search: { minWidth: 145, flexGrow: 1, color: navy },
+  viewport: { flex: 1, minHeight: 0, borderWidth: 1, borderColor: border, backgroundColor: 'white', borderRadius: 8 },
+  row: { flexDirection: 'row' },
+  header: { zIndex: 4, backgroundColor: '#E6F0F7' },
+  cell: { padding: 6, minHeight: 70, borderRightWidth: 1, borderBottomWidth: 1, borderColor: border, gap: 5, backgroundColor: 'white' },
+  employee: { width: 174, justifyContent: 'center', zIndex: 2 },
+  headCell: { minHeight: 45, backgroundColor: '#E6F0F7', justifyContent: 'center' },
+  today: { backgroundColor: '#D6E9F7' },
+  strong: { color: navy, fontSize: 13, fontWeight: '700' },
+  text: { color: navy, fontSize: 13 },
+  muted: { color: '#526678', fontSize: 12 },
+  block: { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 6, borderWidth: 1, borderColor: 'transparent', minHeight: 44 },
+  blockTitle: { fontWeight: '700', fontSize: 12 },
+  blockStatus: { fontSize: 11 },
+  add: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#86A7BC', borderRadius: 5, alignItems: 'center', justifyContent: 'center', minHeight: 39 },
+  empty: { padding: 12, color: navy },
+  overlay: { flex: 1, backgroundColor: '#152E4990', justifyContent: 'center', alignItems: 'center', padding: 12 },
+  outside: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  dialog: { width: '100%', maxWidth: 680, maxHeight: '94%', backgroundColor: 'white', borderRadius: 10, overflow: 'hidden' },
+  phoneDialog: { flex: 1, maxHeight: '100%', borderRadius: 0 },
+  legend: { maxWidth: 320, alignSelf: 'flex-end', marginTop: 12 },
+  legendOverlay: { justifyContent: 'flex-start' },
+  dialogHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14,
+    paddingVertical: 8, backgroundColor: '#E6F0F7', gap: 8 },
+  dialogTitle: { color: navy, fontSize: 17, fontWeight: '800', flex: 1 },
+  dialogBody: { paddingHorizontal: 14, paddingBottom: 8 },
+  field: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: border, paddingVertical: 8, gap: 10 },
+  fieldLabel: { width: '43%', color: '#526678', fontSize: 13 },
+  fieldValue: { flex: 1, color: navy, fontSize: 13 },
+  badge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 },
+  footer: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', padding: 10, gap: 8 },
+  danger: { color: '#A42A31' },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  legendHeading: { color: navy, fontWeight: '800', fontSize: 12, marginTop: 10, marginBottom: 4 },
+});

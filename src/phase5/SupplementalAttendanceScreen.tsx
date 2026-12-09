@@ -21,7 +21,7 @@ import { supplementalLabels, supplementalTitle, supplementalTypes, type Suppleme
 type ShiftDetails = NonNullable<Awaited<ReturnType<typeof readShiftDetails>>>;
 const durationLabel = (minutes: number) => `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`;
 
-function PeriodField({ dateLabel, timeLabel, date, time, onDate, onTime }: {
+export function PeriodField({ dateLabel, timeLabel, date, time, onDate, onTime }: {
   dateLabel: string; timeLabel: string; date: string; time: string; onDate: (value: string) => void; onTime: (value: string) => void;
 }) {
   return <View style={s.fieldRow}>

@@ -7,7 +7,8 @@ export const defaultPreferences: Preferences = { enabled: true, lead: 30, repeat
 
 export type Reminder = {
   id: string; uid: string; scheduleId: string; at: number; expires: number;
-  type: 'SHIFT_REMINDER' | 'SHIFT_CHANGE' | 'CHECKOUT_END' | 'CHECKOUT_DEADLINE' | 'CHECKOUT_MISSING' | 'TEST'; title: string; body: string;
+  type: 'SHIFT_REMINDER' | 'SHIFT_CHANGE' | 'CHECKOUT_END' | 'CHECKOUT_DEADLINE' | 'CHECKOUT_MISSING' | 'ATTENDANCE_CORRECTION' | 'TEST';
+  correctionId?: string; title: string; body: string;
 };
 export type ReminderShift = {
   id: string; status: string; employee_id: string; branch_id: string; shift_name_snapshot: string;
@@ -27,7 +28,7 @@ export function isCheckoutNotification(type: unknown) {
 }
 
 export function isShiftNotification(type: unknown) {
-  return type === 'SHIFT_REMINDER' || type === 'SHIFT_CHANGE' || isCheckoutNotification(type);
+  return type === 'SHIFT_REMINDER' || type === 'SHIFT_CHANGE' || type === 'ATTENDANCE_CORRECTION' || isCheckoutNotification(type);
 }
 
 export function buildCheckoutReminders(uid: string, rows: UnresolvedCheckout[], now: number): Reminder[] {
@@ -91,7 +92,7 @@ export function buildReminders(uid: string, shifts: ReminderShift[], branches: M
 
 export function reminderTarget(data: unknown, uid: string) {
   const value = data as Partial<Reminder> | null;
+  const id = value?.type === 'ATTENDANCE_CORRECTION' ? value.correctionId ?? value.scheduleId : value?.scheduleId;
   return value?.uid === uid && isShiftNotification(value.type) &&
-    typeof value.scheduleId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.scheduleId)
-    ? value.scheduleId : null;
+    typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }

@@ -14,11 +14,16 @@ export type UnresolvedCheckout = CheckoutSession & {
 export async function readCheckoutCorrections(ids: string[]) {
   const corrections = new Map<string, NonNullable<UnresolvedCheckout['correction']>>();
   for (let offset = 0; offset < ids.length; offset += 80) {
-    const { data, error } = await supabase.from('employee_requests')
-      .select('schedule_id,kind,status,supplemental_type,proposed_out').eq('kind', 'ADJUSTMENT')
-      .in('status', ['PENDING', 'APPROVED']).in('schedule_id', ids.slice(offset, offset + 80))
-      .returns<Correction[]>();
+    const batch = ids.slice(offset, offset + 80);
+    const [{ data, error }, administrative] = await Promise.all([
+      supabase.from('employee_requests').select('schedule_id,kind,status,supplemental_type,proposed_out').eq('kind', 'ADJUSTMENT')
+        .in('status', ['PENDING', 'APPROVED']).in('schedule_id', batch).returns<Correction[]>(),
+      supabase.from('attendance_corrections').select('schedule_id').eq('status', 'EFFECTIVE')
+        .neq('correction_type', 'OVERTIME').in('schedule_id', batch).returns<{ schedule_id: string }[]>(),
+    ]);
     if (error) throw error;
+    if (administrative.error && !['PGRST205', '42P01'].includes(administrative.error.code)) throw administrative.error;
+    for (const row of administrative.data ?? []) corrections.set(row.schedule_id, 'APPROVED');
     for (const request of data ?? []) {
       const status = checkoutSupplementStatus([request]);
       if (status && corrections.get(request.schedule_id) !== 'APPROVED') corrections.set(request.schedule_id, status);

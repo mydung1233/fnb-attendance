@@ -8,6 +8,8 @@ import type { WorkSchedule } from '@/src/phase3/types';
 import type { Option } from '@/src/components/scheduling/Workspace';
 import type { RequestKind } from './requestPolicy';
 import type { SupplementalType } from './supplementalAttendance';
+import { listAttendanceCorrections } from './attendanceCorrections';
+import { readFinalizedRows } from './timesheetClosing';
 
 export type { RequestKind } from './requestPolicy';
 export type SupplementalCandidate = {
@@ -20,7 +22,7 @@ export type EmployeeRequest = {
   work_date?: string | null; original_in?: string | null; original_out?: string | null; decision_note?: string | null;
   attachment_path: string | null;
   reason: string; proposed_in: string | null; proposed_out: string | null; created_at: string;
-  decided_at: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  decided_at: string | null; decided_by?: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED';
   counterpart_id: string | null; counterpart_accepted: boolean | null;
   schedule_label: string | null; counterpart_label: string | null; proposed_shift_label: string | null;
   requester_name: string | null; counterpart_name: string | null;
@@ -48,6 +50,8 @@ export async function listRequests(notificationsFor?: string, requestId?: string
 }
 
 function requestError(error: { code: string; message: string }, status: number) {
+  if (error.code === '55000') return new SchedulingError(error, status);
+  if (error.message.startsWith('Ca hoặc khoảng giờ đã có bổ sung công')) return new SchedulingError(error, status, error.message);
   if (error.code === '23505') return new SchedulingError(error, status, 'Ca này đã có yêu cầu đang xử lý hoặc đã duyệt.');
   if (error.code === '42501') return new SchedulingError(error, status, 'Bạn không có quyền thực hiện thao tác này.');
   if (error.code === '40001') return new SchedulingError(error, status, 'Yêu cầu đã được xử lý. Hãy làm mới.');
@@ -145,6 +149,7 @@ export type ShiftDetailRequest = Pick<
   | 'decision_note'
   | 'original_in'
   | 'original_out'
+  | 'decided_by'
 >;
 
 export async function readShiftDetails(id: string, uid: string, personalName: string | null) {
@@ -158,7 +163,7 @@ export async function readShiftDetails(id: string, uid: string, personalName: st
     supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,checkout_deadline_at')
       .eq('schedule_id', id).maybeSingle<TimesheetSession & { checkout_deadline_at: string }>(),
     supabase.from('employee_requests')
-      .select('id,kind,status,reason,attachment_path,proposed_in,proposed_out,created_at,decided_at,counterpart_id,counterpart_accepted,counterpart_name,counterpart_label,proposed_shift_label,supplemental_type,requester_role,decision_note,original_in,original_out')
+      .select('id,kind,status,reason,attachment_path,proposed_in,proposed_out,created_at,decided_at,decided_by,counterpart_id,counterpart_accepted,counterpart_name,counterpart_label,proposed_shift_label,supplemental_type,requester_role,decision_note,original_in,original_out')
       .eq('schedule_id', id)
       .order('created_at', { ascending: false }).returns<ShiftDetailRequest[]>(),
     supabase.from('shift_tasks').select('id,title,completed_at,reviewed_at,review_note').eq('schedule_id', id).order('created_at').returns<ShiftTask[]>(),
@@ -204,13 +209,24 @@ export async function readSupplementalShift(id: string) {
   return rows.find(row => row.requestId === id) ?? null;
 }
 
-export async function loadTimesheet(month: string, uid: string, personal: boolean) {
+export async function readCorrectionShift(id: string) {
+  const [correction] = await listAttendanceCorrections({ id });
+  if (!correction) return null;
+  const rows = await loadTimesheetRange(correction.work_date, correction.work_date, { employeeId: correction.employee_id });
+  return { correction, row: rows.find(row => row.schedule.id === (correction.schedule_id ?? id)) };
+}
+
+export async function loadTimesheet(month: string, uid: string, personal: boolean, branchId?: string) {
   return loadTimesheetRange(month + '-01', addDays(shiftMonth(month, 1) + '-01', -1),
-    { employeeId: personal ? uid : undefined });
+    { employeeId: personal ? uid : undefined, branchId });
 }
 
 export async function loadTimesheetRange(startDate: string, endDate: string, filters: { branchId?: string; employeeId?: string }) {
-  const schedules = await listSchedules({ start: startDate, end: endDate, ...filters });
+  const [schedules, corrections, finalized] = await Promise.all([
+    listSchedules({ start: startDate, end: endDate, ...filters }),
+    listAttendanceCorrections({ start: startDate, end: endDate, ...filters, effective: true }),
+    readFinalizedRows(startDate, endDate, filters),
+  ]);
   type Session = Parameters<typeof buildTimesheet>[1][number];
   type Adjustment = Parameters<typeof buildTimesheet>[2][number];
   const sessions: Session[] = [];
@@ -219,7 +235,7 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
     const ids = schedules.slice(start, start + 80).map(row => row.id);
     const [attendance, requests] = await Promise.all([
       supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,checkout_deadline_at,check_in_timing,check_out_timing').in('schedule_id', ids).returns<Session[]>(),
-      supabase.from('employee_requests').select('schedule_id,kind,status,proposed_in,proposed_out,supplemental_type')
+      supabase.from('employee_requests').select('id,schedule_id,kind,status,proposed_in,proposed_out,supplemental_type,original_in,original_out,reason,decided_by,decided_at,attachment_path')
         .or('status.eq.APPROVED,and(status.eq.PENDING,kind.eq.ADJUSTMENT)')
         .in('schedule_id', ids).returns<Adjustment[]>(),
     ]);
@@ -240,5 +256,5 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
     unassigned.push(...data);
     if (data.length < 100) break;
   }
-  return buildTimesheet(schedules.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved, unassigned);
+  return buildTimesheet(schedules.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved, unassigned, corrections, finalized);
 }

@@ -1,0 +1,88 @@
+import { addDays, businessDate, formatClock, weekStart } from '@/src/phase3/dates';
+import { matchesDepartment } from '@/src/phase2/departments';
+import type { EmployeeDirectoryRow } from '@/src/phase2/types';
+import { effectiveAttendanceTiming, type TimesheetRow } from '@/src/phase5/timesheet';
+import { canEditSchedule } from '@/src/phase3/validation';
+
+export const attendanceStates = {
+  onTime: { label: 'Đúng giờ', backgroundColor: '#DAF3E1', color: '#175434' },
+  irregular: { label: 'Không đúng giờ', backgroundColor: '#FFE7CE', color: '#8A4109' },
+  missing: { label: 'Quên chấm công', backgroundColor: '#FCE2E5', color: '#93232D' },
+  upcoming: { label: 'Chưa đến giờ', backgroundColor: '#EDF0F3', color: '#384758' },
+  pending: { label: 'Chờ duyệt', backgroundColor: '#D9F4F7', color: '#075E66' },
+  leave: { label: 'Đã xin nghỉ', backgroundColor: '#FFF3CB', color: '#6C5204' },
+  working: { label: 'Đang làm việc', backgroundColor: '#DDF2E1', color: '#14583A' },
+} as const;
+
+export const attendanceIcons = [
+  { name: 'create-outline', label: 'Đã chỉnh sửa' },
+  { name: 'time-outline', label: 'Tăng ca' },
+  { name: 'calendar-outline', label: 'Ca làm việc bổ sung' },
+] as const;
+
+export function attendanceDays(date: string) {
+  const monday = weekStart(date);
+  return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+}
+
+export function workingPeriod(start: string | null | undefined, end: string | null | undefined) {
+  const overnight = start && end && businessDate(new Date(start)) !== businessDate(new Date(end));
+  const clock = (value: string | null | undefined) => value ? formatClock(value) : 'Chưa ghi nhận';
+  return start || end ? `${clock(start)} – ${clock(end)}${overnight ? ' (+1)' : ''}` : 'Chưa ghi nhận';
+}
+
+export function attendanceBlock(row: TimesheetRow, now: number) {
+  const { session, schedule } = row;
+  const effective = !!row.start && !!row.end;
+  const overtimeOnly = !effective && row.correction?.correction_type === 'OVERTIME' && row.overtimeMinutes > 0;
+  const timing = effectiveAttendanceTiming(row);
+  const recordedTimings = [
+    timing.late && 'Vào muộn',
+    timing.early && 'Ra sớm',
+    timing.lateOut && 'Ra muộn',
+  ].filter(Boolean).join(' · ');
+  const state: keyof typeof attendanceStates = row.leave ? 'leave' : row.pendingSupplement && !row.adjustment ? 'pending'
+    : effective ? (recordedTimings ? 'irregular' : 'onTime') : overtimeOnly ? 'irregular'
+    : session ? (session.state === 'MISSING_CHECKOUT' || (session.checkout_deadline_at && now > Date.parse(session.checkout_deadline_at))
+      ? 'missing' : 'working')
+    : now >= Date.parse(schedule.scheduled_end_at) ? 'missing' : 'upcoming';
+  const label = row.requestId ? 'Ca làm việc bổ sung' : row.adjustment && effective ? row.status : overtimeOnly ? 'Làm thêm đã duyệt'
+    : state === 'missing' ? (session ? 'Thiếu Check-out' : 'Thiếu Check-in')
+      : state === 'irregular' ? recordedTimings : attendanceStates[state].label;
+  return { state, label,
+    period: effective ? workingPeriod(row.start, row.end) : overtimeOnly ? workingPeriod(row.correction?.proposed_in, row.correction?.proposed_out)
+      : workingPeriod(schedule.scheduled_start_at, schedule.scheduled_end_at),
+    icons: attendanceIcons.filter((_, index) => [!!(row.adjustment || row.correction), row.overtimeMinutes > 0, !!row.requestId][index]),
+  };
+}
+
+export function attendanceEmployees(directory: Pick<EmployeeDirectoryRow, 'user_id' | 'full_name' | 'employee_code' | 'department_id'>[],
+  eligible: Set<string>, rows: TimesheetRow[],
+  department: string, search: string) {
+  const people = new Map(directory.map(person => [person.user_id, person]));
+  const entries = new Map<string, { id: string; name: string; code: string; rows: TimesheetRow[] }>();
+  function add(id: string) {
+    const person = people.get(id);
+    if (!entries.has(id)) entries.set(id, { id, name: person?.full_name || 'Nhân viên', code: person?.employee_code ?? '—', rows: [] });
+    return entries.get(id)!;
+  }
+  for (const person of directory) {
+    if (eligible.has(person.user_id) && matchesDepartment(department, person.department_id)) add(person.user_id);
+  }
+  for (const row of rows) {
+    if (matchesDepartment(department, row.schedule.department_id_snapshot)) add(row.schedule.employee_id).rows.push(row);
+  }
+  const query = search.trim().toLocaleLowerCase('vi');
+  return [...entries.values()].filter(person => `${person.name} ${person.code}`.toLocaleLowerCase('vi').includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.code.localeCompare(b.code));
+}
+
+export function attendanceActions(row: TimesheetRow, uid: string, isManager: boolean, protectedIds: Set<string>, now: number) {
+  const schedule = row.assignment;
+  return {
+    supplement: !!schedule && isManager && schedule.employee_id === uid && !row.leave
+      && schedule.status === 'SCHEDULED' && Date.parse(schedule.scheduled_end_at) <= now && !row.pendingSupplement && !row.adjustment,
+    cancel: !!schedule && !row.session && !row.adjustment && !row.leave && !protectedIds.has(schedule.id)
+      && canEditSchedule(schedule, now),
+  };
+}

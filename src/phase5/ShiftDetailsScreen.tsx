@@ -13,10 +13,11 @@ import type { WorkSchedule } from '@/src/phase3/types';
 import { stateLabels } from '@/src/phase4/history';
 import { shiftDetailsStyles as s } from '@/src/styles/shiftDetails.styles';
 import { canRequest, requestKinds, requestLabels, requestStatusLabel, type RequestKind } from './requestPolicy';
-import { decideRequest, readShiftDetails, readSupplementalShift, saveShiftTask, type ShiftTask } from './service';
+import { decideRequest, loadTimesheetRange, readCorrectionShift, readShiftDetails, readSupplementalShift, saveShiftTask, type ShiftTask } from './service';
 import { RequestImagePreview } from './RequestImagePreview';
 import { Icon, type IconName } from '@/src/hrm/UI';
-import { buildTimesheet } from './timesheet';
+import { periodCreditMinutes } from './timesheet';
+import { AttendanceCorrectionHistory, correctionAuditHeading } from './AttendanceCorrectionPanel';
 import { supplementalLabels } from './supplementalAttendance';
 
 type Panel = RequestKind | 'TASKS';
@@ -73,10 +74,17 @@ function Tasks({ shift, tasks, own, manage, now, refresh }: {
   </View>;
 }
 
-function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: string; name: string | null; sent: boolean; initialTasks: boolean }) {
+function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
+  id: string; uid: string; name: string | null; sent: boolean; initialTasks: boolean; canRevoke: boolean;
+}) {
   const [panel, setPanel] = useState<'TASKS' | null | undefined>(initialTasks ? 'TASKS' : undefined);
   const now = useScheduleClock();
-  const load = useCallback(() => readShiftDetails(id, uid, name), [id, uid, name]);
+  const load = useCallback(async () => {
+    const details = await readShiftDetails(id, uid, name);
+    if (!details) return null;
+    const rows = await loadTimesheetRange(details.row.work_date, details.row.work_date, { employeeId: details.row.employee_id });
+    return { ...details, credit: rows.find(row => row.schedule.id === id) };
+  }, [id, uid, name]);
   const { data, loading, error, refresh } = useFocusedScheduleData(load);
   const decision = useSchedulingMutation(refresh);
   const shift = data?.row;
@@ -85,18 +93,17 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
   const approved = data?.requests.filter(row => row.status === 'APPROVED') ?? [];
   const leave = approved.some(row => row.kind === 'LEAVE');
   const away = approved.find(row => row.kind === 'TEMPORARY_LEAVE');
-  const adjustment = approved.find(row => row.kind === 'ADJUSTMENT' && row.supplemental_type !== 'OVERTIME');
+  const adjustment = data?.credit?.adjustment;
   const late = approved.find(row => row.kind === 'LATE');
   const early = approved.find(row => row.kind === 'EARLY');
-  const minutes = shift ? buildTimesheet([shift], session ? [session] : [],
-    approved.map(row => ({ ...row, schedule_id: id })))[0].minutes : 0;
+  const minutes = data?.credit?.minutes ?? 0;
   const scheduled = shift?.status === 'SCHEDULED' && !leave;
   const checkOut = session?.state === 'OPEN' && now > Date.parse(session.checked_in_at) && now <= Date.parse(session.checkout_deadline_at);
   const start = shift ? Date.parse(shift.scheduled_start_at) : 0;
   const end = shift ? Date.parse(shift.scheduled_end_at) : 0;
   const checkIn = !session && now >= start - 15 * 60_000 && now <= start + 60 * 60_000 && now < end;
   const activeRequest = (item: RequestKind) => item !== 'ADJUSTMENT' && data?.requests.find(row => row.kind === item && row.status !== 'REJECTED');
-  const available = (item: Panel) => item === 'TASKS' || (!!shift && own && !leave && canRequest(item, shift, now)
+  const available = (item: Panel) => item === 'TASKS' || (!!shift && own && !leave && !data?.credit?.closing && canRequest(item, shift, now)
     && !activeRequest(item));
   const activePanel = panel === null ? undefined : panel ?? (!own && data?.canManage ? 'TASKS' : undefined);
   const attendanceLabel = leave ? 'Nghỉ ca đã duyệt'
@@ -129,6 +136,9 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
             <Metric title="Giờ vào thực tế" value={formatTime(session?.checked_in_at)} />
             <Metric title="Giờ ra thực tế" value={formatTime(session?.checked_out_at)} />
             <Metric title="Giờ công ghi nhận" value={`${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`} />
+            {!!data.credit?.closing && <Metric title="Bảng công" value={`Đã chốt công · Phiên bản ${data.credit.closing.version}`} />}
+            {data.credit?.source && <Metric title="Nguồn ghi nhận" value={data.credit.source} />}
+            {!!data.credit?.overtimeMinutes && <Metric title="Giờ làm thêm đã duyệt" value={`${data.credit.overtimeMinutes} phút`} />}
           </View>
           {adjustment && <View style={s.row}>
             <Metric title="Giờ điều chỉnh đã duyệt" value={`${formatTime(adjustment.proposed_in)} → ${formatTime(adjustment.proposed_out)}`} />
@@ -147,6 +157,22 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
           {own && <Action kind="primary" disabled={!scheduled || (!checkIn && !checkOut)} onPress={() => router.push({
             pathname: '/attendance', params: { scheduleId: id },
           })}>{attendanceLabel}</Action>}
+        </View>
+        <View style={s.card}>
+          <AttendanceCorrectionHistory scheduleId={id} canRevoke={canRevoke && !data.credit?.closing} refresh={refresh} prior={[
+            ...(session ? [{ id: 'original', title: 'Chấm công gốc', source: 'Chấm công trực tiếp',
+              start: session.checked_in_at, end: session.checked_out_at, at: session.checked_out_at ?? session.checked_in_at,
+              replaced: !!adjustment,
+              minutes: session.checked_out_at ? periodCreditMinutes(session.checked_in_at, session.checked_out_at, shift.break_minutes_snapshot) : 0 }] : []),
+            ...approved.filter(item => item.kind === 'ADJUSTMENT').map(item => ({
+              id: item.id, title: item.supplemental_type ? supplementalLabels[item.supplemental_type] : 'Điều chỉnh giờ chấm công',
+              source: 'Yêu cầu bổ sung được duyệt', start: item.proposed_in, end: item.proposed_out,
+              previousStart: item.original_in, previousEnd: item.original_out, reason: item.reason, at: item.decided_at,
+              attachment: item.attachment_path, actor: item.decided_by, replaced: !!adjustment?.correction && item.supplemental_type !== 'OVERTIME',
+              minutes: item.proposed_in && item.proposed_out ? periodCreditMinutes(item.proposed_in, item.proposed_out,
+                item.supplemental_type === 'OVERTIME' ? 0 : shift.break_minutes_snapshot, data.credit?.temporary) : 0,
+            })),
+          ]} />
         </View>
         <View style={s.card}>
           <Text style={s.title}>{own ? 'Thao tác cho ca này' : 'Công việc của ca'}</Text>
@@ -222,12 +248,36 @@ function SupplementalDetails({ id }: { id: string }) {
   </SafeAreaView>;
 }
 
+function CorrectionDetails({ id, canRevoke }: { id: string; canRevoke: boolean }) {
+  const load = useCallback(() => readCorrectionShift(id), [id]);
+  const { data, loading, error, refresh } = useFocusedScheduleData(load);
+  return <SafeAreaView style={s.safe}>
+    <ScrollView contentContainerStyle={s.content}>
+      <ScheduleHeader title="Chi tiết điều chỉnh công" />
+      <Feedback loading={loading} error={error || (data === null ? 'Không tìm thấy điều chỉnh công.' : undefined)} />
+      {data && <View style={s.card}>
+        <Text style={s.title}>{correctionAuditHeading(data.correction)}</Text>
+        <Metric title="Giờ công hiện tại" value={`${data.row?.minutes ?? 0} phút`} />
+        <Metric title="Giờ Check-in gốc" value={formatTime(data.correction.original_in)} />
+        <Metric title="Giờ Check-out gốc" value={formatTime(data.correction.original_out)} />
+        {data.row?.source && <Metric title="Nguồn ghi nhận" value={data.row.source} />}
+        <AttendanceCorrectionHistory scheduleId={data.correction.schedule_id ?? undefined} correctionId={id}
+          canRevoke={canRevoke && !data.row?.closing} refresh={refresh} />
+      </View>}
+    </ScrollView>
+  </SafeAreaView>;
+}
+
 export function ShiftDetailsScreen() {
-  const { id, sent, panel, supplemental } = useLocalSearchParams<{ id: string; sent?: string; panel?: string; supplemental?: string }>();
+  const { id, sent, panel, supplemental, correction } = useLocalSearchParams<{
+    id: string; sent?: string; panel?: string; supplemental?: string; correction?: string;
+  }>();
   const { session, profile } = useSession();
   return <ProtectedScreen roles={['EMPLOYEE', 'MANAGER', 'ADMIN']}>
     {typeof id === 'string' && session && profile?.id === session.user.id &&
-      (supplemental === '1' ? <SupplementalDetails key={id + profile.id} id={id} /> :
-        <ShiftDetails key={id + profile.id} id={id} uid={profile.id} name={profile.full_name} sent={sent === '1'} initialTasks={panel === 'TASKS'} />)}
+      (correction === '1' ? <CorrectionDetails key={id + profile.id} id={id} canRevoke={profile.role === 'ADMIN'} /> :
+        supplemental === '1' ? <SupplementalDetails key={id + profile.id} id={id} /> :
+          <ShiftDetails key={id + profile.id} id={id} uid={profile.id} name={profile.full_name}
+            sent={sent === '1'} initialTasks={panel === 'TASKS'} canRevoke={profile.role === 'ADMIN'} />)}
   </ProtectedScreen>;
 }

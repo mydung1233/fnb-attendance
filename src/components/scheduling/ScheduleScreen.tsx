@@ -6,6 +6,7 @@ import type { Branch } from '@/src/phase2/types';
 import { addDays, businessDate, displayDay, formatInstant, isWorkDate, weekStart } from '@/src/phase3/dates';
 import { canAssignFromShift, groupDailyShifts, groupSchedulesByEmployee, scheduleGroupKey, templateGroupKey } from '@/src/phase3/grouping';
 import { loadTimesheetRange } from '@/src/phase5/service';
+import type { TimesheetRow } from '@/src/phase5/timesheet';
 import { SupplementalShiftCard } from './SupplementalShiftCard';
 import { useScheduleClock, useFocusedScheduleData, useSchedulingMutation } from '@/src/phase3/hooks';
 import { bulkCreateSchedules, cancelSchedule, createSchedule, listSchedules, listShifts, listValidity, readCreatedSchedule, SchedulingError, schedulingEmployees, updateSchedule } from '@/src/phase3/service';
@@ -61,9 +62,10 @@ function WeeklyCalendar({ days, selectedDate, employees, warnings, inspect, desk
   </>;
 }
 
-function ScheduleDetails({ row, branch, employee, actor, warning, pending, allowActions, onEdit, onCancel, onClose }: {
+function ScheduleDetails({ row, branch, employee, actor, warning, credit, pending, allowActions, onEdit, onCancel, onClose }: {
   row: WorkSchedule; branch: Branch; employee: string; actor: string; warning?: ScheduleValidityWarning;
   pending: boolean; allowActions: boolean; onEdit: () => void; onCancel: (reason: string) => void; onClose: () => void;
+  credit?: TimesheetRow;
 }) {
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
@@ -72,6 +74,13 @@ function ScheduleDetails({ row, branch, employee, actor, warning, pending, allow
     <Text style={s.subtitle}>{cancelling ? 'Xác nhận hủy lịch' : 'Chi tiết lịch'}</Text>
     <Text style={s.body}>{employee} · {branch.name} · {row.work_date}</Text>
     <Snapshot row={row} warning={warning} />
+    {!!credit?.closing && <Text style={s.body}>Đã chốt công · {credit.minutes} phút công</Text>}
+    {!!credit?.correction && <>
+      <Text style={s.body}>{credit.source} · {credit.minutes} phút công · {credit.overtimeMinutes} phút làm thêm</Text>
+      {credit.adjustment?.correction && credit.start && credit.end && <Text style={s.body}>
+        Giờ công điều chỉnh · {formatInstant(credit.start)} → {formatInstant(credit.end)}
+      </Text>}
+    </>}
     <Text style={s.body}>Ghi chú · {row.note || 'Không có'}</Text>
     {!!row.cancelled_at && <Text style={s.body}>Đã hủy lúc {formatInstant(row.cancelled_at)} · {actor}{'\n'}Lý do · {row.cancel_reason}</Text>}
     <Link href={{ pathname: '/shift-details/[id]', params: { id: row.id } }} style={s.accent}>Công việc và chi tiết ca</Link>
@@ -104,7 +113,7 @@ function useWeekData(branchId: string, monday: string, sunday: string, status: s
       schedulingEmployees(branchId), listValidity(), withTemplates ? listShifts(branchId, true) : [],
       status === 'CANCELLED' ? [] : loadTimesheetRange(monday, sunday, { branchId }),
     ]);
-    return { rows, directory, validity, monday, status, templates, withTemplates, supplemental: credits.filter(row => row.requestId) };
+    return { rows, directory, validity, monday, status, templates, withTemplates, credits, supplemental: credits.filter(row => row.requestId) };
   }, [branchId, monday, sunday, status, withTemplates]);
   return useFocusedScheduleData(load);
 }
@@ -221,6 +230,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
     {(!!error || !!departments.error) && <Action disabled={mutation.pending || loading} onPress={reload}>Thử tải lại</Action>}
     {panel ? panel.kind === 'detail' ? selected ?
       <ScheduleDetails key={selected.id + selected.updated_at} row={selected} branch={branch} employee={employeeLabel(selected.employee_id)}
+        credit={current?.credits.find(row => row.schedule.id === selected.id)}
         actor={selected.cancelled_by ? employeeLabel(selected.cancelled_by) : ''} warning={warnings.get(selected.id)}
         pending={mutation.pending} allowActions={!loading && !!current} onClose={() => open()}
         onEdit={() => open({ kind: 'edit', original: selected })}
