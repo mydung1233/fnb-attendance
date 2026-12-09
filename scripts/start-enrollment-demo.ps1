@@ -23,7 +23,12 @@ if ($ClearSavedPassword) {
 if (-not $ConsentedTestData) {
   throw 'Use -ConsentedTestData only for a supervised demonstration with owner-approved test captures.'
 }
-if (-not $CaFile) { $CaFile = Join-Path $repo 'ai-service\secrets\supabase-ca.crt' }
+if (-not $CaFile) {
+  $CaFile = Join-Path $repo 'ai-service\secrets\supabase-ca.crt'
+  if (-not (Test-Path -LiteralPath $CaFile -PathType Leaf)) {
+    $CaFile = Join-Path $repo 'ai-service\config\supabase-ca.crt'
+  }
+}
 if (-not $Cloudflared) { $Cloudflared = Join-Path $repo 'ai-service\.cache\tools\cloudflared.exe' }
 if (-not (Test-Path -LiteralPath $CaFile -PathType Leaf)) {
   throw 'Run .\scripts\setup.ps1 first to configure the Supabase CA certificate.'

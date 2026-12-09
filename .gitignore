@@ -4,8 +4,10 @@ dist/
 web-build/
 *.log
 .DS_Store
+/.vscode/settings.json
 .env
 .env.*
+!/.env
 !.env.example
 *.local.env
 *.pem
@@ -13,6 +15,7 @@ web-build/
 *.p12
 *.pfx
 /secrets/
+/ai-service/secrets/
 /credentials/
 /.cloudflared/
 .dev.vars

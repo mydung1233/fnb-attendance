@@ -116,6 +116,8 @@ def run_demo(server, origin: str) -> int:
         print("Public HTTPS verified: enrollment, face verification, liveness and attendance require authentication.", flush=True)
         expo_env = {key: value for key, value in os.environ.items() if not key.upper().startswith("ENROLLMENT_")}
         expo_env["EXPO_PUBLIC_ENROLLMENT_ORIGIN"] = origin
+        expo_env["EXPO_PUBLIC_SUPABASE_URL"] = os.environ["ENROLLMENT_SUPABASE_URL"]
+        expo_env["EXPO_PUBLIC_SUPABASE_KEY"] = os.environ["ENROLLMENT_SUPABASE_PUBLIC_KEY"]
         repo = Path(__file__).resolve().parents[2]
         # Own the actual Metro process, not an npm/cmd wrapper that can exit
         # while Metro continues serving a bundle with the old tunnel origin.
@@ -345,10 +347,18 @@ def verify_login(tls: ssl.SSLContext, password: str, host: str) -> None:
 
 
 def local_public_key() -> str:
-    lines = (Path(__file__).resolve().parents[2] / ".env.local").read_text(encoding="utf-8-sig").splitlines()
-    entries = dict(line.split("=", 1) for line in lines if line.startswith("EXPO_PUBLIC_SUPABASE_") and "=" in line)
-    origin = entries["EXPO_PUBLIC_SUPABASE_URL"].strip().strip("'\"").rstrip("/")
-    key = entries["EXPO_PUBLIC_SUPABASE_KEY"].strip().strip("'\"")
+    repo = Path(__file__).resolve().parents[2]
+    entries = {}
+    names = ("EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_KEY")
+    for filename in (".env", ".env.local"):
+        path = repo / filename
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8-sig").splitlines():
+                name, _, value = line.partition("=")
+                if name.strip() in names:
+                    entries[name.strip()] = value.strip().strip("'\"")
+    origin, key = (os.environ.get(name, entries.get(name, "")).strip() for name in names)
+    origin = origin.rstrip("/")
     if origin != AUTH_ORIGIN:
         raise RuntimeError("Local project configuration does not match")
     if not key.startswith("sb_publishable_"):

@@ -14,7 +14,26 @@ import scramp
 from app import setup_enrollment as setup
 
 
+def test_public_configuration_uses_shared_defaults_and_local_overrides(tmp_path, monkeypatch):
+    monkeypatch.setattr(setup, "__file__", str(tmp_path / "ai-service/app/setup_enrollment.py"))
+    monkeypatch.delenv("EXPO_PUBLIC_SUPABASE_URL", raising=False)
+    monkeypatch.delenv("EXPO_PUBLIC_SUPABASE_KEY", raising=False)
+    (tmp_path / ".env").write_text(
+        f"EXPO_PUBLIC_SUPABASE_URL={setup.AUTH_ORIGIN}\nEXPO_PUBLIC_SUPABASE_KEY=sb_publishable_fixture\n"
+    )
+    assert setup.local_public_key() == "sb_publishable_fixture"
+    (tmp_path / ".env.local").write_text("EXPO_PUBLIC_SUPABASE_KEY='sb_publishable_override'\n")
+    assert setup.local_public_key() == "sb_publishable_override"
+    monkeypatch.setenv("EXPO_PUBLIC_SUPABASE_KEY", "sb_publishable_shell")
+    assert setup.local_public_key() == "sb_publishable_shell"
+    monkeypatch.setenv("EXPO_PUBLIC_SUPABASE_URL", "https://another-project.supabase.co")
+    with pytest.raises(RuntimeError, match="project configuration"):
+        setup.local_public_key()
+
+
 def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
+    monkeypatch.setenv("ENROLLMENT_SUPABASE_URL", setup.AUTH_ORIGIN)
+    monkeypatch.setenv("ENROLLMENT_SUPABASE_PUBLIC_KEY", "sb_publishable_fixture")
     server = Mock(started=True, should_exit=False)
     worker = Mock()
     worker.is_alive.return_value = True

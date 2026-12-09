@@ -42,20 +42,22 @@ Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi mu�
 ## Cài đặt lần đầu trên Windows
 
 1. Cài Git, Node.js 22 LTS trở lên và Python 3.11 64-bit cùng Python Launcher. Mở PowerShell mới. Cài Expo Go tương thích với SDK của dự án trên thiết bị cần kiểm thử.
-2. Clone nhánh `main` bằng PowerShell. Cần Internet để tải dependencies, model và chạy tunnel.
-
-   ```powershell
-   git clone --branch main https://github.com/mydung1233/fnb-attendance.git
-   cd fnb-attendance
-   ```
-3. Nhận publishable key, chứng chỉ CA và mật khẩu hiện có của tài khoản DB giới hạn `face_enrollment_login` từ chủ dự án. Dự án dùng Supabase **fnb-attendance-dev** (`bxsnyhzcewnzkpcvumlo`). Tải CA từ **Supabase → Database Settings → SSL Configuration**. Chuẩn bị tài khoản ứng dụng thử nghiệm được cấp đúng vai trò.
-4. Chạy lệnh dưới đây. Khi thiếu cấu hình, script hỏi publishable key và đường dẫn đến CA, sau đó kiểm tra TLS và quyền của tài khoản enrollment. Mật khẩu được nhập ở lời nhắc ẩn. Chỉ chọn lưu khi muốn Windows Credential Manager dùng lại mật khẩu trên máy này.
+2. Dùng PowerShell và kết nối Internet để tải thư viện, mô hình và mở tunnel.
 
 ```powershell
+git clone https://github.com/mydung1233/fnb-attendance.git
+cd fnb-attendance
 .\scripts\setup.ps1
+.\scripts\start.ps1 -ConsentedTestData
 ```
 
-Setup tái sử dụng Node dependencies và virtualenv hợp lệ. Trên máy mới, chạy lại quy trình trên với thông tin được cấp cho cùng dự án. Giữ mật khẩu, token, kho model và ảnh thử ngoài Git. Nếu cấu hình thủ công, dùng [.env.example](.env.example) làm mẫu và đặt hai biến Supabase công khai trong `.env.local`. Setup giữ nguyên tệp này nếu đã tồn tại.
+URL, publishable key và chứng chỉ CA công khai của **fnb-attendance-dev** (`bxsnyhzcewnzkpcvumlo`) đã đi kèm mã nguồn. Thành viên sử dụng dự án Supabase dùng chung và tài khoản ứng dụng đã được cấp sẵn. Không cần chạy migration.
+
+Nhận riêng mật khẩu của tài khoản cơ sở dữ liệu giới hạn `face_enrollment_login` từ chủ dự án. Setup hỏi mật khẩu này bằng lời nhắc ẩn khi Windows Credential Manager chưa có mật khẩu hợp lệ. Chọn **y** để lưu theo tài khoản Windows và dùng lại khi khởi động. Khi ứng dụng mở, đăng nhập bằng email và mật khẩu Supabase Auth đã được cấp.
+
+Để ghi đè cấu hình công khai, đặt các giá trị cần thay trong `.env.local` hoặc biến môi trường. Launcher đầy đủ xác minh cấu hình thuộc dự án dùng chung. Đặt chứng chỉ CA thay thế tại `ai-service/secrets/supabase-ca.crt` khi cần. Setup tái sử dụng Node dependencies và virtualenv hợp lệ.
+
+Đã kiểm tra kết nối TLS với Session Pooler, khóa công khai với Supabase Auth và các bài kiểm thử cấu hình. Cài đặt trên máy Windows mới và đăng nhập đầu cuối vẫn chưa được xác minh.
 
 ## Khởi động và dừng
 

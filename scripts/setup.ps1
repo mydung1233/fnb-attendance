@@ -3,6 +3,7 @@ $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $ai = Join-Path $repo 'ai-service'
 $venvPython = Join-Path $ai '.venv\Scripts\python.exe'
 $ca = Join-Path $ai 'secrets\supabase-ca.crt'
+if (-not (Test-Path -LiteralPath $ca -PathType Leaf)) { $ca = Join-Path $ai 'config\supabase-ca.crt' }
 $connector = Join-Path $ai '.cache\tools\cloudflared.exe'
 
 function Test-Python311([string]$Executable, [string[]]$Selector = @()) {
@@ -60,23 +61,8 @@ if ($LASTEXITCODE -ne 0 -or [string]$nodeVersion -notmatch '^v(?<major>\d+)\.\d+
 
 Push-Location -LiteralPath $repo
 try {
-  $envFile = Join-Path $repo '.env.local'
-  if (-not (Test-Path -LiteralPath $envFile)) {
-    $key = (Read-Host 'Supabase development publishable key (sb_publishable_...)').Trim()
-    if ($key -cnotmatch '^sb_publishable_[A-Za-z0-9_-]+$') { throw 'Enter the publishable key for fnb-attendance-dev.' }
-    $lines = @('EXPO_PUBLIC_SUPABASE_URL=https://bxsnyhzcewnzkpcvumlo.supabase.co',
-      "EXPO_PUBLIC_SUPABASE_KEY=$key")
-    [IO.File]::WriteAllLines($envFile, $lines, [Text.UTF8Encoding]::new($false))
-  } else {
-    Write-Host 'Using the existing .env.local. The enrollment helper checks the project and key.'
-  }
-
   if (-not (Test-Path -LiteralPath $ca -PathType Leaf)) {
-    Write-Host 'Download the CA certificate for fnb-attendance-dev from Supabase Database Settings > SSL Configuration.'
-    $source = (Resolve-Path -LiteralPath ((Read-Host 'Full path to the downloaded CA certificate').Trim().Trim('"'))).Path
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw 'The supplied certificate path is not a file.' }
-    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $ca) -Force
-    Copy-Item -LiteralPath $source -Destination $ca
+    throw 'Missing the shared Supabase CA. Restore ai-service/config/supabase-ca.crt or provide the project CA in ai-service/secrets.'
   }
 
   & npm.cmd ls --all --silent | Out-Null
