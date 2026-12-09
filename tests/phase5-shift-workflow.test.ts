@@ -13,6 +13,8 @@ const mockShiftRequestOptions = jest.fn();
 const mockSubmitRequest = jest.fn();
 const mockSaveShiftTask = jest.fn();
 const mockListRequests = jest.fn();
+const mockListNotifications = jest.fn();
+const mockMarkNotificationsRead = jest.fn();
 const mockLoadLabels = jest.fn();
 const mockDecideRequest = jest.fn();
 const mockRespondToRequest = jest.fn();
@@ -36,8 +38,8 @@ jest.mock('@/src/phase2/departments', () => ({
 }));
 jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/src/notifications/service', () => ({
-  listShiftNotifications: async () => [],
-  markShiftNotificationsRead: async () => {},
+  listShiftNotifications: (...args: unknown[]) => mockListNotifications(...args),
+  markShiftNotificationsRead: (...args: unknown[]) => mockMarkNotificationsRead(...args),
 }));
 jest.mock('@/src/auth/SessionProvider', () => ({ useSession: () => mockAuth.current }));
 jest.mock('@/src/phase3/hooks', () => {
@@ -67,6 +69,7 @@ jest.mock('@/src/phase5/service', () => ({
   decideRequest: (...args: unknown[]) => mockDecideRequest(...args),
   respondToRequest: (...args: unknown[]) => mockRespondToRequest(...args),
   loadTimesheet: jest.fn(),
+  loadTimesheetRange: async () => [],
   supplementalBranches: (...args: unknown[]) => mockSupplementalBranches(...args),
   submitSupplementalRequest: (...args: unknown[]) => mockSubmitSupplementalRequest(...args),
   supplementalCheckoutOptions: jest.fn(),
@@ -143,6 +146,8 @@ beforeEach(() => {
     loading: false,
   };
   mockListSchedules.mockResolvedValue([baseShift]);
+  mockListNotifications.mockResolvedValue([]);
+  mockMarkNotificationsRead.mockResolvedValue(undefined);
   mockManagementBranches.mockResolvedValue([]);
   mockLoadLabels.mockResolvedValue({ employees: new Map([['emp-1', 'Nguyễn Văn A']]), branches: new Map([['branch-1', 'Chi nhánh 1']]) });
 });
@@ -388,6 +393,18 @@ describe('Phase 5 ShiftDetailsScreen', () => {
 });
 
 describe('Phase 5 notifications and approvals', () => {
+  it('opens the specific announcement from the notification center', async () => {
+    mockListRequests.mockResolvedValue([]);
+    mockListNotifications.mockResolvedValue([{
+      id: 'announcement:news-1', announcementId: 'news-1', type: 'INTERNAL_ANNOUNCEMENT',
+      title: 'Bảng tin nội bộ mới', body: 'Hướng dẫn cuối ca', at: mockNow.current, read: false,
+    }]);
+    act(() => root.render(createElement(BusinessScreen, { screen: 'notifications' })));
+    await flush();
+    click('Bảng tin nội bộ mới');
+    expect(mockMarkNotificationsRead).toHaveBeenCalledWith('emp-1', ['announcement:news-1']);
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/newsfeed/[id]', params: { id: 'news-1' } });
+  });
   it('submits a supplemental request without looking up or displaying a personal shift', async () => {
     mockParams.date = '2026-12-07';
     mockSupplementalBranches.mockResolvedValue([{ id: 'branch-1', label: 'Chi nhánh 1' }]);

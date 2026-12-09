@@ -201,14 +201,21 @@ export function syncReminders(uid: string | undefined, session: string, active: 
 }
 
 export async function listShiftNotifications(uid: string) {
-  const [history, remote, readIds] = await Promise.all([
+  const [history, remote, readIds, news] = await Promise.all([
     read<Reminder[]>(storageKey(uid, 'history'), []),
     supabase.from('shift_notification_events').select('payload').eq('user_id', uid)
       .order('created_at', { ascending: false }).limit(100).returns<{ payload: Reminder }[]>(),
     read<string[]>(storageKey(uid, 'read'), []),
+    supabase.from('announcement_notifications').select('announcement_id,created_at,title,body').eq('user_id', uid)
+      .order('created_at', { ascending: false }).limit(100)
+      .returns<{ announcement_id: string; created_at: string; title: string; body: string }[]>(),
   ]);
   const seen = new Set(readIds);
-  return [...new Map([...history, ...(remote.data ?? []).map(row => row.payload)].map(row => [row.id, row])).values()]
+  const announcements = (news.data ?? []).map(row => ({
+    id: `announcement:${row.announcement_id}`, announcementId: row.announcement_id, uid, at: Date.parse(row.created_at),
+    type: 'INTERNAL_ANNOUNCEMENT' as const, title: row.title, body: row.body,
+  }));
+  return [...new Map([...history, ...(remote.data ?? []).map(row => row.payload), ...announcements].map(row => [row.id, row])).values()]
     .sort((a, b) => b.at - a.at).slice(0, 100).map(row => ({ ...row, read: seen.has(row.id) }));
 }
 

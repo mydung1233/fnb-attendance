@@ -7,7 +7,7 @@ const personal = ['MANAGER', 'EMPLOYEE'] as const;
 
 export type TaskLink = {
   href: '/employees' | '/schedules' | '/my-schedule' | '/my-tasks' | '/requests' | '/supplemental-attendance' | '/attendance-overview'
-    | '/timesheet' | '/attendance-history' | '/branches' | '/shifts' | '/departments' | '/account' | '/face-enrollment';
+    | '/timesheet' | '/attendance-history' | '/branches' | '/shifts' | '/departments' | '/account' | '/face-enrollment' | '/newsfeed';
   label: string;
   description: string;
   icon: IconName;
@@ -30,6 +30,9 @@ const sections: { title: string; tasks: TaskLink[] }[] = [
     { href: '/attendance-overview', label: 'Bảng chấm công', description: 'Đối chiếu dữ liệu theo chi nhánh và ngày.', icon: 'time-outline', roles: management },
     { href: '/timesheet', label: 'Hiệu quả làm việc', description: 'Xem giờ công và kết quả theo tháng.', icon: 'stats-chart-outline', roles },
     { href: '/attendance-history', label: 'Lịch sử chấm công', description: 'Tra cứu thời gian và trạng thái chấm công.', icon: 'reader-outline', roles },
+  ] },
+  { title: 'Truyền thông nội bộ', tasks: [
+    { href: '/newsfeed', label: 'Bảng tin nội bộ', description: 'Đọc các bài viết và thông báo nội bộ.', icon: 'megaphone-outline', roles },
   ] },
   { title: 'Danh mục', tasks: [
     { href: '/departments', label: 'Bộ phận', description: 'Quản lý danh mục bộ phận vận hành.', icon: 'layers-outline', roles: ['ADMIN'] },

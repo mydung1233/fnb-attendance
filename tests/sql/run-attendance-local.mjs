@@ -22,11 +22,11 @@ try {
       id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]
     );
     create table storage.objects (
-      bucket_id text references storage.buckets(id), name text, primary key (bucket_id, name)
+      bucket_id text references storage.buckets(id), name text, created_at timestamptz not null default now(), primary key (bucket_id, name)
     );
     alter table storage.objects enable row level security;
     grant usage on schema storage to authenticated, anon;
-    grant select, insert on storage.objects to authenticated, anon;
+    grant select, insert, delete on storage.objects to authenticated, anon;
   `);
   const { readdir } = await import('node:fs/promises');
   for (const name of (await readdir(migrations)).sort()) {
@@ -48,7 +48,8 @@ try {
   await db.exec(await fixtureSql('shift-notifications.local.sql'));
   await db.exec(await fixtureSql('attendance-corrections.local.sql'));
   await db.exec(await fixtureSql('timesheet-closing.local.sql'));
-  console.log('PASS: isolated attendance, requests, reminders, administrative corrections and monthly closing');
+  await db.exec(await fixtureSql('internal-newsfeed.local.sql'));
+  console.log('PASS: isolated attendance, requests, reminders, corrections, monthly closing and internal newsfeed');
 } finally {
   await db.close();
 }

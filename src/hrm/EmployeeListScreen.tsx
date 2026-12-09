@@ -53,7 +53,7 @@ export default function EmployeesScreen() {
           <Pressable accessibilityRole="button" style={[styles.filterButton, active === true && styles.filterButtonActive]} onPress={() => setActive(active === true ? undefined : true)}><Text style={[styles.filterText, active === true && styles.filterTextActive]}>Đang hoạt động</Text></Pressable>
           <Pressable accessibilityRole="button" style={[styles.filterButton, active === false && styles.filterButtonActive]} onPress={() => setActive(active === false ? undefined : false)}><Text style={[styles.filterText, active === false && styles.filterTextActive]}>Đã ngừng</Text></Pressable>
         </ScrollView>
-        <Choices label="Bộ phận" selected={[departmentId]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
+        <Choices anchored label="Bộ phận" selected={[departmentId]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
         <Action disabled={loading || departments.loading} onPress={reload}>Làm mới</Action>
         <Feedback error={error || departments.error} />
         {loading && rows.length === 0 ? <View style={styles.empty}><ActivityIndicator color="#123b68" /><Text style={styles.emptyText}>Đang tải dữ liệu...</Text></View> : rows.length === 0 && !error ? <View style={styles.empty}><Text style={styles.emptyTitle}>Chưa có nhân viên phù hợp</Text><Text style={styles.emptyText}>Thử thay đổi từ khóa hoặc bộ lọc để xem thêm dữ liệu.</Text></View> : rows.map((item) => <Pressable key={item.user_id} accessibilityRole="button" style={styles.card} onPress={() => router.push(`/employees/${item.user_id}`)}>

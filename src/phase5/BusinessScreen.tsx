@@ -1,14 +1,15 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
 import type { AppRole } from '@/src/auth/rbac';
 import { departmentFilters, listDepartments, matchesDepartment } from '@/src/phase2/departments';
 import { ScheduleHeader } from '@/src/components/scheduling/ScheduleHeader';
 import { Action, Choices, Feedback } from '@/src/components/scheduling/Workspace';
+import { FilterSelect } from '@/src/components/scheduling/FilterSelect';
 import { ProtectedScreen } from '@/src/phase2/access';
-import { businessDate, formatInstant } from '@/src/phase3/dates';
+import { addDays, businessDate, formatInstant } from '@/src/phase3/dates';
 import { useFocusedScheduleData, useScheduleClock, useSchedulingMutation } from '@/src/phase3/hooks';
 import { managementBranches } from '@/src/phase3/service';
 import { currentAttendanceMonth, formatAttendanceMonth, formatAttendanceTime, shiftMonth } from '@/src/phase4/history';
@@ -17,7 +18,9 @@ import { exportWorkbook } from './export';
 import { decideRequest, listRequests, loadLabels, loadTimesheet, respondToRequest } from './service';
 import { RequestImagePreview } from './RequestImagePreview';
 import { requestKinds, requestLabels, requestStatusLabel } from './requestPolicy';
-import { effectiveAttendanceTiming, excelTimesheet } from './timesheet';
+import { effectiveAttendanceTiming } from './timesheet';
+import { buildAttendanceWorkbook } from './attendanceWorkbook';
+import { listAttendanceCorrections } from './attendanceCorrections';
 
 import { Icon } from '@/src/hrm/UI';
 import { notificationRows } from '@/src/hrm/notificationRules';
@@ -27,13 +30,14 @@ import { RequestSelect } from './RequestFields';
 import { supplementalLabels, supplementalTitle } from './supplementalAttendance';
 import { listShiftNotifications, markShiftNotificationsRead } from '@/src/notifications/service';
 import { onShiftInboxChange } from '@/src/notifications/signals';
+import { announcementRoute } from '@/src/newsfeed/service';
 import { readClosingEvents } from './timesheetClosing';
 import { TimesheetClosingToolbar } from './TimesheetClosingToolbar';
 
-function Page({ title, children, root }: { title: string; children: ReactNode; root?: boolean }) {
+function Page({ title, children, root, embedded }: { title: string; children: ReactNode; root?: boolean; embedded?: boolean }) {
   return <SafeAreaView style={s.safe} edges={root ? ['top'] : ['top', 'bottom']}>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      {root ? <Text accessibilityRole="header" style={hrm.title}>{title}</Text> : <ScheduleHeader title={title} />}{children}
+      {!embedded && (root ? <Text accessibilityRole="header" style={hrm.title}>{title}</Text> : <ScheduleHeader title={title} />)}{children}
     </ScrollView>
   </SafeAreaView>;
 }
@@ -98,19 +102,22 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
     {data && !loading && !requests.length && !data.reminders.length && <View style={s.card}><Text style={s.muted}>{detailId ? 'Yêu cầu không khả dụng.'
       : notifications ? 'Chưa có thông báo.' : 'Chưa có yêu cầu phù hợp.'}</Text></View>}
     {!!data?.reminders.some(item => !item.read) && <Action onPress={() => void mutation.submit(
-      () => markShiftNotificationsRead(uid, data.reminders.map(item => item.id)), 'Đã đánh dấu thông báo ca làm là đã đọc.')}>
-      Đánh dấu thông báo ca làm là đã đọc
+      () => markShiftNotificationsRead(uid, data.reminders.map(item => item.id)), 'Đã đánh dấu thông báo là đã đọc.')}>
+      Đánh dấu thông báo là đã đọc
     </Action>}
     {data?.reminders.slice(0, limit).map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card}
       onPress={() => {
         void markShiftNotificationsRead(uid, [item.id]).catch(() => {});
-        if (item.type === 'CHECKOUT_MISSING') {
+        if (item.type === 'INTERNAL_ANNOUNCEMENT') {
+          router.push(announcementRoute(item.announcementId));
+        } else if (item.type === 'CHECKOUT_MISSING') {
           router.push({ pathname: '/supplemental-attendance', params: { scheduleId: item.scheduleId, checkout: '1' } });
         } else if (item.type === 'ATTENDANCE_CORRECTION' && item.correctionId) {
           router.push({ pathname: '/shift-details/[id]', params: { id: item.correctionId, correction: '1' } });
         } else router.push({ pathname: '/shift-details/[id]', params: { id: item.scheduleId } });
       }}>
-      <View style={hrm.row}><View style={hrm.iconTile}><Icon name={item.type === 'SHIFT_CHANGE' ? 'calendar-outline' : 'notifications-outline'} /></View>
+      <View style={hrm.row}><View style={hrm.iconTile}><Icon name={item.type === 'INTERNAL_ANNOUNCEMENT' ? 'megaphone-outline'
+        : item.type === 'SHIFT_CHANGE' ? 'calendar-outline' : 'notifications-outline'} /></View>
         <View style={hrm.grow}><Text style={s.title}>{item.title}</Text>
           <Text>{item.body}</Text>
           <Text style={s.muted}>{formatInstant(new Date(item.at).toISOString())} · {item.read ? 'Đã đọc' : 'Chưa đọc'}</Text>
@@ -182,7 +189,15 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
   </Page>;
 }
 
-export function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
+function TimesheetFilter({ label, value, options, onChange, disabled }: {
+  label: string; value: string; options: { id: string; label: string }[]; onChange: (value: string) => void; disabled?: boolean;
+}) {
+  return Platform.OS === 'web'
+    ? <FilterSelect label={label} value={value} options={options} disabled={disabled} prefix onChange={onChange} />
+    : <RequestSelect label={label} value={value} options={options} disabled={disabled} required onChange={onChange} />;
+}
+
+export function Timesheet({ uid, role, embedded }: { uid: string; role: AppRole; embedded?: boolean }) {
   const [month, setMonth] = useState(currentAttendanceMonth);
   const [department, setDepartment] = useState('');
   const departments = useFocusedScheduleData(listDepartments);
@@ -210,7 +225,15 @@ export function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
   async function download() {
     if (!result || !selected || (!selected.length && !emptyClosing) || exporting) return;
     setExporting(true); setExportError('');
-    try { await exportWorkbook(excelTimesheet(selected, { ...result.labels, departments: names }, result.events, emptyClosing), month); }
+    try {
+      const corrections = await listAttendanceCorrections({ start: month + '-01', end: addDays(shiftMonth(month, 1) + '-01', -1),
+        branchId: branch?.id, employeeId: personal ? uid : undefined });
+      const report = await buildAttendanceWorkbook({ period: { kind: 'month', value: month }, rows: selected, now,
+        labels: { ...result.labels, departments: names }, corrections, events: result.events, emptyClosing,
+        includesCorrection: item => item.work_date.startsWith(month + '-') && (!branch || item.branch_id === branch.id)
+          && (!personal || item.employee_id === uid) && matchesDepartment(department, item.department_id_snapshot) });
+      await exportWorkbook(report.bytes, report.filename);
+    }
     catch { setExportError('Không thể xuất bảng công trên thiết bị này.'); }
     finally { setExporting(false); }
   }
@@ -262,7 +285,7 @@ export function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
     { label: 'Thiếu giờ ra', value: totals.missing + ' ca' },
     { label: 'Vắng mặt', value: totals.absent + ' ca' },
   ];
-  return <Page title="Tổng hợp công theo tháng">
+  return <Page title="Tổng hợp công theo tháng" embedded={embedded}>
     {role === 'MANAGER' && <View style={s.actions}>
       <Action kind={personal ? 'primary' : 'secondary'} onPress={() => { setLimit(30); setPersonal(true); }}>Cá nhân</Action>
       <Action kind={!personal ? 'primary' : 'secondary'} onPress={() => { setLimit(30); setPersonal(false); }}>Chi nhánh</Action>
@@ -272,22 +295,22 @@ export function Timesheet({ uid, role }: { uid: string; role: AppRole }) {
       <Action onPress={() => move(1)} disabled={month >= currentAttendanceMonth()}>Tháng sau</Action>
     </View>
     <View style={s.actions}>
-      <RequestSelect label="Tháng tính công" required value={monthValue}
+      <TimesheetFilter label="Tháng tính công" value={monthValue}
         options={Array.from({ length: yearValue === latestYear ? Number(latestMonth) : 12 }, (_, index) => {
           const id = String(index + 1).padStart(2, '0');
           return { id, label: id };
         })} onChange={value => selectMonth(yearValue + '-' + value)} />
-      <RequestSelect label="Năm tính công" required value={yearValue}
+      <TimesheetFilter label="Năm tính công" value={yearValue}
         options={years.map(id => ({ id, label: id }))}
         onChange={value => selectMonth(value + '-' + (value === latestYear && monthValue > latestMonth ? latestMonth : monthValue))} />
     </View>
-    {!personal && <RequestSelect label="Chi nhánh" required value={branch?.id ?? ''} disabled={branches.loading}
+    {!personal && <TimesheetFilter label="Chi nhánh" value={branch?.id ?? ''} disabled={branches.loading}
       options={(branches.data ?? []).map(item => ({ id: item.id, label: item.name }))}
       onChange={id => { setBranch(id); setLimit(30); setExportError(''); }} />}
     {branch && <TimesheetClosingToolbar key={branch.id + month} month={month} branch={branch.id} branchName={branch.name}
       admin={role === 'ADMIN'} rows={result?.rows ?? []} events={result?.events ?? []}
       ready={!!result && !loading} canCloseMonth={month < currentAttendanceMonth()} refresh={refresh} />}
-    <Choices label="Bộ phận lúc phân ca" selected={[department]} options={departmentFilters(departments.data ?? [])}
+    <Choices anchored label="Bộ phận lúc phân ca" selected={[department]} options={departmentFilters(departments.data ?? [])}
       onSelect={id => { setDepartment(id); setLimit(30); }} />
     <View style={s.actions}>
       <Action disabled={loading} onPress={() => { void refresh(); void departments.refresh(); }}>Làm mới</Action>

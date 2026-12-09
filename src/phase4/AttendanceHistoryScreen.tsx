@@ -36,16 +36,16 @@ export function AttendanceHistoryFilters({ role, rows, filters, supplementalLabe
   const supplementalPeople = supplementalLabels.filter(row => !filters.branchId || row.branch_id === filters.branchId);
   return <View style={s.filters}>
     {canFilterPeople(role) && <>
-      <View style={s.filter}><Choices label="Chi nhánh" searchable selected={[filters.branchId]}
+      <View style={s.filter}><Choices anchored label="Chi nhánh" searchable selected={[filters.branchId]}
         options={[all('Tất cả chi nhánh'), ...historyOptions([...rows, ...supplementalLabels], 'branch')]}
         onSelect={(branchId) => onChange({ ...filters, branchId, employeeId: '' })} /></View>
-      <View style={s.filter}><Choices label="Nhân viên" searchable selected={[filters.employeeId]}
+      <View style={s.filter}><Choices anchored label="Nhân viên" searchable selected={[filters.employeeId]}
         options={[all('Tất cả nhân viên'), ...historyOptions([...branchRows, ...supplementalPeople], 'employee')]}
         onSelect={(employeeId) => onChange({ ...filters, employeeId })} /></View>
     </>}
-    <View style={s.filter}><Choices label="Bộ phận lúc phân ca" selected={[filters.departmentId ?? '']}
+    <View style={s.filter}><Choices anchored label="Bộ phận lúc phân ca" selected={[filters.departmentId ?? '']}
       options={departmentFilters(departments)} onSelect={departmentId => onChange({ ...filters, departmentId, employeeId: '' })} /></View>
-    <View style={s.filter}><Choices label="Trạng thái" selected={[filters.state]}
+    <View style={s.filter}><Choices anchored label="Trạng thái" selected={[filters.state]}
       options={[all('Tất cả trạng thái'), ...attendanceStates.map((id) => ({ id, label: stateLabels[id] }))]}
       onSelect={(id) => onChange({ ...filters, state: attendanceStates.find((state) => state === id) ?? '' })} /></View>
   </View>;

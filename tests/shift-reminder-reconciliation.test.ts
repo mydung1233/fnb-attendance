@@ -46,7 +46,7 @@ function fixtures({ sessions = [] as { schedule_id: string }[], requests = [] as
     const result = Promise.resolve({ data: rows[name], error: null });
     const query = { then: result.then.bind(result), eq: () => query, in: () => query, order: () => query,
       limit: () => query, not: () => query, select: () => query, returns: () => result,
-      is: () => query, gte: () => query, range: () => query,
+      is: () => query, neq: () => query, gte: () => query, range: () => query,
       maybeSingle: () => result, upsert: () => result };
     return query;
   });
@@ -108,7 +108,8 @@ it('removes previously authenticated reminders when switching accounts and persi
   await synchronize();
   jest.setSystemTime(now + 30 * 60_000);
   await synchronize();
-  const [item] = await listShiftNotifications('employee');
+  const item = (await listShiftNotifications('employee')).find(row => row.type === 'SHIFT_REMINDER');
+  if (!item || !('scheduleId' in item)) throw new Error('Expected a shift reminder in the inbox');
   expect(item).toMatchObject({ read: false, scheduleId: schedule.id });
   expect(mockPending.has(localIdentifier(item))).toBe(true);
   await markShiftNotificationsRead('employee', [item.id]);
@@ -122,7 +123,7 @@ it('removes previously authenticated reminders when switching accounts and persi
 it('cancels all three pending checkout reminders when a checkout synchronizes', async () => {
   const checkout = { schedule_id: schedule.id, state: 'OPEN', checked_in_at: '2026-12-09T20:00:00+07:00',
     checked_out_at: null, checkout_deadline_at: '2026-12-10T09:00:00+07:00',
-    schedule: { ...schedule, work_date: '2026-12-09', branch: { name: 'Chi nhánh A' } } };
+    schedule: { ...schedule, work_date: '2026-12-09', scheduled_end_at: schedule.scheduled_end_at, branch: { name: 'Chi nhánh A' } } };
   fixtures({ sessions: [checkout] });
   await synchronize();
   expect([...mockPending.values()].map(item => item.type)).toEqual(['CHECKOUT_END', 'CHECKOUT_DEADLINE', 'CHECKOUT_MISSING']);

@@ -1,13 +1,16 @@
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { isAvailableAsync, shareAsync } from 'expo-sharing';
+import { workbookMime } from './attendanceWorkbook';
 
-export async function exportWorkbook(xml: string, month: string) {
-  if (!await isAvailableAsync()) throw new Error('Sharing unavailable');
-  const file = new File(Paths.cache, `bang-cong-${month}-${Date.now()}.xml`);
-  file.write(xml);
+export async function exportWorkbook(bytes: Uint8Array, filename: string) {
+  if (!await isAvailableAsync()) throw new Error('Thiết bị này không hỗ trợ chia sẻ tệp Excel.');
+  const folder = new Directory(Paths.cache, `attendance-export-${Date.now()}`);
   try {
-    await shareAsync(file.uri, { mimeType: 'application/xml', UTI: 'public.xml', dialogTitle: 'Chia sẻ bảng công Excel' });
+    folder.create();
+    const file = new File(folder, filename);
+    file.write(bytes);
+    await shareAsync(file.uri, { mimeType: workbookMime, UTI: 'org.openxmlformats.spreadsheetml.sheet', dialogTitle: 'Chia sẻ bảng công Excel' });
   } finally {
-    file.delete();
+    try { if (folder.exists) folder.delete(); } catch { /* Cache cleanup must not mask the export result. */ }
   }
 }

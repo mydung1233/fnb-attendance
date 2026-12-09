@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { router } from 'expo-router';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSession } from '@/src/auth/SessionProvider';
+import { unreadNewsCount } from '@/src/newsfeed/service';
 import { supabase } from '@/src/lib/supabase';
 import { ProtectedScreen } from '@/src/phase2/access';
 import { listEmployees } from '@/src/phase2/service';
@@ -21,7 +22,7 @@ const quickLinks: Entry[] = [
   { label: 'Lịch làm việc', href: '/my-schedule', icon: 'calendar-outline' },
   { label: 'Yêu cầu', href: '/requests', icon: 'document-text-outline' },
   { label: 'Hiệu quả làm việc', href: '/timesheet', icon: 'stats-chart-outline' },
-  { label: 'Thông báo', href: '/notifications', icon: 'notifications-outline' },
+  { label: 'Bảng tin nội bộ', href: '/newsfeed', icon: 'megaphone-outline' },
 ];
 const adminLinks: Entry[] = [
   { label: 'Nhân viên', href: '/employees', icon: 'people-outline' },
@@ -73,6 +74,9 @@ function Home({ uid, name, role }: { uid: string; name: string; role: 'EMPLOYEE'
   const personal = role !== 'ADMIN';
   const { width } = useWindowDimensions();
   const desktop = width >= 1040;
+  const { data: unreadNews } = useFocusedScheduleData(useCallback(
+    () => personal ? unreadNewsCount().catch(() => undefined) : Promise.resolve(undefined), [personal],
+  ));
   const { data, loading, error, refresh } = useFocusedScheduleData(useCallback(async () => {
     if (!personal) return null;
     const [cards, employee] = await Promise.all([listPersonalSummary(uid, today), listEmployees({ userId: uid })]);
@@ -90,7 +94,8 @@ function Home({ uid, name, role }: { uid: string; name: string; role: 'EMPLOYEE'
       <Text style={s.heroMeta}>{work || roleNames[role]}</Text>
     </View>
     {personal && <DashboardAttendanceCard uid={uid} date={today} now={now} />}
-    <View style={s.grid}>{(personal ? quickLinks : adminLinks).map(entry => <EntryTile key={entry.label} entry={entry} desktop={desktop} />)}</View>
+    <View style={s.grid}>{(personal ? quickLinks : adminLinks).map(entry => <EntryTile key={entry.label} entry={entry} desktop={desktop}
+      subtitle={entry.href === '/newsfeed' && unreadNews != null ? `${unreadNews} chưa đọc` : undefined} />)}</View>
     {personal && <View style={desktop ? s.split : s.section}>
       <View style={[s.section, desktop && s.grow]}>
         <Text style={s.subtitle}>{summary?.current ? 'Ca hiện tại' : 'Ca tiếp theo'}</Text>

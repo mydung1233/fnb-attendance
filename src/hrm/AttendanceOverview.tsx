@@ -3,31 +3,34 @@ import { router } from 'expo-router';
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
-import { departmentFilters, listDepartments } from '@/src/phase2/departments';
+import { departmentFilters, listDepartments, matchesDepartment } from '@/src/phase2/departments';
 import { ProtectedScreen } from '@/src/phase2/access';
 import type { Branch } from '@/src/phase2/types';
 import { ScheduleForm } from '@/src/components/scheduling/ScheduleForm';
 import { ScheduleHeader } from '@/src/components/scheduling/ScheduleHeader';
 import { Feedback } from '@/src/components/scheduling/Workspace';
+import { FilterPopover } from '@/src/components/scheduling/FilterPopover';
+import { FilterSelect } from '@/src/components/scheduling/FilterSelect';
+import { WeekPicker } from '@/src/components/scheduling/WeekPicker';
 import { addDays, businessDate, displayDay, formatInstant, weekStart } from '@/src/phase3/dates';
 import { useFocusedScheduleData, useScheduleClock, useSchedulingMutation } from '@/src/phase3/hooks';
 import { cancelSchedule, createSchedule, managementBranches, protectedScheduleIds, schedulingEmployees } from '@/src/phase3/service';
 import { exportWorkbook } from '@/src/phase5/export';
-import { RequestPicker } from '@/src/phase5/RequestPicker';
 import { AttendanceCorrectionForm, AttendanceCorrectionHistory, type CorrectionContext } from '@/src/phase5/AttendanceCorrectionPanel';
-import { listCorrectionBranchAssignments } from '@/src/phase5/attendanceCorrections';
+import { listAttendanceCorrections, listCorrectionBranchAssignments } from '@/src/phase5/attendanceCorrections';
+import { buildAttendanceWorkbook } from '@/src/phase5/attendanceWorkbook';
 import { readClosingEvents } from '@/src/phase5/timesheetClosing';
 import { Timesheet } from '@/src/phase5/BusinessScreen';
 import { loadLabels, loadTimesheetRange } from '@/src/phase5/service';
-import { excelTimesheet, periodCreditMinutes, type Labels, type TimesheetRow } from '@/src/phase5/timesheet';
+import { periodCreditMinutes, type Labels, type TimesheetRow } from '@/src/phase5/timesheet';
 import { supplementalLabels } from '@/src/phase5/supplementalAttendance';
 import { attendanceWeekStyles as s } from '@/src/styles/attendanceWeek.styles';
+import { desktopMinWidth } from '@/src/styles/workspace.styles';
 import { attendanceActions, attendanceBlock, attendanceDays, attendanceEmployees, attendanceIcons, attendanceStates, workingPeriod } from './attendanceWeek';
 import { AttendanceGridViewport, stickyEmployee, stickyHeader } from './AttendanceGridViewport';
 import { Icon, type IconName } from './UI';
 
 type Role = 'ADMIN' | 'MANAGER';
-type Choice = { id: string; label: string };
 type Detail = { row: TimesheetRow; name: string; code: string; employeeRole?: 'ADMIN' | 'MANAGER' | 'EMPLOYEE' };
 type Assignment = { employee: string; branch: Branch; date: string };
 const allBranches = '*';
@@ -49,13 +52,13 @@ function Button({ label, icon, onPress, primary, danger, disabled, iconOnly }: {
   </Pressable>;
 }
 
-function Dialog({ title, close, desktop, legend, children }: {
-  title: string; close: () => void; desktop: boolean; legend?: boolean; children: ReactNode;
+function Dialog({ title, close, desktop, children }: {
+  title: string; close: () => void; desktop: boolean; children: ReactNode;
 }) {
   return <Modal visible transparent animationType="fade" onRequestClose={close}>
-    <SafeAreaView style={[s.overlay, legend && s.legendOverlay]}>
+    <SafeAreaView style={s.overlay}>
       <Pressable style={s.outside} accessibilityRole="button" accessibilityLabel="Đóng hộp thoại" onPress={close} />
-      <View accessibilityViewIsModal style={[s.dialog, legend ? s.legend : !desktop && s.phoneDialog]}>
+      <View accessibilityViewIsModal style={[s.dialog, !desktop && s.phoneDialog]}>
         <View style={s.dialogHeader}>
           <Text accessibilityRole="header" style={s.dialogTitle}>{title}</Text>
           <Button label="Đóng" icon="close-outline" onPress={close} iconOnly />
@@ -64,23 +67,6 @@ function Dialog({ title, close, desktop, legend, children }: {
       </View>
     </SafeAreaView>
   </Modal>;
-}
-
-function ChoiceButton({ label, value, options, desktop, onChange }: {
-  label: string; value: string; options: Choice[]; desktop: boolean; onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return <>
-    <Button label={`${label}: ${options.find(option => option.id === value)?.label ?? 'Chọn'}`}
-      icon="chevron-down-outline" onPress={() => setOpen(true)} />
-    {open && <Dialog title={label} desktop={desktop} legend close={() => setOpen(false)}>
-      <ScrollView contentContainerStyle={s.dialogBody}>
-        {options.map(option => <Button key={option.id} label={option.label} primary={value === option.id} onPress={() => {
-          onChange(option.id); setOpen(false);
-        }} />)}
-      </ScrollView>
-    </Dialog>}
-  </>;
 }
 
 function Block({ row, now, open }: { row: TimesheetRow; now: number; open: () => void }) {
@@ -205,7 +191,6 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
   const [assignment, setAssignment] = useState<Assignment>();
   const [cellChoice, setCellChoice] = useState<{ assignment?: Assignment; correction: CorrectionContext }>();
   const [correction, setCorrection] = useState<CorrectionContext>();
-  const [legend, setLegend] = useState(false);
   const [exportError, setExportError] = useState('');
   const [gridWidth, setGridWidth] = useState(0);
   const scope = useFocusedScheduleData(useCallback(() => managementBranches(role), [role]));
@@ -246,29 +231,55 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
     try {
       const rows = people.flatMap(item => item.rows);
       const months = new Set(rows.flatMap(row => row.closing ? [row.closing.month] : []));
-      const events = (await Promise.all([...months].map(month => readClosingEvents(month)))).flat();
-      await exportWorkbook(excelTimesheet(rows,
-        { ...data.labels, departments: new Map(departments.data?.map(item => [item.id, item.name])) }, events), monday);
+      const [events, corrections] = await Promise.all([
+        Promise.all([...months].map(month => readClosingEvents(month))),
+        listAttendanceCorrections({ start: monday, end: sunday, branchId: selected === allBranches ? undefined : selected }),
+      ]);
+      const employeeCodes = new Map(data.directory.map(item => [item.user_id, item.employee_code]));
+      const employeeNames = new Map([...data.labels.employees, ...data.directory.map(item =>
+        [item.user_id, item.full_name || item.employee_code] as const)]);
+      const query = search.trim().toLocaleLowerCase('vi');
+      const report = await buildAttendanceWorkbook({ period: { kind: 'week', value: monday }, rows, now,
+        labels: { ...data.labels, employees: employeeNames, employeeCodes, departments: new Map(departments.data?.map(item => [item.id, item.name])) },
+        events: events.flat(), corrections, includesCorrection: item => item.work_date >= monday && item.work_date <= sunday
+          && (selected === allBranches || item.branch_id === selected)
+          && matchesDepartment(department, item.department_id_snapshot)
+          && `${employeeNames.get(item.employee_id) ?? ''} ${employeeCodes.get(item.employee_id) ?? ''}`.toLocaleLowerCase('vi').includes(query) });
+      await exportWorkbook(report.bytes, report.filename);
     }
     catch { setExportError('Không thể xuất bảng chấm công.'); }
   }
 
   return <>
-    <View style={s.toolbar}>
-      <Button label="Tuần trước" icon="chevron-back-outline" iconOnly onPress={() => openWeek(addDays(monday, -7))} />
-      <RequestPicker label="Chọn tuần" mode="date" value={monday} fallback={today} onChange={openWeek} />
-      <Button label="Tuần sau" icon="chevron-forward-outline" iconOnly onPress={() => openWeek(addDays(monday, 7))} />
-      <Button label="Tuần này" onPress={() => setPicked(undefined)} />
-      <ChoiceButton label="Chi nhánh" value={selected ?? ''} desktop={desktop} options={[
+    <View style={s.filters}>
+      <View style={s.weekControls}>
+        <Button label="Tuần trước" icon="chevron-back-outline" iconOnly onPress={() => openWeek(addDays(monday, -7))} />
+        <WeekPicker monday={monday} today={today} onChange={openWeek} />
+        <Button label="Tuần sau" icon="chevron-forward-outline" iconOnly onPress={() => openWeek(addDays(monday, 7))} />
+      </View>
+      <Button label="Tuần này" onPress={() => { openWeek(today); setPicked(undefined); }} />
+      <FilterSelect label="Chi nhánh" value={selected} prefix options={[
         ...(role === 'ADMIN' ? [{ id: allBranches, label: 'Tất cả' }] : []),
         ...allowed.map(item => ({ id: item.id, label: item.name })),
       ]} onChange={setBranch} />
-      <ChoiceButton label="Bộ phận" value={department} desktop={desktop} options={departmentFilters(departments.data ?? [])} onChange={setDepartment} />
-      <TextInput accessibilityLabel="Tìm nhân viên" placeholder="Tên hoặc mã nhân viên" placeholderTextColor="#526678"
-        style={[s.control, s.search]} value={draft} onChangeText={setDraft} onSubmitEditing={() => setSearch(draft)} />
-      <Button label="Lọc" icon="filter-outline" primary onPress={() => setSearch(draft)} />
-      <Button label="Excel" icon="download-outline" disabled={!data || !people.some(item => item.rows.length)} onPress={() => void exportWeek()} />
-      <Button label="Chú thích" icon="information-circle-outline" onPress={() => setLegend(true)} />
+      <FilterSelect label="Bộ phận" value={department} prefix options={departmentFilters(departments.data ?? [])} onChange={setDepartment} />
+      <View style={s.searchControls}>
+        <TextInput accessibilityLabel="Tìm nhân viên" placeholder="Tên hoặc mã nhân viên" placeholderTextColor="#526678"
+          style={[s.control, s.search]} value={draft} onChangeText={setDraft} onSubmitEditing={() => setSearch(draft)} />
+        <Button label="Lọc" icon="filter-outline" primary onPress={() => setSearch(draft)} />
+        <Button label="Excel" icon="download-outline" disabled={!data || !people.some(item => item.rows.length)} onPress={() => void exportWeek()} />
+      </View>
+      <View style={s.legendControl}><FilterPopover label="Chú thích" caption="Chú thích" minWidth={220}>
+        {() => <View style={s.legendBody}>
+          <Text style={s.legendHeading}>Trạng thái</Text>
+          {Object.values(attendanceStates).map(item => <View key={item.label} style={s.legendItem}>
+            <Text style={[s.badge, { backgroundColor: item.backgroundColor, color: item.color }]}>{item.label}</Text>
+          </View>)}
+          <Text style={s.legendHeading}>Biểu tượng</Text>
+          {attendanceIcons.map(item => <View key={item.name} style={s.legendItem}><Icon name={item.name} size={16} />
+            <Text style={s.text}>{item.label}</Text></View>)}
+        </View>}
+      </FilterPopover></View>
     </View>
     <Feedback error={scope.error || result.error || departments.error || exportError || mutation.error} loading={scope.loading || result.loading} success={mutation.success} />
     {(scope.error || result.error || departments.error) && <Button label="Tải lại" onPress={() => {
@@ -301,7 +312,7 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
                   !blocks.some(row => row.assignment) && (record.role === 'EMPLOYEE' || role === 'ADMIN' && record.role === 'MANAGER')
                   ? { employee: person.id, name: person.name, code: person.code, department: record.department_name ?? 'Chưa ghi nhận',
                     branch: historicalBranch.id, branchName: historicalBranch.name, date: day } : undefined;
-                return <View key={day} style={[s.cell, cellDay]}>
+                return <View key={day} style={[s.cell, cellDay, day === today && s.todayCell]}>
                   {blocks.map(row => <Block key={row.requestId ?? row.schedule.id} row={row} now={now}
                     open={() => setDetails({ row, name: person.name, code: person.code, employeeRole: record?.role })} />)}
                   {(planned || context) && <Pressable accessibilityRole="button"
@@ -320,17 +331,6 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
         </View>
       </AttendanceGridViewport>
     </View>
-    {legend && <Dialog title="Chú thích" close={() => setLegend(false)} desktop={desktop} legend>
-      <View style={s.dialogBody}>
-        <Text style={s.legendHeading}>TRẠNG THÁI</Text>
-        {Object.values(attendanceStates).map(item => <View key={item.label} style={s.legendItem}>
-          <Text style={[s.badge, { backgroundColor: item.backgroundColor, color: item.color }]}>{item.label}</Text>
-        </View>)}
-        <Text style={s.legendHeading}>BIỂU TƯỢNG</Text>
-        {attendanceIcons.map(item => <View key={item.name} style={s.legendItem}><Icon name={item.name} size={16} />
-          <Text style={s.text}>{item.label}</Text></View>)}
-      </View>
-    </Dialog>}
     {details && currentDetails && data && <AttendanceDetails key={currentDetails.schedule.id} detail={{ ...details, row: currentDetails }}
       labels={{ ...data.labels, departments: new Map(departments.data?.map(item => [item.id, item.name])) }}
       now={now} uid={uid} role={role} protectedIds={data.protectedIds} desktop={desktop} close={() => setDetails(undefined)} refresh={result.refresh} />}
@@ -368,15 +368,15 @@ function canCancelSoon(row: TimesheetRow, today: string) {
 function Overview({ uid, role }: { uid: string; role: Role }) {
   const [monthly, setMonthly] = useState(false);
   const { width } = useWindowDimensions();
-  const desktop = Platform.OS === 'web' && width >= 990;
+  const desktop = Platform.OS === 'web' && width >= desktopMinWidth;
   return <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
     <View style={s.page}>
-      <ScheduleHeader title="Bảng chấm công" />
+      {!desktop && <ScheduleHeader title="Bảng chấm công" />}
       <View style={s.toolbar}>
         <Button label="Bảng chấm công theo tuần" primary={!monthly} onPress={() => setMonthly(false)} />
         <Button label="Tổng hợp công theo tháng" primary={monthly} onPress={() => setMonthly(true)} />
       </View>
-      {monthly ? <Timesheet uid={uid} role={role} /> : <Week uid={uid} role={role} desktop={desktop} />}
+      {monthly ? <Timesheet uid={uid} role={role} embedded /> : <Week uid={uid} role={role} desktop={desktop} />}
     </View>
   </SafeAreaView>;
 }

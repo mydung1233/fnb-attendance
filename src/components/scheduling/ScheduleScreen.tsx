@@ -169,11 +169,11 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
   const canCreate = branch.is_active && !loading && !!current && !mutation.pending;
   const employeeIds = new Set(employees.map(employee => employee.id));
   const employeeFilters = <>
-    <Choices label="Bộ phận" selected={[department]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
-    <Choices label="Loại hình làm việc" selected={[employment]} onSelect={setEmployment} options={[
+    <Choices anchored label="Bộ phận" selected={[department]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
+    <Choices anchored label="Loại hình làm việc" selected={[employment]} onSelect={setEmployment} options={[
       { id: '', label: 'Tất cả' }, { id: 'FULL_TIME', label: 'Toàn thời gian' }, { id: 'PART_TIME', label: 'Bán thời gian' },
     ]} />
-    <Choices label="Vai trò" selected={[employeeRole]} onSelect={setEmployeeRole} options={[
+    <Choices anchored label="Vai trò" selected={[employeeRole]} onSelect={setEmployeeRole} options={[
       { id: '', label: 'Tất cả' }, { id: 'EMPLOYEE', label: 'Nhân viên' }, { id: 'MANAGER', label: 'Quản lý' },
     ]} />
   </>;
@@ -249,7 +249,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
       <View style={s.header}>
         <IconAction label="Theo ca làm" glyph="◷" selected={mode === 'shift'} onPress={() => setMode('shift')} />
         <IconAction label="Theo nhân viên" glyph="♙" selected={mode === 'employee'} onPress={() => setMode('employee')} />
-        <View style={s.grow}>{isAdmin ? <Choices compact label="Chi nhánh" options={branches.map(branchOption)} selected={[branchId]} onSelect={selectBranch} /> :
+        <View style={s.grow}>{isAdmin ? <Choices anchored compact label="Chi nhánh" options={branches.map(branchOption)} selected={[branchId]} onSelect={selectBranch} /> :
           <Text style={s.strong}>{branch.name}</Text>}</View>
       </View>
       <CompactDays days={days} date={date} today={businessDate(new Date(now))} onDate={setDate} />
@@ -261,7 +261,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
       </View>
       {filters && <View style={s.mobileCard}>
         <Field label="Tìm theo tên hoặc mã nhân viên" value={search} onChange={setSearch} />
-        <Choices label="Trạng thái lịch" selected={[status]} onSelect={setStatus} options={statusOptions} />
+        <Choices anchored label="Trạng thái lịch" selected={[status]} onSelect={setStatus} options={statusOptions} />
         {employeeFilters}
         <Link href="./shifts" style={s.accent}>Quản lý ca làm</Link>
       </View>}
@@ -295,7 +295,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
       </View>
       <View style={w.toolbar}>
         <View style={w.filter}><Field label="Tìm theo tên hoặc mã nhân viên" value={search} onChange={setSearch} /></View>
-        <Choices label="Trạng thái lịch" selected={[status]} onSelect={setStatus} options={statusOptions} />
+        <Choices anchored label="Trạng thái lịch" selected={[status]} onSelect={setStatus} options={statusOptions} />
         {employeeFilters}
       </View>
       {current && <>

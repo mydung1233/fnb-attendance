@@ -10,6 +10,7 @@ import { managementBranches } from '@/src/phase3/service';
 import { scopedBranchId } from '@/src/phase3/validation';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
 import { ScheduleHeader } from './ScheduleHeader';
+import { FilterSelect } from './FilterSelect';
 
 export type Option = { id: string; label: string };
 export const branchOption = (branch: Branch): Option => ({ id: branch.id, label: `${branch.name}${branch.is_active ? '' : ' (Ngừng hoạt động)'}` });
@@ -32,14 +33,19 @@ export function Field({ label, value, onChange, placeholder, multiline }: {
   </View>;
 }
 
-export function Choices({ label, options, selected, onSelect, searchable = false, multiple = false, emptyText = 'Chưa có lựa chọn', compact = false }: {
+export function Choices({ label, options, selected, onSelect, searchable = false, multiple = false, emptyText = 'Chưa có lựa chọn',
+  compact = false, anchored = false }: {
   label: string; options: Option[]; selected: string[]; onSelect: (id: string) => void;
-  searchable?: boolean; multiple?: boolean; emptyText?: string; compact?: boolean;
+  searchable?: boolean; multiple?: boolean; emptyText?: string; compact?: boolean; anchored?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const chosen = options.find(({ id }) => id === selected[0])?.label;
   const visible = options.filter(({ label }) => label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  if (anchored && Platform.OS === 'web' && !multiple) return <View style={s.field}>
+    {!compact && <Text style={s.strong}>{label}</Text>}
+    <FilterSelect label={label} options={options} value={selected[0]} searchable={searchable} emptyText={emptyText} onChange={onSelect} />
+  </View>;
   return <View style={s.field}>
     {!compact && <Text style={s.strong}>{label}</Text>}
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }}
@@ -91,7 +97,7 @@ function BranchWorkspace({ title, compact, initialBranch, children }: { title: s
         </>}
         <Feedback error={error} loading={loading && !data} />
         {branch ? <>
-          {!compact && (role === 'ADMIN' ? <Choices label="Chi nhánh" options={allowed.map(branchOption)} selected={[branch.id]} onSelect={setSelection} /> :
+          {!compact && (role === 'ADMIN' ? <Choices anchored label="Chi nhánh" options={allowed.map(branchOption)} selected={[branch.id]} onSelect={setSelection} /> :
             <Text style={s.subtitle}>{branch.name}</Text>)}
           {children({ branch, branches: allowed, isAdmin: role === 'ADMIN', reloadScope: refresh, selectBranch: setSelection })}
         </> : !loading && <>

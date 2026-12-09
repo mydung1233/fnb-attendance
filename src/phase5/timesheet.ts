@@ -1,11 +1,10 @@
 import type { AttendanceState, AttendanceRow } from '@/src/phase4/history';
-import { formatInstant } from '@/src/phase3/dates';
 import type { WorkSchedule } from '@/src/phase3/types';
 import type { RequestKind } from './requestPolicy';
 import type { SupplementalType } from './supplementalAttendance';
 import { checkoutCorrection, checkoutSupplementLabels, missedCheckout } from '@/src/phase4/checkout';
 import type { AttendanceCorrection } from './attendanceCorrections';
-import type { ClosingEvent, ClosingStatus, FinalizedRow } from './timesheetClosing';
+import type { ClosingStatus, FinalizedRow } from './timesheetClosing';
 
 export const correctionSource = (role: AttendanceCorrection['actor_role']) =>
   role === 'ADMIN' ? 'Quản trị viên bổ sung công' : 'Quản lý bổ sung công';
@@ -173,41 +172,4 @@ export function effectiveAttendanceTiming(row: TimesheetRow) {
     missingOut: !end && session?.state === 'MISSING_CHECKOUT',
   };
 }
-export type Labels = { branches: Map<string, string>; employees: Map<string, string>; departments?: Map<string, string> };
-const xml = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/gu, '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-export function excelTimesheet(rows: TimesheetRow[], labels: Labels, events: ClosingEvent[] = [], emptyClosing?: ClosingEvent) {
-  const rowXml = (values: (string | number)[]) => '<Row>' + values.map(value => typeof value === 'number'
-    ? `<Cell><Data ss:Type="Number">${value}</Data></Cell>`
-    : `<Cell><Data ss:Type="String">${xml(value)}</Data></Cell>`).join('') + '</Row>';
-  return '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>'
-    + '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
-    + '<Worksheet ss:Name="Bảng công"><Table>'
-    + rowXml(['Ngày ca', 'Nhân viên', 'Chi nhánh', 'Bộ phận lúc phân ca', 'Ca', 'Giờ vào (VN)', 'Giờ ra (VN)',
-      'Giờ chấm công vào thực tế', 'Giờ chấm công ra thực tế', 'Giờ chấm công gốc (phút)', 'Giờ công theo lịch (phút)',
-      'Giờ công bổ sung được duyệt (phút)', 'Giờ công điều chỉnh (phút)', 'Giờ làm thêm được duyệt (phút)', 'Tổng giờ công được ghi nhận (phút)', 'Nguồn ghi nhận', 'Trạng thái',
-      'Kỳ tính công', 'Trạng thái chốt', 'Thời điểm chốt', 'Người chốt', 'Phiên bản chốt'])
-    + rows.map(({ schedule, start, end, session, originalMinutes, scheduledMinutes, supplementalMinutes, adjustedMinutes, overtimeMinutes, minutes, source, status, closing }) => {
-      const event = closing ? events.find(item => item.action === 'CLOSE' && item.branch_id === schedule.branch_id
-        && item.month === closing.month && item.version === closing.version) : undefined;
-      return rowXml([
-      schedule.work_date, labels.employees.get(schedule.employee_id) ?? schedule.employee_id,
-      labels.branches.get(schedule.branch_id) ?? schedule.branch_id,
-      labels.departments?.get(schedule.department_id_snapshot ?? '') ?? 'Chưa ghi nhận', schedule.shift_name_snapshot,
-      start ? formatInstant(start) : '', end ? formatInstant(end) : '',
-      session?.checked_in_at ? formatInstant(session.checked_in_at) : '',
-      session?.checked_out_at ? formatInstant(session.checked_out_at) : '',
-      originalMinutes, scheduledMinutes, supplementalMinutes, adjustedMinutes, overtimeMinutes, minutes, source, status,
-      schedule.work_date.slice(0, 7), closing ? 'Đã chốt công' : 'Tạm tính',
-      event ? formatInstant(event.occurred_at) : '', event ? event.actor_name ?? event.actor_id : '', closing?.version ?? '',
-    ]);
-    }).join('') + '</Table></Worksheet>'
-    + (emptyClosing ? '<Worksheet ss:Name="Thông tin chốt"><Table>'
-      + rowXml(['Kỳ tính công', 'Chi nhánh', 'Trạng thái chốt', 'Thời điểm chốt', 'Người chốt', 'Phiên bản chốt',
-        'Giờ công theo lịch (phút)', 'Giờ bổ sung (phút)', 'Giờ làm thêm (phút)', 'Tổng giờ công (phút)'])
-      + rowXml([emptyClosing.month.slice(0, 7), labels.branches.get(emptyClosing.branch_id) ?? emptyClosing.branch_id,
-        'Đã chốt công', formatInstant(emptyClosing.occurred_at), emptyClosing.actor_name ?? emptyClosing.actor_id,
-        emptyClosing.version, 0, 0, 0, emptyClosing.credited_minutes])
-      + '</Table></Worksheet>' : '') + '</Workbook>';
-}
+export type Labels = { branches: Map<string, string>; employees: Map<string, string>; departments?: Map<string, string>; employeeCodes?: Map<string, string> };

@@ -193,13 +193,17 @@ export async function loadLabels() {
   const branches = await listBranches();
   if (branches.error) throw branches.error;
   const employees = new Map<string, string>();
+  const employeeCodes = new Map<string, string>();
   for (let offset = 0; ; offset += 100) {
     const result = await listEmployees({}, { start: offset, end: offset + 99 });
     if (result.error) throw result.error;
-    for (const row of result.data ?? []) employees.set(row.user_id, row.full_name || row.employee_code);
+    for (const row of result.data ?? []) {
+      employees.set(row.user_id, row.full_name || row.employee_code);
+      employeeCodes.set(row.user_id, row.employee_code);
+    }
     if ((result.data?.length ?? 0) < 100) break;
   }
-  return { employees, branches: new Map(branches.data.map(row => [row.id, row.name])) };
+  return { employees, employeeCodes, branches: new Map(branches.data.map(row => [row.id, row.name])) };
 }
 
 export async function readSupplementalShift(id: string) {

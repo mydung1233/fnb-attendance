@@ -6,6 +6,8 @@ import { buildTimesheet } from '@/src/phase5/timesheet';
 import Dashboard from '@/app/dashboard';
 import { PersonalScheduleScreen } from '@/src/components/scheduling/PersonalScheduleScreen';
 import { ScheduleScreen } from '@/src/components/scheduling/ScheduleScreen';
+import { FilterPopover as WebFilterPopover } from '@/src/components/scheduling/FilterPopover.web';
+import { isoWeek } from '@/src/phase3/dates';
 import type { AppRole } from '@/src/auth/rbac';
 import type { Branch, EmployeeDirectoryRow } from '@/src/phase2/types';
 import type { PersonalSchedule, Shift, WorkSchedule } from '@/src/phase3/types';
@@ -169,6 +171,48 @@ afterEach(() => {
 });
 
 afterAll(() => window.close());
+
+test('anchors the Web filter, flips at viewport edges and dismisses on Escape or outside press', () => {
+  const width = jest.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
+  const height = jest.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
+  const scrollHeight = jest.spyOn(window.HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(160);
+  let top = 80;
+  try {
+    act(() => root.render(createElement(WebFilterPopover, { label: 'Chi nhánh', caption: 'Tất cả', minWidth: 220,
+      children: close => createElement('button', { type: 'button', 'aria-selected': 'true', onClick: close }, 'Tất cả ✓') })));
+    const trigger = host.querySelector('button')!;
+    jest.spyOn(trigger, 'getBoundingClientRect').mockImplementation(() => ({
+      x: 650, y: top, left: 650, right: 765, top, bottom: top + 38, width: 115, height: 38, toJSON: () => ({}),
+    }));
+    act(() => trigger.click());
+    const menu = document.querySelector<HTMLElement>('.fnb-filter-panel')!;
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.style.left).toBe('572px');
+    expect(menu.style.top).toBe('123px');
+    expect(document.activeElement?.textContent).toBe('Tất cả ✓');
+    top = 548;
+    act(() => { window.dispatchEvent(new window.Event('resize')); });
+    expect(menu.style.top).toBe('381px');
+    act(() => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(document.querySelector('.fnb-filter-panel')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    act(() => trigger.click());
+    act(() => { host.dispatchEvent(new window.Event('pointerdown', { bubbles: true })); });
+    expect(document.querySelector('.fnb-filter-panel')).toBeNull();
+    act(() => trigger.click());
+    act(() => document.querySelector<HTMLButtonElement>('.fnb-filter-panel button')?.click());
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  } finally {
+    width.mockRestore();
+    height.mockRestore();
+    scrollHeight.mockRestore();
+  }
+});
+
+test('uses the ISO week-year across December and January', () => {
+  expect(isoWeek('2025-12-29')).toMatchObject({ number: 1, year: 2026 });
+  expect(isoWeek('2027-01-01')).toMatchObject({ number: 53, year: 2026 });
+});
 
 async function flush() {
   await act(async () => { jest.advanceTimersByTime(1); });

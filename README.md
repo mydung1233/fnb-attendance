@@ -26,6 +26,14 @@ Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi mu�
 - **Bảng chấm công** theo tuần hiển thị ca đã phân, giờ chấm công gốc, giờ công được duyệt và ca bổ sung. ADMIN và MANAGER có thể mở ô chấm công để xem lịch sử và bổ sung công trong phạm vi được phép. Nhân viên nhận thông báo khi công được điều chỉnh hoặc thu hồi.
 - **Tổng hợp công theo tháng** cho phép chọn chi nhánh, tháng và năm, xem các ca thiếu dữ liệu và yêu cầu chờ xử lý, rồi xuất Excel. ADMIN xác nhận ca không tính công bằng lý do rõ ràng và chốt kỳ đã kết thúc sau khi giải quyết các vướng mắc.
 - Bảng công đã chốt lưu số liệu theo phiên bản. Hệ thống khóa các thay đổi ảnh hưởng giờ công của kỳ đó. ADMIN có thể mở khóa bằng lý do bắt buộc rồi chốt lại thành phiên bản mới. Báo cáo và Excel phân biệt số liệu tạm tính với số liệu đã chốt.
+- Bảng công tuần dùng bộ lọc gọn cho tuần, chi nhánh, bộ phận và nhân viên. Trên Web, danh sách mở ngay cạnh bộ lọc. Android và iOS dùng hộp chọn phù hợp với thiết bị.
+- Báo cáo tuần và tháng xuất tệp Excel `.xlsx` với ba trang **Tổng hợp công**, **Chi tiết chấm công** và **Lịch sử điều chỉnh**. Kỳ đã chốt xuất từ bản chụp đúng phiên bản. Web tải tệp xuống, Android và iOS mở bảng chia sẻ. ExcelJS chỉ tải khi xuất báo cáo và dùng bản không thay đổi Promise của Hermes. Chủ dự án đã kiểm tra ứng dụng trên iPhone từng gặp lỗi Promise.
+
+### Bảng tin nội bộ
+
+- Nhân viên xem thông báo theo phạm vi được cấp và thấy số bài chưa đọc trên trang chủ. Bảng tin hỗ trợ tìm kiếm, lọc theo danh mục và ưu tiên bài ghim.
+- ADMIN có thể đăng toàn hệ thống, theo chi nhánh hoặc bộ phận. MANAGER quản lý bài viết trong phạm vi chi nhánh được giao. Người có quyền quản lý có thể lưu nháp, sửa, ghim, gỡ bài và xem lịch sử đăng cùng thống kê đọc.
+- Mỗi bài hỗ trợ một ảnh riêng tư. Khi người đăng chọn gửi thông báo, người nhận mở bài từ trung tâm thông báo trong ứng dụng. Luồng bảng tin hiện dùng thông báo trong ứng dụng. Tính năng dùng migration `202612090007_internal_newsfeed.sql`, đã áp dụng trên dự án dev dùng chung.
 
 ### Thông báo ca làm việc
 
@@ -84,7 +92,7 @@ Nhận riêng mật khẩu của tài khoản cơ sở dữ liệu giới hạn 
 | Tunnel đã đăng ký nhưng Expo chưa mở | Launcher xác minh HTTPS công khai trước khi mở Expo. Launcher thử lại có giới hạn khi Cloudflare trả HTTP 429 hoặc hostname tạm chưa truy cập được và hiển thị lỗi cụ thể nếu vẫn thất bại. |
 | Điện thoại không kết nối được Metro | Kiểm tra hai thiết bị cùng LAN, Windows Firewall cho phép Node.js trên mạng riêng và phiên bản Expo Go tương thích. |
 | Chấm công bị từ chối | Kiểm tra ca cá nhân, khung giờ, GPS, mạng chi nhánh, ánh sáng và hướng tư thế hiển thị. |
-| Không mở được tệp công | Báo cáo xuất theo bộ lọc hiện tại dưới dạng Excel XML. Web tải tệp xuống, còn Android và iOS mở bảng chia sẻ để lưu hoặc chuyển sang ứng dụng hỗ trợ. |
+| Không mở được tệp công | Báo cáo xuất theo bộ lọc hiện tại dưới dạng sổ làm việc Excel (.xlsx). Web tải tệp xuống, còn Android và iOS mở bảng chia sẻ để lưu hoặc mở bằng ứng dụng bảng tính tương thích. |
 
 ## Giới hạn của xác minh
 
