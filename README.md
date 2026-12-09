@@ -12,6 +12,21 @@
 
 Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi muộn, về sớm, ra ngoài tạm thời và điều chỉnh công. Đổi ca và làm thay cần người liên quan xác nhận trước khi quản lý duyệt. Bộ phận dùng để tổ chức nhân sự, giới hạn mẫu ca và lọc báo cáo. Quyền truy cập được xác định theo vai trò và phạm vi chi nhánh.
 
+### Chấm công và yêu cầu bổ sung
+
+- Thẻ trên trang chủ hiển thị **Check-in**, **Check-out** hoặc **Đã hoàn thành ca** theo lịch cá nhân và phiên đã ghi nhận. Khi mở màn hình chấm công, cấp quyền camera trước và làm theo năm bước hướng dẫn trên khung hình.
+- Mở **Trung tâm tác vụ → Báo cáo và chấm công → Yêu cầu bổ sung chấm công** để bổ sung giờ vào, giờ ra, cả hai mốc, điều chỉnh giờ, bổ sung làm thêm hoặc bổ sung ca làm việc. Chọn ngày, chi nhánh và nhập giờ thực tế. Có thể đính kèm ảnh riêng tư. Khi mở từ chi tiết ca, biểu mẫu giữ ca đã chọn.
+- Hệ thống tự liên kết khi xác định được đúng một ca. Nếu có nhiều ca phù hợp, người duyệt chọn ca trước khi duyệt. Giờ ra bị thiếu cần có giờ vào đã ghi nhận. Yêu cầu đủ hai mốc giờ có thể được ghi nhận cho ngày không có ca phù hợp, sau khi người có quyền duyệt.
+- Quản lý chi nhánh xử lý yêu cầu của nhân viên trong phạm vi được giao. Quản trị viên xử lý yêu cầu bổ sung của quản lý. Quyết định xuất hiện trong thông báo. Lịch sử, bảng công và Excel hiển thị giờ thực tế, công bổ sung đã duyệt và giờ làm thêm riêng.
+- Ca làm việc chưa được phân lịch xuất hiện với nhãn **Ca làm việc bổ sung** sau khi được duyệt. Lịch cá nhân, lịch chi nhánh và chi tiết ca dùng cùng dữ liệu công bổ sung đã duyệt.
+- Hạn Check-out kéo dài đến đúng 120 phút sau giờ kết thúc ca. Sau hạn, trang chủ hiển thị **Bạn có ca chưa Check-out** bên cạnh thao tác chấm công cho ca tiếp theo. Từ cảnh báo, mở **Bổ sung giờ ra** với ngày làm việc, chi nhánh và giờ vào đã ghi nhận. Giờ ra bổ sung đã duyệt được ghi vào bảng công, còn giờ chấm công sinh trắc giữ nguyên.
+
+### Thông báo ca làm việc
+
+- Mặc định nhắc trước ca 30 phút và 5 phút. Khi đã Check-in, ứng dụng nhắc vào giờ kết thúc ca, trước hạn Check-out 15 phút và sau hạn nếu vẫn thiếu giờ ra. **Tài khoản → Cài đặt thông báo** cho phép chỉnh thời điểm nhắc và thông báo khi lịch thay đổi.
+- **Expo Go** dùng thông báo cục bộ. Lịch nhắc được cập nhật khi thiết bị đồng bộ, nên thay đổi lịch hoặc chấm công trên thiết bị khác có thể chưa được phản ánh khi ứng dụng đóng hoặc mất mạng. **Web** cần tab đang chạy để hiện thông báo trình duyệt và cần quyền thông báo của trang.
+- **Push từ máy chủ** dùng một tác vụ Supabase Cron và Edge Function trên dự án dev. Kết quả chạy Cron và quyền gọi dispatcher đã được xác minh. Gửi push đến thiết bị thật vẫn cần cấu hình EAS, FCM v1 cho Android, APNs cho iOS và bản dựng native. [Thiết lập và kiểm tra thông báo](docs/SHIFT_NOTIFICATIONS.md)
+
 ## Công nghệ và cấu trúc
 
 - **Ứng dụng.** Expo SDK 58, React Native, Expo Router và TypeScript. Route trong `app/` mở màn hình trong `src/`. Style nằm trong `src/styles/`.
@@ -53,7 +68,7 @@ Setup tái sử dụng Node dependencies và virtualenv hợp lệ. Trên máy m
 | Không tìm thấy Python 3.11 hoặc virtualenv trỏ tới Python đã bị gỡ | Cài Python 3.11 64-bit, mở PowerShell mới và chạy lại setup. Script giữ một bản sao của virtualenv hỏng. |
 | TLS, CA hoặc đăng nhập enrollment thất bại | Kiểm tra CA đúng dự án, đồng hồ Windows và kết nối tới Session Pooler. Nhập mật khẩu của tài khoản enrollment khi được hỏi. Nếu mật khẩu lưu đã cũ, dùng lệnh xóa ở trên rồi khởi động lại. |
 | Cổng 8001 hoặc 8081 đang được dùng | Dừng phiên demo cũ tại terminal của phiên đó rồi chạy lại lệnh khởi động. |
-| Tunnel đã đăng ký nhưng Expo chưa mở | Chờ kiểm tra DNS và HTTPS hoàn tất. Nếu launcher hết thời gian chờ, kiểm tra kết nối Internet rồi chạy lại. |
+| Tunnel đã đăng ký nhưng Expo chưa mở | Launcher xác minh HTTPS công khai trước khi mở Expo. Launcher thử lại có giới hạn khi Cloudflare trả HTTP 429 hoặc hostname tạm chưa truy cập được và hiển thị lỗi cụ thể nếu vẫn thất bại. |
 | Điện thoại không kết nối được Metro | Kiểm tra hai thiết bị cùng LAN, Windows Firewall cho phép Node.js trên mạng riêng và phiên bản Expo Go tương thích. |
 | Chấm công bị từ chối | Kiểm tra ca cá nhân, khung giờ, GPS, mạng chi nhánh, ánh sáng và hướng tư thế hiển thị. |
 | Không mở được tệp công | Báo cáo xuất theo bộ lọc hiện tại dưới dạng Excel XML. Web tải tệp xuống, còn Android và iOS mở bảng chia sẻ để lưu hoặc chuyển sang ứng dụng hỗ trợ. |

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { AppState } from 'react-native';
 import { SchedulingError } from './service';
+import { refreshReminders } from '@/src/notifications/signals';
 
 function useSchedulingRequest<T>(load: () => Promise<T>, automatic: boolean) {
   const [data, setData] = useState<T>();
@@ -85,6 +86,7 @@ export function useSchedulingMutation(refresh: () => Promise<boolean>) {
     setSuccess('');
     try {
       await action();
+      refreshReminders();
       setSuccess(message);
       await refresh();
       return true;

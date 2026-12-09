@@ -13,7 +13,7 @@ import type { WorkSchedule } from '@/src/phase3/types';
 import { stateLabels } from '@/src/phase4/history';
 import { shiftDetailsStyles as s } from '@/src/styles/shiftDetails.styles';
 import { canRequest, requestKinds, requestLabels, requestStatusLabel, type RequestKind } from './requestPolicy';
-import { decideRequest, readShiftDetails, saveShiftTask, type ShiftTask } from './service';
+import { decideRequest, readShiftDetails, readSupplementalShift, saveShiftTask, type ShiftTask } from './service';
 import { RequestImagePreview } from './RequestImagePreview';
 import { Icon, type IconName } from '@/src/hrm/UI';
 import { buildTimesheet } from './timesheet';
@@ -202,11 +202,32 @@ function ShiftDetails({ id, uid, name, sent, initialTasks }: { id: string; uid: 
   </SafeAreaView>;
 }
 
+function SupplementalDetails({ id }: { id: string }) {
+  const load = useCallback(() => readSupplementalShift(id), [id]);
+  const { data, loading, error } = useFocusedScheduleData(load);
+  return <SafeAreaView style={s.safe}>
+    <ScrollView contentContainerStyle={s.content}>
+      <ScheduleHeader title="Chi tiết ca làm việc" />
+      <Feedback loading={loading} error={error || (data === null ? 'Không tìm thấy ca làm việc.' : undefined)} />
+      {data && <View style={s.card}>
+        <Text style={s.title}>{data.schedule.shift_name_snapshot}</Text>
+        <Metric title="Trạng thái" value={data.status} />
+        <Metric title="Ngày làm việc" value={data.schedule.work_date} />
+        <Metric title="Giờ bắt đầu" value={formatTime(data.start)} />
+        <Metric title="Giờ kết thúc" value={formatTime(data.end)} />
+        <Metric title="Thời gian được ghi nhận" value={`${data.minutes} phút`} />
+        <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id } })}>Chi tiết yêu cầu</Action>
+      </View>}
+    </ScrollView>
+  </SafeAreaView>;
+}
+
 export function ShiftDetailsScreen() {
-  const { id, sent, panel } = useLocalSearchParams<{ id: string; sent?: string; panel?: string }>();
+  const { id, sent, panel, supplemental } = useLocalSearchParams<{ id: string; sent?: string; panel?: string; supplemental?: string }>();
   const { session, profile } = useSession();
   return <ProtectedScreen roles={['EMPLOYEE', 'MANAGER', 'ADMIN']}>
     {typeof id === 'string' && session && profile?.id === session.user.id &&
-      <ShiftDetails key={id + profile.id} id={id} uid={profile.id} name={profile.full_name} sent={sent === '1'} initialTasks={panel === 'TASKS'} />}
+      (supplemental === '1' ? <SupplementalDetails key={id + profile.id} id={id} /> :
+        <ShiftDetails key={id + profile.id} id={id} uid={profile.id} name={profile.full_name} sent={sent === '1'} initialTasks={panel === 'TASKS'} />)}
   </ProtectedScreen>;
 }

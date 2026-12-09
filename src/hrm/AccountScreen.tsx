@@ -70,6 +70,7 @@ function Account({ uid, name, email, role, personal }: { uid: string; name: stri
         value={data?.face === 'ACTIVE' ? 'Đã đăng ký' : data?.face === 'NOT_ENROLLED' ? 'Chưa đăng ký' : 'Xem trạng thái và quản lý'} />}
       <Text style={s.subtitle}>Ứng dụng</Text>
       <Setting icon="notifications-outline" label="Thông báo" href="/notifications" />
+      {role !== 'ADMIN' && <Setting icon="notifications-outline" label="Cài đặt thông báo" href="/notification-settings" />}
       <Setting icon="information-circle-outline" label="Phiên bản" value={Constants.expoConfig?.version ?? 'Không rõ'} />
       <Action kind="danger" disabled={busy} onPress={() => void logout()}>Đăng xuất</Action>
     </>}

@@ -5,6 +5,8 @@ import { departmentFilters, listDepartments, matchesDepartment } from '@/src/pha
 import type { Branch } from '@/src/phase2/types';
 import { addDays, businessDate, displayDay, formatInstant, isWorkDate, weekStart } from '@/src/phase3/dates';
 import { canAssignFromShift, groupDailyShifts, groupSchedulesByEmployee, scheduleGroupKey, templateGroupKey } from '@/src/phase3/grouping';
+import { loadTimesheetRange } from '@/src/phase5/service';
+import { SupplementalShiftCard } from './SupplementalShiftCard';
 import { useScheduleClock, useFocusedScheduleData, useSchedulingMutation } from '@/src/phase3/hooks';
 import { bulkCreateSchedules, cancelSchedule, createSchedule, listSchedules, listShifts, listValidity, readCreatedSchedule, SchedulingError, schedulingEmployees, updateSchedule } from '@/src/phase3/service';
 import type { ScheduleValidityWarning, WorkSchedule, WorkScheduleStatus } from '@/src/phase3/types';
@@ -97,11 +99,12 @@ type Panel = { kind: 'single'; shiftId?: string } | { kind: 'bulk' } | { kind: '
 
 function useWeekData(branchId: string, monday: string, sunday: string, status: string, withTemplates: boolean) {
   const load = useCallback(async () => {
-    const [rows, directory, validity, templates] = await Promise.all([
+    const [rows, directory, validity, templates, credits] = await Promise.all([
       listSchedules({ start: monday, end: sunday, branchId, status: status === 'all' ? undefined : status as WorkScheduleStatus }),
       schedulingEmployees(branchId), listValidity(), withTemplates ? listShifts(branchId, true) : [],
+      status === 'CANCELLED' ? [] : loadTimesheetRange(monday, sunday, { branchId }),
     ]);
-    return { rows, directory, validity, monday, status, templates, withTemplates };
+    return { rows, directory, validity, monday, status, templates, withTemplates, supplemental: credits.filter(row => row.requestId) };
   }, [branchId, monday, sunday, status, withTemplates]);
   return useFocusedScheduleData(load);
 }
@@ -203,6 +206,13 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
     else showResult(submission.input.branch_id, submission.input.work_date, message, warning);
   }
 
+  const supplemental = status === 'CANCELLED' ? [] : current?.supplemental.filter(({ schedule }) => {
+    const person = directory.get(schedule.employee_id);
+    return employeeLabel(schedule.employee_id).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+      && matchesDepartment(department, schedule.department_id_snapshot)
+      && (!employment || person?.employment_type === employment) && (!employeeRole || person?.role === employeeRole);
+  }) ?? [];
+
   return <>
     {!desktop && <ScheduleHeader title="Lịch làm việc" disabled={mutation.pending} onBack={panel ? () => open() : undefined}>
       {!panel && <IconAction label="Phân lịch hàng loạt" glyph="⊞" disabled={!canCreate} onPress={() => open({ kind: 'bulk' })} />}
@@ -279,7 +289,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
         {employeeFilters}
       </View>
       {current && <>
-        {!rows.some(row => employeeIds.has(row.employee_id)) && <Text style={s.muted}>Chưa có lịch phù hợp trong tuần.</Text>}
+        {!supplemental.length && !rows.some(row => employeeIds.has(row.employee_id)) && <Text style={s.muted}>Chưa có lịch phù hợp trong tuần.</Text>}
         {mode === 'shift' ? <WeeklyShiftMatrix days={days} today={businessDate(new Date(now))}
           shifts={current.templates} schedules={rows.filter(row => employeeIds.has(row.employee_id))}
           employeeLabel={employeeLabel} canCreate={canCreate} now={now} inspect={id => open({ kind: 'detail', id })}
@@ -291,6 +301,9 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
         date={assignment.date} onClose={() => setAssignment(undefined)}
         onSaved={() => { setAssignment(undefined); setStatus('all'); void refresh(); showResult(branchId, assignment.date, 'Đã cập nhật phân lịch.'); }} />}
     </>}
+    {!panel && !!supplemental.length && <View style={s.row}>
+      {supplemental.map(row => <SupplementalShiftCard key={row.schedule.id} row={row} employee={employeeLabel(row.schedule.employee_id)} />)}
+    </View>}
   </>;
 }
 

@@ -81,13 +81,13 @@ describe('dashboard attendance selection', () => {
   };
   const scope = { ...active, assignments: [{ branch_id: branch.id, assigned_at: '2026-12-31' }] };
 
-  it('keeps an overnight open session visible even when the next shift has become eligible', () => {
+  it('prioritizes the next eligible shift over an expired overnight session', () => {
     const choices = buildShiftChoices([day, night], [open], [branch]);
     const now = Date.parse(day.scheduled_start_at) + 1;
     const choice = selectDashboardAttendance(choices, scope, now)!;
-    expect(choice.id).toBe(night.id);
+    expect(choice.id).toBe(day.id);
     expect(attendanceAction(choice, choices, scope, now)).toMatchObject({
-      action: 'CHECK_OUT', enabled: false, reason: 'Đã quá hạn chấm công ra.',
+      action: 'CHECK_IN', enabled: true,
     });
   });
 

@@ -1,6 +1,7 @@
 import type { AppRole } from '@/src/auth/rbac';
 import { supabase } from '@/src/lib/supabase';
 import { attendanceMonthRange, type AttendanceRecord, type AttendanceRow } from './history';
+import { missedCheckout } from './checkout';
 
 const PAGE_SIZE = 100;
 type EmployeeLabel = { user_id: string; full_name: string | null; employee_code: string };
@@ -26,7 +27,7 @@ export async function listAttendanceHistory(month: string, role: AppRole, uid: s
   // Left embedding preserves a visible session when schedule RLS hides the related row.
   for (;;) {
     let query = supabase.from('attendance_sessions').select(
-      'schedule_id,employee_id,branch_id,state,checked_in_at,checked_out_at,check_in_timing,check_out_timing,' +
+      'schedule_id,employee_id,branch_id,state,checked_in_at,checked_out_at,checkout_deadline_at,check_in_timing,check_out_timing,' +
       'schedule:work_schedules(shift_name_snapshot,scheduled_start_at,scheduled_end_at,department_id_snapshot)',
     ).gte('checked_in_at', start).lt('checked_in_at', end);
     if (role === 'EMPLOYEE') query = query.eq('employee_id', uid);
@@ -52,8 +53,11 @@ export async function listAttendanceHistory(month: string, role: AppRole, uid: s
       (row) => [row.user_id, row.full_name ? row.full_name + ' · ' + row.employee_code : row.employee_code]),
   ]);
 
+  const now = Date.now();
   return visible.map((row) => ({
     ...row,
+    state: row.state === 'OPEN' && row.checkout_deadline_at &&
+      missedCheckout({ ...row, checkout_deadline_at: row.checkout_deadline_at }, now) ? 'MISSING_CHECKOUT' : row.state,
     branchName: branches.get(row.branch_id) ?? 'Chi nhánh · ' + row.branch_id.slice(0, 8),
     employeeName: row.employee_id === uid && role === 'EMPLOYEE' ? 'Tôi'
       : employees.get(row.employee_id) ?? 'Nhân viên · ' + row.employee_id.slice(0, 8),

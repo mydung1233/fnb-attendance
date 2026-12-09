@@ -35,6 +35,10 @@ jest.mock('@/src/phase2/departments', () => ({
   ...jest.requireActual('@/src/phase2/departments'), listDepartments: async () => [],
 }));
 jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/src/notifications/service', () => ({
+  listShiftNotifications: async () => [],
+  markShiftNotificationsRead: async () => {},
+}));
 jest.mock('@/src/auth/SessionProvider', () => ({ useSession: () => mockAuth.current }));
 jest.mock('@/src/phase3/hooks', () => {
   const actual = jest.requireActual<typeof import('@/src/phase3/hooks')>('@/src/phase3/hooks');

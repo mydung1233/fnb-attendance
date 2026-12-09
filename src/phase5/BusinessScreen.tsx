@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
@@ -25,6 +25,8 @@ import { hrm } from '@/src/styles/hrm.styles';
 import { RequestPicker } from './RequestPicker';
 import { RequestSelect } from './RequestFields';
 import { supplementalLabels, supplementalTitle } from './supplementalAttendance';
+import { listShiftNotifications, markShiftNotificationsRead } from '@/src/notifications/service';
+import { onShiftInboxChange } from '@/src/notifications/signals';
 
 function Page({ title, children, root }: { title: string; children: ReactNode; root?: boolean }) {
   return <SafeAreaView style={s.safe} edges={root ? ['top'] : ['top', 'bottom']}>
@@ -46,13 +48,17 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
   const [notes, setNotes] = useState<Record<string,string>>({});
   const [scheduleChoices, setScheduleChoices] = useState<Record<string,string>>({});
   const load = useCallback(async () => {
-    const [requests, labels, branches] = await Promise.all([
+    const [requests, labels, branches, reminders] = await Promise.all([
       listRequests(notifications ? uid : undefined, detailId), loadLabels(),
       role === 'MANAGER' ? managementBranches(role) : [],
+      notifications && role !== 'ADMIN' ? listShiftNotifications(uid).catch(() => []) : [],
     ]);
-    return { requests, labels, managed: new Set(branches.map(item => item.id)) };
+    return { requests, labels, reminders, managed: new Set(branches.map(item => item.id)) };
   }, [uid, role, notifications, detailId]);
   const { data, loading, error, refresh } = useFocusedScheduleData(load);
+  useFocusEffect(useCallback(() => {
+    if (notifications) return onShiftInboxChange(() => void refresh());
+  }, [notifications, refresh]));
   const mutation = useSchedulingMutation(refresh);
   const canDecide = (id: string) => role === 'ADMIN' || data?.managed.has(id) === true;
   const canReview = role === 'ADMIN' || !!data?.managed.size;
@@ -87,8 +93,26 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
     </View>}
     <Action disabled={loading || mutation.pending} onPress={() => void refresh()}>Làm mới</Action>
     <Feedback error={error || mutation.error} loading={loading} success={mutation.success || (sent === '1' ? 'Đã gửi yêu cầu.' : undefined)} />
-    {data && !loading && !requests.length && <View style={s.card}><Text style={s.muted}>{detailId ? 'Yêu cầu không khả dụng.'
+    {data && !loading && !requests.length && !data.reminders.length && <View style={s.card}><Text style={s.muted}>{detailId ? 'Yêu cầu không khả dụng.'
       : notifications ? 'Chưa có thông báo.' : 'Chưa có yêu cầu phù hợp.'}</Text></View>}
+    {!!data?.reminders.some(item => !item.read) && <Action onPress={() => void mutation.submit(
+      () => markShiftNotificationsRead(uid, data.reminders.map(item => item.id)), 'Đã đánh dấu thông báo ca làm là đã đọc.')}>
+      Đánh dấu thông báo ca làm là đã đọc
+    </Action>}
+    {data?.reminders.slice(0, limit).map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card}
+      onPress={() => {
+        void markShiftNotificationsRead(uid, [item.id]).catch(() => {});
+        if (item.type === 'CHECKOUT_MISSING') {
+          router.push({ pathname: '/supplemental-attendance', params: { scheduleId: item.scheduleId, checkout: '1' } });
+        } else router.push({ pathname: '/shift-details/[id]', params: { id: item.scheduleId } });
+      }}>
+      <View style={hrm.row}><View style={hrm.iconTile}><Icon name={item.type === 'SHIFT_CHANGE' ? 'calendar-outline' : 'notifications-outline'} /></View>
+        <View style={hrm.grow}><Text style={s.title}>{item.title}</Text>
+          <Text>{item.body}</Text>
+          <Text style={s.muted}>{formatInstant(new Date(item.at).toISOString())} · {item.read ? 'Đã đọc' : 'Chưa đọc'}</Text>
+        </View>
+      </View>
+    </Pressable>)}
     {requests.slice(0, limit).map(row => {
       const candidates = row.schedule_candidates ?? [];
       const selectedSchedule = candidates.find(item => item.id === scheduleChoices[row.id]);
@@ -150,7 +174,7 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
       </View>
     </View>;
     })}
-    {limit < requests.length && <Action onPress={() => setLimit(limit + 30)}>Xem thêm</Action>}
+    {limit < Math.max(requests.length, data?.reminders.length ?? 0) && <Action onPress={() => setLimit(limit + 30)}>Xem thêm</Action>}
   </Page>;
 }
 

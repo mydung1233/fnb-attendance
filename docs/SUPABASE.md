@@ -293,6 +293,15 @@ For the recorded baseline, `202612070001` makes the legacy transaction private, 
 
 The Phase 5 shift workflow adds `202612070004_phase5_shift_workflow.sql` after the deployed MVP baseline. This migration extends requests, adds shift tasks, and reuses the existing overlap constraint. It needs no Edge Function deployment. Run the updated Expo client against the migrated schema.
 
+The deployed ledger for `fnb-attendance-dev` (`bxsnyhzcewnzkpcvumlo`) includes both supplemental attendance migrations:
+
+- `202612090001_supplemental_attendance.sql` extends `employee_requests` with supplemental request types, original timestamp snapshots, and decision notes. Approved hours are reported separately from biometric attendance.
+- `202612090002_supplemental_schedule_resolution.sql` resolves a unique schedule automatically, records ambiguous candidates for authorized review, and allows eligible requests for work without a scheduled shift.
+
+The dev ledger also includes `202612090003_shift_notifications.sql` and `202612090004_checkout_reminders.sql`. The existing minute-by-minute Cron job calls the hosted dispatcher for shift-start and checkout reminders. The post-migration Cron call returned HTTP 204. Native delivery still requires device registration and platform push configuration. [Shift notification setup](SHIFT_NOTIFICATIONS.md)
+
+Verify the deployed versions with `npx supabase migration list --remote=bxsnyhzcewnzkpcvumlo`. The isolated SQL runner checks schedule resolution, reviewer permissions, overlap protection, approval, and reminder dispatch using local fixtures.
+
 ### Isolated attendance and business test
 
 Use a temporary PGlite installation. The runner creates an in-memory database, replays the active SQL migrations in order, and uses fixture-only employees, schedules, trusted verifier rows, and simulated factor evidence. It uses no Supabase URL or credentials.

@@ -11,6 +11,7 @@ export type AttendanceRow = {
   state: AttendanceState;
   checked_in_at: string;
   checked_out_at: string | null;
+  checkout_deadline_at?: string;
   check_in_timing: 'EARLY_IN' | 'ON_TIME' | 'LATE_IN';
   check_out_timing: 'EARLY_OUT' | 'ON_TIME' | 'LATE_OUT' | null;
   schedule: {

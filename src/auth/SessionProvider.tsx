@@ -90,10 +90,14 @@ export function SessionProvider({ children }: PropsWithChildren) {
   }, [loadProfile]);
 
   const signOut = useCallback(async () => {
-    const { error } = await supabase.auth.signOut();
+    const uid = state.session?.user.id;
+    const reminders = uid ? await import('@/src/notifications/service').catch(() => null) : null;
+    if (uid) await reminders?.stopReminderAccount(uid).catch(() => {});
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
     if (!error) dispatch({ type: 'SIGNED_OUT' });
+    else if (uid) reminders?.startReminderAccount(uid);
     return { error };
-  }, []);
+  }, [state.session?.user.id]);
 
   const value: AuthContext = {
     session: state.session,

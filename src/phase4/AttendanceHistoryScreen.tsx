@@ -67,6 +67,9 @@ function HistoryCard({ row, showEmployee, credit }: { row: AttendanceRecord; sho
       </View>
       <Text style={[s.status, s[row.state]]}>{stateLabels[row.state]}</Text>
     </View>
+    {row.state === 'MISSING_CHECKOUT' && credit &&
+      (credit.status.startsWith('Đang chờ phê duyệt') || credit.status.startsWith('Đã bổ sung chấm công')) &&
+      <Text style={s.muted}>{credit.status}</Text>}
     <Text style={s.schedule}>Theo lịch: {scheduledTime(row)}</Text>
     <View style={s.times}>
       <View style={s.time}><Text style={s.muted}>Chấm công vào</Text><Text style={s.timeValue}>{formatAttendanceTime(row.checked_in_at)}</Text></View>

@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
 import { Feedback } from '@/src/components/scheduling/Workspace';
 import { ProtectedScreen } from '@/src/phase2/access';
+import { checkoutSupplementLabels, checkoutSupplementStatus, missedCheckout } from '@/src/phase4/checkout';
+import { formatAttendanceTime } from '@/src/phase4/history';
 import { businessDate, isWorkDate } from '@/src/phase3/dates';
 import { useScheduleClock, useSchedulingData, useSchedulingMutation } from '@/src/phase3/hooks';
 import { shiftRequestStyles as s } from '@/src/styles/shiftRequest.styles';
@@ -29,9 +31,9 @@ function PeriodField({ dateLabel, timeLabel, date, time, onDate, onTime }: {
   </View>;
 }
 
-function Form({ uid, initialDate, shift }: { uid: string; initialDate: string; shift?: ShiftDetails }) {
+function Form({ uid, initialDate, shift, checkoutOnly }: { uid: string; initialDate: string; shift?: ShiftDetails; checkoutOnly: boolean }) {
   const now = useScheduleClock();
-  const [type, setType] = useState<SupplementalType>('CORRECTION');
+  const [type, setType] = useState<SupplementalType>(checkoutOnly ? 'MISSING_OUT' : 'CORRECTION');
   const [date, setDate] = useState(initialDate);
   const [selectedBranch, setBranch] = useState('');
   const [fromDate, setFromDate] = useState(initialDate);
@@ -94,15 +96,18 @@ function Form({ uid, initialDate, shift }: { uid: string; initialDate: string; s
 
   return <>
     <ScrollView style={s.body} contentContainerStyle={[s.column, s.form]} keyboardShouldPersistTaps="handled">
+      {checkoutOnly ? <ReadOnlyField label="Loại yêu cầu" value={supplementalLabels.MISSING_OUT} /> :
       <RequestSelect label="Loại yêu cầu" required value={type} disabled={mutation.pending}
         options={supplementalTypes.map(id => ({ id, label: supplementalLabels[id] }))}
-        onChange={value => setType(value as SupplementalType)} />
+        onChange={value => setType(value as SupplementalType)} />}
       {shift ? <ReadOnlyField label="Ngày làm việc" value={date} />
         : <RequestPicker label="Ngày làm việc" mode="date" value={date} fallback={initialDate} max={businessDate()}
           onChange={value => { setDate(value); setBranch(''); setFromDate(value); setToDate(''); }} />}
       {shift ? <ReadOnlyField label="Chi nhánh" value={shift.branch ?? 'Không khả dụng'} />
         : <RequestSelect label="Chi nhánh" required value={branch} options={data?.branches ?? []}
           onChange={setBranch} disabled={mutation.pending} empty="Không có chi nhánh được phân công" />}
+      {type === 'MISSING_OUT' && shift?.session && <ReadOnlyField label="Giờ vào đã ghi nhận"
+        value={formatAttendanceTime(shift.session.checked_in_at)} />}
       {needsStart && <PeriodField dateLabel={overtime ? 'Ngày bắt đầu làm thêm' : 'Ngày vào'}
         timeLabel={overtime ? 'Giờ bắt đầu làm thêm' : 'Giờ vào thực tế'} date={fromDate} time={fromTime}
         onDate={setFromDate} onTime={setFromTime} />}
@@ -128,10 +133,14 @@ function Form({ uid, initialDate, shift }: { uid: string; initialDate: string; s
   </>;
 }
 
-function Page({ uid, scheduleId, date }: { uid: string; scheduleId?: string; date?: string }) {
+function Page({ uid, scheduleId, date, checkoutOnly }: { uid: string; scheduleId?: string; date?: string; checkoutOnly: boolean }) {
+  const now = useScheduleClock();
   const initial = useSchedulingData(useCallback(() => scheduleId ? readShiftDetails(scheduleId, uid, null)
     : Promise.resolve(null), [scheduleId, uid]));
   const shift = initial.data?.row.employee_id === uid ? initial.data : undefined;
+  const status = checkoutOnly && shift ? checkoutSupplementStatus(shift.requests) : undefined;
+  const checkoutMessage = status ? checkoutSupplementLabels[status]
+    : checkoutOnly && shift && (!shift.session || !missedCheckout(shift.session, now)) ? 'Ca này hiện không thiếu Check-out.' : '';
   return <SafeAreaView style={s.safe}>
     <View style={s.header}><View style={[s.column, s.headerRow]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" style={s.back}
@@ -142,16 +151,18 @@ function Page({ uid, scheduleId, date }: { uid: string; scheduleId?: string; dat
       {scheduleId && !shift ? <View style={[s.column,s.form]}>
         <Feedback loading={initial.loading} error={initial.error || (!initial.loading ? 'Ca làm không khả dụng.' : '')} />
         {!initial.loading && <Pressable accessibilityRole="button" onPress={() => void initial.refresh()}><Text style={s.label}>Tải lại</Text></Pressable>}
-      </View> : <Form uid={uid} initialDate={shift?.row.work_date ?? date ?? businessDate()} shift={shift} />}
+      </View> : checkoutMessage ? <View style={[s.column, s.form]}><Text style={s.note}>{checkoutMessage}</Text></View>
+        : <Form uid={uid} initialDate={shift?.row.work_date ?? date ?? businessDate()} shift={shift} checkoutOnly={checkoutOnly} />}
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
 
 export function SupplementalAttendanceScreen() {
-  const { scheduleId, date } = useLocalSearchParams<{ scheduleId?: string; date?: string }>();
+  const { scheduleId, date, checkout } = useLocalSearchParams<{ scheduleId?: string; date?: string; checkout?: string }>();
   const { session, profile } = useSession();
   return <ProtectedScreen roles={['EMPLOYEE', 'MANAGER']}>{profile && session?.user.id === profile.id &&
-    <Page key={profile.id + (scheduleId ?? '')} uid={profile.id} scheduleId={typeof scheduleId === 'string' ? scheduleId : undefined}
+    <Page key={profile.id + (scheduleId ?? '') + checkout} uid={profile.id} scheduleId={typeof scheduleId === 'string' ? scheduleId : undefined}
+      checkoutOnly={checkout === '1' && typeof scheduleId === 'string'}
       date={typeof date === 'string' && isWorkDate(date) ? date : undefined} />}
   </ProtectedScreen>;
 }

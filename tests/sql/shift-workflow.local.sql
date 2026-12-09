@@ -392,11 +392,26 @@ begin
   perform set_config('request.jwt.claim.sub',peer::text,true);
   request := public.employee_supplemental_request_create('OVERTIME',day-3,null,branch,'No schedule',
     gap_start-interval '1 day',gap_end-interval '1 day',null);
+  if exists (select from public.employee_requests where id=request and status='APPROVED')
+    then raise exception 'pending scheduleless request appeared in approved credits'; end if;
   perform set_config('request.jwt.claim.sub',manager::text,true);
   perform public.employee_request_decide(request,true,'Authorized overtime');
   if not exists (select from public.employee_requests where id=request and status='APPROVED'
-    and schedule_id is null and supplemental_type='OVERTIME')
+    and schedule_id is null and supplemental_type='OVERTIME' and branch_id=branch and decided_by=manager)
     then raise exception 'scheduleless overtime lost its request type'; end if;
+  begin
+    perform public.employee_request_decide(request,true,'Repeated approval');
+    raise exception 'approval retry succeeded';
+  exception when serialization_failure then
+    if sqlerrm <> 'REQUEST_ALREADY_DECIDED' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',peer::text,true);
+  if not exists (select from public.employee_requests where id=request and status='APPROVED'
+    and schedule_id is null and employee_id=peer and work_date=day-3 and decision_note='Authorized overtime')
+    then raise exception 'approved scheduleless credit was unavailable to the requester'; end if;
+  perform set_config('request.jwt.claim.sub',employee::text,true);
+  if exists (select from public.employee_requests where id=request)
+    then raise exception 'approved scheduleless credit leaked to another employee'; end if;
   reset role;
 end;
 $$;

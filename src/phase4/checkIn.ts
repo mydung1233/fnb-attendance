@@ -69,7 +69,7 @@ export function buildShiftChoices(
 
 export function selectAttendanceShift(choices: ShiftChoice[], selectedId: string, now: number) {
   return choices.find(({ id }) => id === selectedId)
-    ?? choices.find(({ session }) => session?.state === 'OPEN')
+    ?? choices.find(({ session }) => session?.state === 'OPEN' && now <= Date.parse(session.checkout_deadline_at))
     ?? choices.find(({ schedule }) => schedule && Date.parse(schedule.scheduled_end_at) > now)
     ?? choices[0];
 }
@@ -79,11 +79,12 @@ export function selectDashboardAttendance(choices: ShiftChoice[], scope: Attenda
   const relevant = choices.filter(({ schedule }) => schedule?.status === 'SCHEDULED'
     && businessDate(new Date(schedule.scheduled_start_at)) <= date
     && businessDate(new Date(schedule.scheduled_end_at)) >= date);
-  return choices.find(({ session }) => session?.state === 'OPEN')
+  return choices.find(choice => choice.session?.state === 'OPEN' && attendanceAction(choice, choices, scope, now).enabled)
     ?? choices.find(choice => attendanceAction(choice, choices, scope, now).enabled)
     ?? relevant.filter(({ session }) => session?.state === 'COMPLETED')
       .sort((a, b) => Date.parse(b.session?.checked_out_at ?? '') - Date.parse(a.session?.checked_out_at ?? ''))[0]
-    ?? selectAttendanceShift(relevant, '', now);
+    ?? selectAttendanceShift(relevant.filter(({ session }) => !session ||
+      (session.state === 'OPEN' && now <= Date.parse(session.checkout_deadline_at))), '', now);
 }
 
 const canCheckIn = 'Đang trong khung giờ chấm công vào.';

@@ -13,6 +13,7 @@ import { loadTimesheetRange } from '@/src/phase5/service';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
 import { IconAction, ScheduleHeader } from './ScheduleHeader';
 import { warnings } from './Snapshot';
+import { SupplementalShiftCard } from './SupplementalShiftCard';
 import { Action, Feedback } from './Workspace';
 
 const weekdays = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
@@ -39,7 +40,7 @@ function PersonalWeek({ uid }: { uid: string }) {
   const load = useCallback(async () => {
     const [cards, attendance] = await Promise.all([listPersonalWeek(uid, monday),
       loadTimesheetRange(monday, addDays(monday, 6), { employeeId: uid }).catch(() => null)]);
-    return { monday, cards, attendanceUnavailable: attendance === null, statuses: new Map((attendance ?? []).filter(item => item.session || item.leave || item.start)
+    return { monday, cards, attendanceUnavailable: attendance === null, supplemental: attendance?.filter(row => row.requestId) ?? [], statuses: new Map((attendance ?? []).filter(item => item.session || item.leave || item.start)
       .map(item => [item.schedule.id, item.status])) };
   }, [uid, monday]);
   const { data, loading, error, refresh } = useFocusedScheduleData(load);
@@ -74,13 +75,14 @@ function PersonalWeek({ uid }: { uid: string }) {
         {monday !== currentWeek && <Action onPress={() => navigate(currentWeek)}>Về tuần này</Action>}
         {result && personalDays(monday, result.cards).map(({ date, cards }, index) => <View key={date} style={[s.mobileCard, date === today && s.currentDayCard]}>
           <Text style={s.strong}>{weekdays[index]}, {displayDay(date)}/{date.slice(0, 4)}{date === today && <Text style={s.today}> · Hôm nay</Text>}</Text>
-          {cards.length === 0 ? <Text style={s.muted}>Không có lịch.</Text> : <View style={s.row}>
+          {cards.length === 0 && !result.supplemental.some(row => row.schedule.work_date === date) ? <Text style={s.muted}>Không có lịch.</Text> : <View style={s.row}>
             {cards.map((card) => <Pressable key={card.row.id} accessibilityRole="button"
               accessibilityLabel={`Chi tiết ${card.row.shift_name_snapshot} lúc ${formatClock(card.row.scheduled_start_at)}`}
               style={[s.personalShift, card.row.status === 'CANCELLED' && s.cancelled]}
               onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: card.row.id } })}>
               <ShiftContent card={card} now={now} attendance={result.statuses.get(card.row.id)} />
             </Pressable>)}
+            {result.supplemental.filter(row => row.schedule.work_date === date).map(row => <SupplementalShiftCard key={row.schedule.id} row={row} />)}
           </View>}
         </View>)}
     </ScrollView>

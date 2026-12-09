@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { AppState, Platform } from 'react-native';
 import { useSession } from '@/src/auth/SessionProvider';
+import { refreshReminders } from '@/src/notifications/signals';
 import { getCurrentPublicIpv4, getWifiConnectionStatus, readPublicIpv4 } from '@/src/services/network.service';
 import { discardCameraPicture } from './CameraPreview';
 import { readPersonalAttendanceSession } from './checkInService';
@@ -190,6 +191,7 @@ export function useAttendanceCapture(uid: string, scheduleId: string | undefined
       setProgress('Đang ghi nhận chấm công…');
       attempt.submitting = true;
       await submitMvpAttendance(endpoint, scheduleId, action, challenge.id, token, signal, reading.sample, reading.reportedIp);
+      refreshReminders();
       if (current.current !== attempt) return;
       setReceipt({ action, session: null });
       setProgress('Đang tải giờ chấm công…');

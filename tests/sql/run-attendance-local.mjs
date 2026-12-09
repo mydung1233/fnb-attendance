@@ -14,6 +14,9 @@ try {
   await db.exec(await fixtureSql('phase4a.bootstrap.sql'));
   await db.exec(`
     create role authenticator nologin;
+    create table auth.sessions (
+      id uuid primary key, user_id uuid not null references auth.users(id)
+    );
     create schema storage;
     create table storage.buckets (
       id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]
@@ -42,7 +45,8 @@ try {
   }
   await db.exec(await fixtureSql('attendance-mvp.local.sql'));
   await db.exec(await fixtureSql('shift-workflow.local.sql'));
-  console.log('PASS: isolated attendance, requests and shift workflow transaction assertions');
+  await db.exec(await fixtureSql('shift-notifications.local.sql'));
+  console.log('PASS: isolated attendance, requests, shift workflow and reminder dispatch assertions');
 } finally {
   await db.close();
 }

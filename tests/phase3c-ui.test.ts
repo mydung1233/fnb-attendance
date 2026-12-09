@@ -30,6 +30,7 @@ jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/src/phase4/checkInService', () => ({
   readCheckInScreen: async () => ({ choices: [], scope: { employee: null, assignments: [] } }),
 }));
+jest.mock('@/src/phase4/checkoutService', () => ({ readUnresolvedCheckouts: async () => [] }));
 jest.mock('@/src/phase2/service', () => ({ listEmployees: async () => ({ data: [] }) }));
 jest.mock('@/src/phase5/service', () => ({ loadTimesheetRange: async () => [] }));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);

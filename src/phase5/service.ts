@@ -197,6 +197,13 @@ export async function loadLabels() {
   return { employees, branches: new Map(branches.data.map(row => [row.id, row.name])) };
 }
 
+export async function readSupplementalShift(id: string) {
+  const [request] = await listRequests(undefined, id);
+  if (!request?.work_date || request.status !== 'APPROVED' || request.schedule_id || !request.supplemental_type) return null;
+  const rows = await loadTimesheet(request.work_date.slice(0, 7), request.employee_id, true);
+  return rows.find(row => row.requestId === id) ?? null;
+}
+
 export async function loadTimesheet(month: string, uid: string, personal: boolean) {
   return loadTimesheetRange(month + '-01', addDays(shiftMonth(month, 1) + '-01', -1),
     { employeeId: personal ? uid : undefined });
@@ -211,20 +218,21 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
   for (let start = 0; start < schedules.length; start += 80) {
     const ids = schedules.slice(start, start + 80).map(row => row.id);
     const [attendance, requests] = await Promise.all([
-      supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,check_in_timing,check_out_timing').in('schedule_id', ids).returns<Session[]>(),
-      supabase.from('employee_requests').select('schedule_id,kind,proposed_in,proposed_out,supplemental_type').eq('status', 'APPROVED')
+      supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,checkout_deadline_at,check_in_timing,check_out_timing').in('schedule_id', ids).returns<Session[]>(),
+      supabase.from('employee_requests').select('schedule_id,kind,status,proposed_in,proposed_out,supplemental_type')
+        .or('status.eq.APPROVED,and(status.eq.PENDING,kind.eq.ADJUSTMENT)')
         .in('schedule_id', ids).returns<Adjustment[]>(),
     ]);
     if (attendance.error || requests.error) throw attendance.error ?? requests.error;
     sessions.push(...attendance.data);
     approved.push(...requests.data);
   }
-  const creditedLeave = new Set(approved.filter(row => row.kind === 'LEAVE').map(row => row.schedule_id));
+  const creditedLeave = new Set(approved.filter(row => row.kind === 'LEAVE' && row.status !== 'PENDING').map(row => row.schedule_id));
   const unassigned: UnassignedCredit[] = [];
   for (let offset = 0; ; offset += 100) {
     let query = supabase.from('employee_requests')
-      .select('id,employee_id,branch_id,work_date,department_id_snapshot,proposed_in,proposed_out,supplemental_type')
-      .eq('status','APPROVED').eq('kind','ADJUSTMENT').is('schedule_id',null).gte('work_date',startDate).lte('work_date',endDate);
+      .select('id,employee_id,branch_id,work_date,department_id_snapshot,proposed_in,proposed_out,supplemental_type,decided_by,decided_at')
+      .eq('status','APPROVED').eq('kind','ADJUSTMENT').not('supplemental_type','is',null).is('schedule_id',null).gte('work_date',startDate).lte('work_date',endDate);
     if (filters.branchId) query = query.eq('branch_id', filters.branchId);
     if (filters.employeeId) query = query.eq('employee_id', filters.employeeId);
     const { data, error } = await query.order('id').range(offset,offset+99).returns<UnassignedCredit[]>();

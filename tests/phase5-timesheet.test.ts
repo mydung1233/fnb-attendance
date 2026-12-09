@@ -73,10 +73,19 @@ it('credits an approved unassigned overnight interval without creating biometric
   const [row] = buildTimesheet([], [], [], [{
     id: 'request', employee_id: 'employee', branch_id: 'branch', department_id_snapshot: 'kitchen',
     work_date: '2026-12-01', proposed_in: schedule.scheduled_start_at, proposed_out: schedule.scheduled_end_at,
+    decided_by: 'approver', decided_at: '2026-12-02T09:00:00+07:00',
   }]);
   expect(row).toMatchObject({ requestId: 'request', scheduledMinutes: 0, supplementalMinutes: 360, overtimeMinutes: 0,
     minutes: 360, source: 'Bổ sung được duyệt' });
   expect(row.session).toBeUndefined();
+  expect(row.assignment).toBeUndefined();
+  expect(row.schedule).toMatchObject({
+    id: 'request', shift_name_snapshot: 'Ca làm việc bổ sung', work_date: '2026-12-01',
+    employee_id: 'employee', branch_id: 'branch', department_id_snapshot: 'kitchen',
+    scheduled_start_at: schedule.scheduled_start_at, scheduled_end_at: schedule.scheduled_end_at,
+  });
+  expect(row.approval).toMatchObject({ decided_by: 'approver', decided_at: '2026-12-02T09:00:00+07:00' });
+  expect(excelTimesheet([row], { branches: new Map(), employees: new Map() })).toContain('Ca làm việc bổ sung');
 });
 
 it('keeps scheduleless approved overtime separate from ordinary supplemental credit', () => {
@@ -86,4 +95,15 @@ it('keeps scheduleless approved overtime separate from ordinary supplemental cre
     proposed_in: '2026-12-01T23:30:00+07:00', proposed_out: '2026-12-02T00:30:00+07:00',
   }]);
   expect(row).toMatchObject({ scheduledMinutes: 0, supplementalMinutes: 0, overtimeMinutes: 60, minutes: 60 });
+});
+it('credits approved checkout once and keeps the biometric checkout empty', () => {
+  const session = { schedule_id: schedule.id, state: 'MISSING_CHECKOUT' as const,
+    checked_in_at: schedule.scheduled_start_at, checked_out_at: null };
+  const correction = { schedule_id: schedule.id, kind: 'ADJUSTMENT' as const, supplemental_type: 'MISSING_OUT' as const,
+    proposed_in: session.checked_in_at, proposed_out: schedule.scheduled_end_at };
+  const [pending] = buildTimesheet([schedule], [session], [{ ...correction, status: 'PENDING' }]);
+  const [approved] = buildTimesheet([schedule], [session], [{ ...correction, status: 'APPROVED' }]);
+  expect(pending).toMatchObject({ status: 'Đang chờ phê duyệt', minutes: 0, end: null });
+  expect(approved).toMatchObject({ status: 'Đã bổ sung chấm công', minutes: 330, supplementalMinutes: 330,
+    end: schedule.scheduled_end_at, session: { checked_in_at: session.checked_in_at, checked_out_at: null } });
 });

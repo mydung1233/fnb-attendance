@@ -14,6 +14,8 @@ import { DesktopNavigation, overviewLinks } from './DesktopNavigation';
 import { activeTask, roleNames, taskGroupsFor } from './taskNavigation';
 import { Avatar, Icon } from './UI';
 import { notificationRows, notificationVersion } from './notificationRules';
+import { listShiftNotifications } from '@/src/notifications/service';
+import { onShiftInboxChange } from '@/src/notifications/signals';
 
 const tabs = [
   ...overviewLinks.map(({ href, ...link }) => ({ path: href, ...link })),
@@ -32,18 +34,20 @@ function useUnread(uid: string | undefined, role: AppRole, reading: boolean) {
       if (running || AppState.currentState === 'background') return;
       running = true;
       try {
-        const [requests, branches, previous] = await Promise.all([
+        const [requests, branches, previous, reminders] = await Promise.all([
           listRequests(userId), role === 'MANAGER' ? managementBranches(role) : [],
           AsyncStorage.getItem(key).catch(() => null),
+          role === 'ADMIN' ? [] : listShiftNotifications(userId).catch(() => []),
         ]);
         if (cancelled) return;
         const managed = new Set(branches.map(branch => branch.id));
         const versions = notificationRows(requests, userId, branch => role === 'ADMIN' || managed.has(branch)).map(notificationVersion);
+        const reminderCount = reminders.filter(item => !item.read).length;
         const seen = new Set<string>(previous ? JSON.parse(previous) : []);
         if (reading) {
           await AsyncStorage.setItem(key, JSON.stringify(versions));
-          if (!cancelled) setResult({ uid: userId, count: 0 });
-        } else setResult({ uid: userId, count: versions.filter(version => !seen.has(version)).length });
+          if (!cancelled) setResult({ uid: userId, count: reminderCount });
+        } else setResult({ uid: userId, count: reminderCount + versions.filter(version => !seen.has(version)).length });
       } catch {
         // Keep the last confirmed count while offline.
       } finally { running = false; }
@@ -51,7 +55,8 @@ function useUnread(uid: string | undefined, role: AppRole, reading: boolean) {
     void update();
     const timer = setInterval(() => void update(), 30_000);
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void update(); });
-    return () => { cancelled = true; clearInterval(timer); subscription.remove(); };
+    const unsubscribe = onShiftInboxChange(() => void update());
+    return () => { cancelled = true; clearInterval(timer); subscription.remove(); unsubscribe(); };
   }, [uid, role, reading]);
   return result?.uid === uid ? result?.count ?? 0 : 0;
 }
