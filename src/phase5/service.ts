@@ -6,7 +6,7 @@ import { shiftMonth } from '@/src/phase4/history';
 import { buildTimesheet, type TimesheetSession, type UnassignedCredit } from './timesheet';
 import type { WorkSchedule } from '@/src/phase3/types';
 import type { Option } from '@/src/components/scheduling/Workspace';
-import type { RequestKind } from './requestPolicy';
+import { shiftRequestDepartmentRequired, type RequestKind } from './requestPolicy';
 import type { SupplementalType } from './supplementalAttendance';
 import { listAttendanceCorrections } from './attendanceCorrections';
 import { readFinalizedRows } from './timesheetClosing';
@@ -60,6 +60,8 @@ function requestError(error: { code: string; message: string }, status: number) 
   if (error.message === 'SCHEDULE_CHANGED') return new SchedulingError(error, status, 'Ca đã thay đổi. Hãy tải lại lịch.');
   if (error.message === 'REQUEST_WINDOW') return new SchedulingError(error, status, 'Thời điểm yêu cầu hoặc giờ đề xuất không phù hợp với ca.');
   if (error.message === 'COUNTERPART_REQUIRED') return new SchedulingError(error, status, 'Nhân viên liên quan cần đồng ý trước khi duyệt.');
+  if (error.message === 'SHIFT_REQUEST_DEPARTMENT_REQUIRED') return new SchedulingError(error, status, shiftRequestDepartmentRequired);
+  if (error.message === 'SHIFT_REQUEST_DEPARTMENT_MISMATCH') return new SchedulingError(error, status, 'Hai nhân viên phải cùng bộ phận để đổi ca hoặc nhờ làm thay.');
   if (error.message === 'SHIFT_DEPARTMENT_INELIGIBLE') return new SchedulingError(error, status, 'Bộ phận của nhân viên không đủ điều kiện cho ca đề xuất.');
   if (error.message === 'INVALID_ATTACHMENT') return new SchedulingError(error, status, 'Không thể liên kết ảnh đính kèm. Vui lòng chọn lại ảnh.');
   if (error.message === 'INVALID_COUNTERPART') return new SchedulingError(error, status, 'Nhân viên liên quan không còn đủ điều kiện tại chi nhánh.');
@@ -116,7 +118,13 @@ export async function respondToRequest(id: string, accept: boolean) {
 export async function shiftRequestOptions(id: string) {
   const { data, error, status } = await supabase.rpc('employee_shift_request_options', { p_schedule: id });
   if (error) throw requestError(error, status);
-  return data as { employees: Option[]; exchanges: (Option & { date: string; shiftId: string; shiftLabel: string; employeeLabel: string })[]; shifts: Option[] };
+  return data as {
+    departmentAssigned: boolean;
+    employees: Option[];
+    leaveEmployees: Option[];
+    exchanges: (Option & { date: string; shiftId: string; shiftLabel: string; employeeLabel: string })[];
+    shifts: Option[];
+  };
 }
 
 export type ShiftTask = { id: string; title: string; completed_at: string | null; reviewed_at: string | null; review_note: string | null };

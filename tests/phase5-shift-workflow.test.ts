@@ -299,6 +299,7 @@ describe('Phase 5 ShiftDetailsScreen', () => {
       source: undefined,
     });
     mockShiftRequestOptions.mockResolvedValue({
+      departmentAssigned: true,
       employees: [{ id: 'emp-2', label: 'Trần Thị B' }],
       exchanges: [
         { id: 'sched-2', label: 'Lịch B', date: '2026-12-09', shiftId: 'shift-pm',
@@ -335,6 +336,50 @@ describe('Phase 5 ShiftDetailsScreen', () => {
     expect(mockSubmitRequest).toHaveBeenCalledWith('sched-1', 'EXCHANGE', 'Đề nghị đổi ca.', null, null,
       { schedule: 'sched-2' }, undefined);
     expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/shift-details/[id]', params: { id: 'sched-1', sent: '1' } });
+  });
+
+  it.each(['EXCHANGE', 'REPLACEMENT'])('blocks %s when the requester has no department', async kind => {
+    mockParams.kind = kind;
+    mockReadShiftDetails.mockResolvedValue({
+      row: baseShift, branch: 'Chi nhánh Trung tâm', employee: 'Nguyễn Văn A',
+      session: null, requests: [], tasks: [], canManage: false,
+    });
+    mockShiftRequestOptions.mockResolvedValue({ departmentAssigned: false, employees: [], exchanges: [], shifts: [] });
+
+    act(() => root.render(createElement(ShiftRequestScreen)));
+    await flush();
+    await flush();
+
+    expect(host.textContent).toContain('Cả hai nhân viên phải được phân bộ phận');
+    expect(findButton('Gửi yêu cầu')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('uses the eligible replacement list in the replacement picker', async () => {
+    mockParams.kind = 'REPLACEMENT';
+    mockReadShiftDetails.mockResolvedValue({
+      row: baseShift, branch: 'Chi nhánh Trung tâm', employee: 'Nguyễn Văn A',
+      session: null, requests: [], tasks: [], canManage: false,
+    });
+    mockShiftRequestOptions.mockResolvedValue({
+      departmentAssigned: true,
+      employees: [{ id: 'emp-2', label: 'Trần Thị B' }],
+      leaveEmployees: [{ id: 'emp-3', label: 'Lê Thị C' }],
+      exchanges: [], shifts: [],
+    });
+    mockSubmitRequest.mockResolvedValue(undefined);
+
+    act(() => root.render(createElement(ShiftRequestScreen)));
+    await flush();
+    await flush();
+    click('Nhân viên làm thay');
+    expect(host.textContent).toContain('Trần Thị B');
+    expect(host.textContent).not.toContain('Lê Thị C');
+    click('Trần Thị B');
+    click('Gửi yêu cầu');
+    await flush();
+
+    expect(mockSubmitRequest).toHaveBeenCalledWith('sched-1', 'REPLACEMENT', 'Đề nghị nhân viên làm thay ca.',
+      null, null, { employee: 'emp-2' }, undefined);
   });
 
   it('lets manager assign, review tasks and approve pending shift requests', async () => {

@@ -12,7 +12,7 @@ import { displayRequestDate, ReadOnlyField, RequestField, RequestSelect } from '
 import { RequestImageField } from './RequestImageField';
 import { RequestPicker } from './RequestPicker';
 import { uploadRequestImage, type RequestImage } from './requestAttachments';
-import { canRequest, inputInstant, requestKinds, requestLabels, validateRequestTimes, type RequestKind } from './requestPolicy';
+import { canRequest, inputInstant, requestKinds, requestLabels, shiftRequestDepartmentRequired, validateRequestTimes, type RequestKind } from './requestPolicy';
 import { readShiftDetails, shiftRequestOptions, submitRequest } from './service';
 
 const imageKinds: RequestKind[] = ['LEAVE', 'LATE', 'EARLY', 'TEMPORARY_LEAVE', 'ADJUSTMENT'];
@@ -62,13 +62,19 @@ function RequestPage({ kind, details, uid, now, refresh }: {
   const [fromTime, setFromTime] = useState('');
   const [toTime, setToTime] = useState('');
 
-  const dateOptions = options.data?.exchanges.filter(item => item.date === date) ?? [];
+  const needsDepartment = kind === 'EXCHANGE' || kind === 'REPLACEMENT';
+  const departmentAssigned = options.data?.departmentAssigned;
+  const departmentError = needsDepartment && options.data && departmentAssigned !== true
+    ? departmentAssigned === false ? shiftRequestDepartmentRequired : 'Tùy chọn đổi ca và nhờ làm thay hiện chưa khả dụng.'
+    : undefined;
+  const dateOptions = departmentAssigned === true ? options.data?.exchanges.filter(item => item.date === date) ?? [] : [];
   const shiftKey = (item: (typeof dateOptions)[number]) => item.shiftId + '|' + item.shiftLabel;
   const shiftOptions = [...new Map(dateOptions.map(item => [shiftKey(item), item.shiftLabel])).entries()]
     .map(([id, label]) => ({ id, label }));
   const counterpartOptions = dateOptions.filter(item => shiftKey(item) === targetShift)
     .map(item => ({ id: item.id, label: item.employeeLabel }));
-  const employees = options.data?.employees ?? [];
+  const employees = (kind === 'LEAVE' ? options.data?.leaveEmployees ?? options.data?.employees
+    : departmentAssigned === true ? options.data?.employees : undefined) ?? [];
   const replacementShifts = options.data?.shifts ?? [];
 
   const count = /^\d+$/.test(minutes) ? Number(minutes) : 0;
@@ -166,7 +172,7 @@ function RequestPage({ kind, details, uid, now, refresh }: {
       {(kind === 'EXCHANGE' || kind === 'REPLACEMENT' || (kind === 'LEAVE' && employee)) &&
         <Text style={s.note}>Nhân viên liên quan cần đồng ý trước khi quản lý duyệt.</Text>}
       {imageKinds.includes(kind) && <RequestImageField value={image} onChange={setImage} disabled={mutation.pending} />}
-      <Feedback loading={needsOptions && options.loading} error={options.error} />
+      <Feedback loading={needsOptions && options.loading} error={options.error || departmentError} />
       {!!options.error && <Pressable accessibilityRole="button" onPress={() => void options.refresh()}>
         <Text style={s.label}>Tải lại lựa chọn</Text>
       </Pressable>}

@@ -10,7 +10,11 @@
 | MANAGER | Theo dõi chấm công, phân ca, giao việc, xử lý yêu cầu, bổ sung công cho nhân viên và xuất bảng công tại chi nhánh được quản lý. Sử dụng lịch và chấm công cá nhân khi có ca. |
 | EMPLOYEE | Xem lịch, chấm công vào/ra, hoàn thành công việc, gửi yêu cầu theo ca, đính kèm ảnh khi biểu mẫu hỗ trợ, xem thông báo, hồ sơ và bảng công cá nhân. |
 
-Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi muộn, về sớm, ra ngoài tạm thời và điều chỉnh công. Đổi ca và làm thay cần người liên quan xác nhận trước khi quản lý duyệt. Bộ phận dùng để tổ chức nhân sự, giới hạn mẫu ca và lọc báo cáo. Quyền truy cập được xác định theo vai trò và phạm vi chi nhánh.
+Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi muộn, về sớm, ra ngoài tạm thời và điều chỉnh công. Bộ phận dùng để tổ chức nhân sự, giới hạn mẫu ca và lọc báo cáo. Quyền truy cập được xác định theo vai trò và phạm vi chi nhánh.
+
+Đổi ca và nhờ làm thay chỉ hiển thị đồng nghiệp đang làm việc tại cùng chi nhánh và cùng bộ phận, đủ điều kiện theo mẫu ca và có lịch phù hợp. Khi đổi ca, cả hai người phải đủ điều kiện cho cả hai ca. Nếu một trong hai người chưa được phân bộ phận, hệ thống chặn yêu cầu và hiển thị lý do. Người được chọn phải đồng ý trước khi quản lý duyệt.
+
+Máy chủ kiểm tra lại điều kiện khi gửi, khi người được chọn đồng ý và khi quản lý duyệt. Nếu thay đổi chi nhánh, bộ phận hoặc lịch khiến yêu cầu đang chờ mất điều kiện, yêu cầu không thể được duyệt. Khi duyệt thành công, hệ thống cập nhật các ca liên quan trong cùng một giao dịch. Quy tắc này dùng migration `202612100001_same_department_shift_requests.sql`, đã áp dụng trên dự án dev dùng chung.
 
 ### Chấm công và yêu cầu bổ sung
 
@@ -19,7 +23,7 @@ Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi mu�
 - Hệ thống tự liên kết khi xác định được đúng một ca. Nếu có nhiều ca phù hợp, người duyệt chọn ca trước khi duyệt. Giờ ra bị thiếu cần có giờ vào đã ghi nhận. Yêu cầu đủ hai mốc giờ có thể được ghi nhận cho ngày không có ca phù hợp, sau khi người có quyền duyệt.
 - Quản lý chi nhánh xử lý yêu cầu của nhân viên trong phạm vi được giao. Quản trị viên xử lý yêu cầu bổ sung của quản lý. Quyết định xuất hiện trong thông báo. Lịch sử, bảng công và Excel hiển thị giờ thực tế, công bổ sung đã duyệt và giờ làm thêm riêng.
 - Ca làm việc chưa được phân lịch xuất hiện với nhãn **Ca làm việc bổ sung** sau khi được duyệt. Lịch cá nhân, lịch chi nhánh và chi tiết ca dùng cùng dữ liệu công bổ sung đã duyệt.
-- Hạn Check-out kéo dài đến đúng 120 phút sau giờ kết thúc ca. Trang chủ tự cập nhật khi đến mốc thời gian chấm công. Mục **Bạn có ca thiếu chấm công** hiển thị riêng và mở yêu cầu bổ sung theo đúng ca và loại giờ còn thiếu. Yêu cầu đang xử lý hiển thị **Đang chờ phê duyệt**. Khi phê duyệt bổ sung đã xử lý đủ giờ thiếu, cảnh báo tương ứng biến mất và bản ghi sinh trắc gốc được giữ nguyên.
+- Hạn Check-out kéo dài đến đúng 120 phút sau giờ kết thúc ca. Trang chủ tự cập nhật ở các mốc chấm công và ẩn thao tác Check-in hoặc Check-out khi hết hạn. Mục **Bạn có ca thiếu chấm công** hiển thị riêng và mở yêu cầu bổ sung với ca và loại giờ còn thiếu đã được chọn sẵn. Yêu cầu đang xử lý hiển thị **Đang chờ phê duyệt**. Khi phê duyệt bổ sung đã xử lý đủ giờ thiếu, cảnh báo tương ứng biến mất và bản ghi sinh trắc gốc được giữ nguyên.
 
 ### Bảng chấm công và chốt công
 

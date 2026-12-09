@@ -7,6 +7,7 @@ declare
   manager uuid := gen_random_uuid();
   outsider uuid := gen_random_uuid();
   branch uuid := gen_random_uuid();
+  other_branch uuid := gen_random_uuid();
   day_shift uuid := gen_random_uuid();
   evening_shift uuid := gen_random_uuid();
   original uuid;
@@ -51,7 +52,8 @@ begin
   insert into public.employees(user_id,employee_code,employment_type,start_date)
     values (employee,'WF-A','FULL_TIME',day-3),(peer,'WF-B','FULL_TIME',day-3),
       (manager,'WF-M','FULL_TIME',day-3),(outsider,'WF-X','FULL_TIME',day-3);
-  insert into public.branches(id,branch_code,name,latitude,longitude) values (branch,'WF','Workflow fixture',10,106);
+  insert into public.branches(id,branch_code,name,latitude,longitude) values
+    (branch,'WF','Workflow fixture',10,106),(other_branch,'WF-OTHER','Other branch',10,106);
   insert into public.branch_assignments(user_id,branch_id,assigned_at) values (employee,branch,day-3) returning id into assignment;
   insert into public.branch_assignments(user_id,branch_id,assigned_at) values (peer,branch,day-3),(manager,branch,day-3);
   insert into public.shifts(id,branch_id,code,name,start_time,end_time) values
@@ -85,11 +87,75 @@ begin
   perform public.shift_task_save(original,'ASSIGN',null,'Bàn giao');
   perform set_config('request.jwt.claim.sub',employee::text,true);
   perform public.shift_task_save(past_shift,'COMPLETE',task,'');
+  if public.employee_shift_request_options(original)->>'departmentAssigned' <> 'false'
+    or jsonb_array_length(public.employee_shift_request_options(original)->'exchanges') <> 0 then
+    raise exception 'requester without a department was offered an exchange';
+  end if;
+  begin
+    perform public.employee_shift_request_create(original,'EXCHANGE','Đổi',null,null,null,exchange_shift,null);
+    raise exception 'unassigned employees could exchange';
+  exception when check_violation then
+    if sqlerrm <> 'SHIFT_REQUEST_DEPARTMENT_REQUIRED' then raise; end if;
+  end;
+  reset role;
+  insert into public.departments(code,name) values ('WF-KITCHEN','Bếp thử nghiệm') returning id into kitchen;
+  insert into public.departments(code,name) values ('WF-SERVICE','Phục vụ thử nghiệm') returning id into service_department;
+  update public.employees set department_id = kitchen where user_id = employee;
+  set local role authenticated;
+  begin
+    perform public.employee_shift_request_create(original,'REPLACEMENT','Nhờ thay',null,null,peer,null,null);
+    raise exception 'unassigned counterpart could replace';
+  exception when check_violation then
+    if sqlerrm <> 'SHIFT_REQUEST_DEPARTMENT_REQUIRED' then raise; end if;
+  end;
+  reset role;
+  update public.employees set department_id = service_department where user_id = peer;
+  insert into public.shift_departments(shift_id,department_id) values (day_shift,kitchen),(day_shift,service_department);
+  set local role authenticated;
+  if jsonb_array_length(public.employee_shift_request_options(original)->'exchanges') <> 0
+    or jsonb_array_length(public.employee_shift_request_options(original)->'employees') <> 0 then
+    raise exception 'cross-department exchange or replacement was offered';
+  end if;
+  for item in select * from (values ('EXCHANGE',null::uuid,exchange_shift),('REPLACEMENT',peer,null::uuid))
+      as pairs(kind,counterpart,schedule) loop
+    begin
+      perform public.employee_shift_request_create(original,item.kind,'Đề nghị',null,null,item.counterpart,item.schedule,null);
+      raise exception 'cross-department request succeeded for a multi-department shift';
+    exception when check_violation then
+      if sqlerrm <> 'SHIFT_REQUEST_DEPARTMENT_MISMATCH' then raise; end if;
+    end;
+  end loop;
+  reset role;
+  update public.employees set department_id = kitchen where user_id = peer;
+  update public.employees set is_active = false where user_id = peer;
+  set local role authenticated;
+  if jsonb_array_length(public.employee_shift_request_options(original)->'exchanges') <> 0
+    or jsonb_array_length(public.employee_shift_request_options(original)->'employees') <> 0 then
+    raise exception 'inactive counterpart was offered';
+  end if;
+  reset role;
+  update public.employees set is_active = true where user_id = peer;
+  set local role authenticated;
   if jsonb_array_length(public.employee_shift_request_options(original)->'exchanges') <> 1
     or public.employee_shift_request_options(original)->'exchanges'->0->>'id' <> exchange_shift::text
     or public.employee_shift_request_options(original)->'exchanges'->0->>'date' <> (day+1)::text then
     raise exception 'exchange options not visible for employee';
   end if;
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  cell_schedule := public.phase3_work_schedule_create(employee,branch,evening_shift,day+1);
+  perform set_config('request.jwt.claim.sub',employee::text,true);
+  if jsonb_array_length(public.employee_shift_request_options(original)->'exchanges') <> 0 then
+    raise exception 'exchange was offered when the requester is busy during the incoming shift';
+  end if;
+  begin
+    perform public.employee_shift_request_create(original,'EXCHANGE','Đổi',null,null,null,exchange_shift,null);
+    raise exception 'exchange conflicted with the requester schedule';
+  exception when exclusion_violation then
+    if sqlerrm <> 'SHIFT_REQUEST_CONFLICT' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  perform public.phase3_work_schedule_cancel(cell_schedule,'Giải phóng ca thử nghiệm');
+  perform set_config('request.jwt.claim.sub',employee::text,true);
   request := public.employee_shift_request_create(original,'EXCHANGE','Đổi',null,null,null,exchange_shift,null);
   perform set_config('request.jwt.claim.sub',manager::text,true);
   perform public.shift_task_save(past_shift,'REVIEW',task,'Đã kiểm tra');
@@ -109,6 +175,18 @@ begin
   perform set_config('request.jwt.claim.sub',peer::text,true);
   if not exists (select from public.employee_requests where id = request and schedule_label is not null and counterpart_label is not null)
     then raise exception 'counterpart cannot read exchange terms'; end if;
+  reset role;
+  insert into public.shift_departments(shift_id,department_id) values (evening_shift,service_department);
+  set local role authenticated;
+  begin
+    perform public.employee_request_respond(request,true);
+    raise exception 'acceptance ignored changed eligibility of the second shift';
+  exception when check_violation then
+    if sqlerrm <> 'SHIFT_DEPARTMENT_INELIGIBLE' then raise; end if;
+  end;
+  reset role;
+  delete from public.shift_departments where shift_id = evening_shift;
+  set local role authenticated;
   perform public.employee_request_respond(request,true);
   perform set_config('request.jwt.claim.sub',manager::text,true);
   perform public.employee_request_decide(request,true);
@@ -118,12 +196,36 @@ begin
     or (select count(*) from public.work_schedules where id in (original,exchange_shift) and status = 'CANCELLED') <> 2 then
     raise exception 'exchange did not update assignments and tasks atomically';
   end if;
+  reset role;
+  delete from public.shift_departments where shift_id = day_shift;
+  set local role authenticated;
 
   perform set_config('request.jwt.claim.sub',employee::text,true);
+  begin
+    perform public.employee_shift_request_create(replacement_shift,'REPLACEMENT','Nhờ thay',null,null,peer,null,null);
+    raise exception 'overlapping replacement was submitted';
+  exception when exclusion_violation then
+    if sqlerrm <> 'SHIFT_REQUEST_CONFLICT' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  perform public.phase3_work_schedule_cancel(conflict,'Giải phóng ca thử nghiệm');
+  perform set_config('request.jwt.claim.sub',employee::text,true);
   request := public.employee_shift_request_create(replacement_shift,'REPLACEMENT','Nhờ thay',null,null,peer,null,null);
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  conflict := public.phase3_work_schedule_create(peer,branch,day_shift,day+2);
+  perform set_config('request.jwt.claim.sub',peer::text,true);
+  begin
+    perform public.employee_request_respond(request,true);
+    raise exception 'overlapping replacement was accepted';
+  exception when exclusion_violation then
+    if sqlerrm <> 'SHIFT_REQUEST_CONFLICT' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',manager::text,true);
+  perform public.phase3_work_schedule_cancel(conflict,'Giải phóng ca thử nghiệm');
   perform set_config('request.jwt.claim.sub',peer::text,true);
   perform public.employee_request_respond(request,true);
   perform set_config('request.jwt.claim.sub',manager::text,true);
+  conflict := public.phase3_work_schedule_create(peer,branch,day_shift,day+2);
   begin
     perform public.employee_request_decide(request,true);
     raise exception 'overlapping replacement succeeded';
@@ -253,8 +355,6 @@ begin
   update public.profiles set role = 'ADMIN' where id = outsider;
   set local role authenticated;
   perform set_config('request.jwt.claim.sub',outsider::text,true);
-  insert into public.departments(code,name) values ('WF-KITCHEN','Bếp thử nghiệm') returning id into kitchen;
-  insert into public.departments(code,name) values ('WF-SERVICE','Phục vụ thử nghiệm') returning id into service_department;
   perform public.admin_update_employee_record(employee,'Nhân viên A',null,'FULL_TIME',day-3,true,kitchen);
   perform public.admin_update_employee_record(peer,'Nhân viên B',null,'FULL_TIME',day-3,true,service_department);
   perform set_config('request.jwt.claim.sub',manager::text,true);
@@ -295,15 +395,52 @@ begin
     perform public.employee_shift_request_create(night_schedule,'REPLACEMENT','Nhờ thay',null,null,peer,null,null);
     raise exception 'ineligible counterpart request succeeded';
   exception when check_violation then
-    if sqlerrm <> 'SHIFT_DEPARTMENT_INELIGIBLE' then raise; end if;
+    if sqlerrm <> 'SHIFT_REQUEST_DEPARTMENT_MISMATCH' then raise; end if;
   end;
 
   perform set_config('request.jwt.claim.sub',outsider::text,true);
   perform public.admin_update_employee_record(peer,'Nhân viên B',null,'FULL_TIME',day-3,true,kitchen);
   perform set_config('request.jwt.claim.sub',employee::text,true);
   request := public.employee_shift_request_create(night_schedule,'REPLACEMENT','Nhờ thay',null,null,peer,null,null);
+  -- Roll back the temporary transfer so it does not rewrite the fixture's assignment history.
+  begin
+    perform set_config('request.jwt.claim.sub',outsider::text,true);
+    perform public.admin_assign_user_to_branch(peer,other_branch);
+    perform set_config('request.jwt.claim.sub',employee::text,true);
+    if jsonb_array_length(public.employee_shift_request_options(night_schedule)->'employees') <> 0 then
+      raise exception 'counterpart assigned to another branch was offered';
+    end if;
+    begin
+      perform public.employee_shift_request_create(night_schedule,'REPLACEMENT','Nhờ thay',null,null,peer,null,null);
+      raise exception 'cross-branch replacement could be submitted';
+    exception when invalid_parameter_value then
+      if sqlerrm <> 'INVALID_COUNTERPART' then raise; end if;
+    end;
+    perform set_config('request.jwt.claim.sub',peer::text,true);
+    begin
+      perform public.employee_request_respond(request,true);
+      raise exception 'acceptance ignored a branch transfer';
+    exception when invalid_parameter_value then
+      if sqlerrm <> 'INVALID_COUNTERPART' then raise; end if;
+    end;
+    raise sqlstate 'WF001';
+  exception when sqlstate 'WF001' then null;
+  end;
   perform set_config('request.jwt.claim.sub',peer::text,true);
   perform public.employee_request_respond(request,true);
+  begin
+    perform set_config('request.jwt.claim.sub',outsider::text,true);
+    perform public.admin_assign_user_to_branch(peer,other_branch);
+    perform set_config('request.jwt.claim.sub',manager::text,true);
+    begin
+      perform public.employee_request_decide(request,true);
+      raise exception 'approval ignored a branch transfer';
+    exception when invalid_parameter_value then
+      if sqlerrm <> 'INVALID_COUNTERPART' then raise; end if;
+    end;
+    raise sqlstate 'WF001';
+  exception when sqlstate 'WF001' then null;
+  end;
   perform set_config('request.jwt.claim.sub',outsider::text,true);
   perform public.admin_update_employee_record(peer,'Nhân viên B',null,'FULL_TIME',day-3,true,service_department);
   perform set_config('request.jwt.claim.sub',manager::text,true);
@@ -311,7 +448,7 @@ begin
     perform public.employee_request_decide(request,true);
     raise exception 'approval ignored changed counterpart eligibility';
   exception when check_violation then
-    if sqlerrm <> 'SHIFT_DEPARTMENT_INELIGIBLE' then raise; end if;
+    if sqlerrm <> 'SHIFT_REQUEST_DEPARTMENT_MISMATCH' then raise; end if;
   end;
   if not exists (select from public.work_schedules where id = night_schedule and status = 'SCHEDULED') then
     raise exception 'failed approval cancelled the original schedule'; end if;

@@ -15,6 +15,8 @@ export const requestLabels = {
 export type RequestKind = keyof typeof requestLabels;
 export const requestKinds = Object.keys(requestLabels) as RequestKind[];
 
+export const shiftRequestDepartmentRequired = 'Cả hai nhân viên phải được phân bộ phận để đổi ca hoặc nhờ làm thay. Vui lòng liên hệ quản lý.';
+
 export function inputInstant(value: string) {
   const [date, time, extra] = value.trim().split(/\s+/);
   return date && time && !extra && isWorkDate(date) && Number.isFinite(clockMinutes(time))
