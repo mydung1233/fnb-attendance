@@ -9,7 +9,12 @@ export const dashboardAttendanceStyles = StyleSheet.create({
     padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md,
   },
   checkout: { backgroundColor: colors.navy },
-  completed: { backgroundColor: '#14633C' },
+  neutral: { minHeight: 0, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  neutralTitle: { color: colors.navy, fontSize: 16, fontWeight: '800' },
+  neutralText: { color: colors.muted, fontSize: 14 },
+  warning: { minHeight: 0, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#F4D9A6' },
+  warningTitle: { color: colors.warning, fontSize: 16, fontWeight: '800' },
+  warningRow: { gap: 5, marginTop: spacing.sm },
   icon: {
     width: 50, height: 50, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.medium, backgroundColor: colors.white,
@@ -18,5 +23,4 @@ export const dashboardAttendanceStyles = StyleSheet.create({
   title: { color: colors.white, fontSize: 21, fontWeight: '800' },
   shift: { color: colors.white, marginTop: 4, fontSize: 15, fontWeight: '700' },
   text: { color: colors.lightBlue, fontSize: 14 },
-  reason: { color: colors.white, marginTop: 4, fontSize: 14, fontWeight: '600' },
 });

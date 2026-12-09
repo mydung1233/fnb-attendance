@@ -16,7 +16,7 @@ export const verificationLabels = {
 };
 
 export type AttendanceSchedule = Pick<WorkSchedule, 'id' | 'branch_id' | 'status' | 'shift_name_snapshot' |
-  'scheduled_start_at' | 'scheduled_end_at'>;
+  'scheduled_start_at' | 'scheduled_end_at'> & { work_date?: string };
 export type AttendanceBranch = Coordinates & {
   id: string; name: string; is_active: boolean; attendance_radius_m: number;
 };
@@ -74,6 +74,7 @@ export function selectAttendanceShift(choices: ShiftChoice[], selectedId: string
     ?? choices[0];
 }
 
+// The camera picker keeps its existing fallbacks for manually inspecting a shift.
 export function selectDashboardAttendance(choices: ShiftChoice[], scope: AttendanceScope, now: number) {
   const date = businessDate(new Date(now));
   const relevant = choices.filter(({ schedule }) => schedule?.status === 'SCHEDULED'
@@ -85,6 +86,11 @@ export function selectDashboardAttendance(choices: ShiftChoice[], scope: Attenda
       .sort((a, b) => Date.parse(b.session?.checked_out_at ?? '') - Date.parse(a.session?.checked_out_at ?? ''))[0]
     ?? selectAttendanceShift(relevant.filter(({ session }) => !session ||
       (session.state === 'OPEN' && now <= Date.parse(session.checkout_deadline_at))), '', now);
+}
+
+export function checkInWindow(schedule: AttendanceSchedule) {
+  const start = Date.parse(schedule.scheduled_start_at);
+  return { opens: start - EARLY_CHECK_IN, last: start + 60 * MINUTE, end: Date.parse(schedule.scheduled_end_at) };
 }
 
 const canCheckIn = 'Đang trong khung giờ chấm công vào.';
@@ -134,9 +140,8 @@ export function attendanceAvailability(choice: ShiftChoice, choices: ShiftChoice
   if (choices.some((item) => item.session?.state === 'OPEN' && now <= Date.parse(item.session.checkout_deadline_at))) {
     return { checkIn: 'Đang có phiên chấm công khác chưa đóng.', checkOut: noCheckout };
   }
-  const start = Date.parse(schedule.scheduled_start_at);
-  const end = Date.parse(schedule.scheduled_end_at);
-  const inWindow = now >= start - EARLY_CHECK_IN && now <= start + 60 * MINUTE && now < end;
+  const { opens, last, end } = checkInWindow(schedule);
+  const inWindow = now >= opens && now <= last && now < end;
   return { checkIn: inWindow ? canCheckIn : 'Ngoài khung giờ chấm công vào.', checkOut: noCheckout };
 }
 

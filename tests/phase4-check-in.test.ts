@@ -1,8 +1,9 @@
 import { advanceDemo, demoShift, initialDemo, recordDemo } from '@/src/phase4/attendanceDemo';
 import {
   attendanceAction, attendanceAvailability, attendanceQueryWindow, buildShiftChoices, gpsPreview, isOvernight,
-  selectAttendanceShift, selectDashboardAttendance, verificationFactors, type AttendanceBranch, type AttendanceSchedule, type CheckInSession,
+  selectAttendanceShift, verificationFactors, type AttendanceBranch, type AttendanceSchedule, type CheckInSession,
 } from '@/src/phase4/checkIn';
+import { resolveDashboardAttendance } from '@/src/phase4/dashboardAttendance';
 import { gpsMessages } from '@/src/phase4/errors';
 
 const branch: AttendanceBranch = {
@@ -84,19 +85,21 @@ describe('dashboard attendance selection', () => {
   it('prioritizes the next eligible shift over an expired overnight session', () => {
     const choices = buildShiftChoices([day, night], [open], [branch]);
     const now = Date.parse(day.scheduled_start_at) + 1;
-    const choice = selectDashboardAttendance(choices, scope, now)!;
+    const choice = resolveDashboardAttendance(choices, scope, now).checkin!;
     expect(choice.id).toBe(day.id);
     expect(attendanceAction(choice, choices, scope, now)).toMatchObject({
       action: 'CHECK_IN', enabled: true,
     });
   });
 
-  it('shows completion until another shift becomes eligible, then offers check-in for that shift', () => {
+  it('shows an upcoming shift before completion and offers check-in when it becomes eligible', () => {
     const completed = { ...open, state: 'COMPLETED' as const, checked_out_at: night.scheduled_end_at };
     const choices = buildShiftChoices([day, night], [completed], [branch]);
-    expect(selectDashboardAttendance(choices, scope, Date.parse(night.scheduled_end_at))?.session).toEqual(completed);
+    const before = resolveDashboardAttendance(choices, scope, Date.parse(night.scheduled_end_at));
+    expect(before.upcoming?.id).toBe(day.id);
+    expect(before.completed?.choice.session).toEqual(completed);
     const now = Date.parse(day.scheduled_start_at);
-    const choice = selectDashboardAttendance(choices, scope, now)!;
+    const choice = resolveDashboardAttendance(choices, scope, now).checkin!;
     expect(choice.id).toBe(day.id);
     expect(attendanceAction(choice, choices, scope, now)).toMatchObject({ action: 'CHECK_IN', enabled: true });
   });
@@ -104,11 +107,38 @@ describe('dashboard attendance selection', () => {
   it('shows a scheduled shift outside its window and distinguishes a day without a shift', () => {
     const now = Date.parse(day.scheduled_start_at) - 60 * 60_000;
     const choices = buildShiftChoices([day], [], [branch]);
-    const choice = selectDashboardAttendance(choices, scope, now)!;
-    expect(attendanceAction(choice, choices, scope, now)).toMatchObject({
-      action: 'CHECK_IN', enabled: false, reason: 'Ngoài khung giờ chấm công vào.',
-    });
-    expect(selectDashboardAttendance([], scope, now)).toBeUndefined();
+    expect(resolveDashboardAttendance(choices, scope, now)).toMatchObject({ upcoming: { id: day.id }, hasWorkToday: true });
+    expect(resolveDashboardAttendance([], scope, now).hasWorkToday).toBe(false);
+  });
+
+  it('closes check-in at the policy boundary and distinguishes missing, pending and approved work', () => {
+    const starts = Date.parse(day.scheduled_start_at);
+    const ends = Date.parse(day.scheduled_end_at);
+    const choices = buildShiftChoices([day], [], [branch]);
+    expect(resolveDashboardAttendance(choices, scope, starts - 900_001).checkin).toBeUndefined();
+    expect(resolveDashboardAttendance(choices, scope, starts - 900_000).checkin?.id).toBe(day.id);
+    expect(resolveDashboardAttendance(choices, scope, starts + 3_600_000).nextBoundary).toBe(starts + 3_600_001);
+    expect(resolveDashboardAttendance(choices, scope, starts + 3_600_001).checkin).toBeUndefined();
+    const expired = resolveDashboardAttendance(choices, scope, ends);
+    expect(expired).toMatchObject({ hasWorkToday: true, warnings: [{ id: day.id, type: 'MISSING_BOTH', pending: false }] });
+    expect(expired.upcoming).toBeUndefined();
+    const pending = new Map([[day.id, { pending: true }]]);
+    expect(resolveDashboardAttendance(choices, scope, ends, pending).warnings[0].pending).toBe(true);
+    const approved = new Map([[day.id, { start: day.scheduled_start_at, end: day.scheduled_end_at }]]);
+    expect(resolveDashboardAttendance(choices, scope, ends, approved)).toMatchObject({ warnings: [], completed: { choice: { id: day.id } } });
+  });
+
+  it('does not treat a corrected checkout as open or warn about an approved absence', () => {
+    const choices = buildShiftChoices([day, night], [open], [branch]);
+    const now = Date.parse(day.scheduled_start_at);
+    const approved = new Map([[night.id, { end: night.scheduled_end_at }]]);
+    const corrected = resolveDashboardAttendance(choices, scope, now, approved);
+    expect(corrected.checkout).toBeUndefined();
+    expect(corrected.checkin?.id).toBe(day.id);
+    approved.set(day.id, { end: day.scheduled_end_at });
+    expect(resolveDashboardAttendance(choices, scope, Date.parse(day.scheduled_end_at), approved).warnings[0].type).toBe('MISSING_IN');
+    expect(resolveDashboardAttendance(choices, scope, Date.parse(day.scheduled_end_at),
+      new Map([[day.id, { leave: true }], [night.id, { end: night.scheduled_end_at }]])).warnings).toEqual([]);
   });
 });
 

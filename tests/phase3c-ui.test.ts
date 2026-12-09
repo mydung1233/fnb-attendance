@@ -4,6 +4,9 @@ import AssignmentScreen from '@/src/hrm/AssignmentScreen';
 import AttendanceOverview from '@/src/hrm/AttendanceOverview';
 import { buildTimesheet } from '@/src/phase5/timesheet';
 import Dashboard from '@/app/dashboard';
+import { DashboardAttendanceCard } from '@/src/hrm/DashboardAttendanceCard';
+import { buildShiftChoices } from '@/src/phase4/checkIn';
+import { refreshReminders } from '@/src/notifications/signals';
 import { PersonalScheduleScreen } from '@/src/components/scheduling/PersonalScheduleScreen';
 import { ScheduleScreen } from '@/src/components/scheduling/ScheduleScreen';
 import { FilterPopover as WebFilterPopover } from '@/src/components/scheduling/FilterPopover.web';
@@ -34,6 +37,7 @@ const mockWeeklyAttendance = jest.fn();
 const mockApplyCorrection = jest.fn();
 const mockCorrectionAssignments = jest.fn();
 const mockFocus = { current: true };
+const mockDashboardAttendance = jest.fn();
 const mockWidth = { current: 390 };
 const mockAuth = { current: {} as ReturnType<typeof auth> };
 
@@ -42,7 +46,7 @@ jest.mock('@/src/phase2/departments', () => ({
 }));
 jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
 jest.mock('@/src/phase4/checkInService', () => ({
-  readCheckInScreen: async () => ({ choices: [], scope: { employee: null, assignments: [] } }),
+  readDashboardAttendance: (...args: unknown[]) => mockDashboardAttendance(...args),
 }));
 jest.mock('@/src/phase4/checkoutService', () => ({ readUnresolvedCheckouts: async () => [] }));
 jest.mock('@/src/phase2/service', () => ({ listEmployees: async () => ({ data: [] }) }));
@@ -154,6 +158,9 @@ beforeEach(() => {
   mockFocus.current = true;
   mockWidth.current = 390;
   mockAuth.current = auth('EMPLOYEE');
+  mockDashboardAttendance.mockImplementation(async (_uid, date) => ({
+    date, choices: [], scope: { employee: null, assignments: [] }, decisions: new Map(),
+  }));
   mockPersonalWeek.mockResolvedValue([card]);
   mockPersonalSummary.mockResolvedValue([card]);
   mockBranches.mockResolvedValue([branch]);
@@ -350,6 +357,40 @@ test('denies EMPLOYEE management and ADMIN personal access, and keeps role-aware
   expect(host.textContent).toContain('Hôm nay không có ca làm');
   expect(host.textContent).toContain('Lịch làm việc');
   expect(mockPersonalSummary).toHaveBeenCalledWith(employee.user_id, date);
+});
+
+test('expires Check-in on the dashboard with a local timer and opens the contextual missing attendance request', async () => {
+  const now = Date.now();
+  const schedule = { ...row, scheduled_start_at: new Date(now - 3_599_990).toISOString(),
+    scheduled_end_at: new Date(now + 20).toISOString() };
+  const data = { date, choices: buildShiftChoices([schedule], [], [branch]),
+    scope: { employee: { is_active: true, start_date: date }, assignments: [{ branch_id: branch.id, assigned_at: date }] },
+    decisions: new Map() };
+  mockDashboardAttendance.mockResolvedValue(data);
+  act(() => root.render(createElement(DashboardAttendanceCard, { uid: employee.user_id, date, now })));
+  await flush();
+  expect(host.textContent).toContain('Check-in');
+  await act(async () => { jest.advanceTimersByTime(10); });
+  expect(host.textContent).toContain('Không còn ca cần chấm công');
+  expect(host.textContent).not.toContain('Check-in');
+  await act(async () => { jest.advanceTimersByTime(10); });
+  expect(host.textContent).toContain('Bạn có ca thiếu chấm công');
+  click('Yêu cầu bổ sung chấm công');
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/supplemental-attendance',
+    params: { scheduleId: schedule.id, missing: 'MISSING_BOTH' } });
+  expect(mockDashboardAttendance).toHaveBeenCalledTimes(1);
+  mockDashboardAttendance.mockResolvedValue({ ...data, decisions: new Map([[schedule.id, { pending: true }]]) });
+  act(() => refreshReminders());
+  await act(async () => { jest.advanceTimersByTime(150); });
+  expect(host.textContent).toContain('Đang chờ phê duyệt');
+  expect(host.textContent).not.toContain('Yêu cầu bổ sung chấm công');
+  mockDashboardAttendance.mockResolvedValue({ ...data, decisions: new Map([[schedule.id, {
+    start: schedule.scheduled_start_at, end: schedule.scheduled_end_at,
+  }]]) });
+  act(() => refreshReminders());
+  await act(async () => { jest.advanceTimersByTime(150); });
+  expect(host.textContent).toContain('Đã hoàn thành ca');
+  expect(host.textContent).not.toContain('Bạn có ca thiếu chấm công');
 });
 
 test('ignores an old account response after switching and clears results on logout', async () => {

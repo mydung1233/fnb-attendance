@@ -14,12 +14,12 @@ Tám biểu mẫu gồm nghỉ ca, đổi ca, nhờ làm thay, xoay ca, đi mu�
 
 ### Chấm công và yêu cầu bổ sung
 
-- Thẻ trên trang chủ hiển thị **Check-in**, **Check-out** hoặc **Đã hoàn thành ca** theo lịch cá nhân và phiên đã ghi nhận. Khi mở màn hình chấm công, cấp quyền camera trước và làm theo năm bước hướng dẫn trên khung hình.
+- Thẻ trên trang chủ ưu tiên **Check-out** còn hạn, tiếp theo là **Check-in** trong khung giờ cho phép. Ca sắp tới hiển thị thời điểm có thể Check-in. Khi không có thao tác, trang chủ hiển thị ca đã hoàn thành hoặc thông tin về tình trạng lịch làm. Khi mở màn hình chấm công, cấp quyền camera trước và làm theo năm bước hướng dẫn trên khung hình.
 - Mở **Trung tâm tác vụ → Báo cáo và chấm công → Yêu cầu bổ sung chấm công** để bổ sung giờ vào, giờ ra, cả hai mốc, điều chỉnh giờ, bổ sung làm thêm hoặc bổ sung ca làm việc. Chọn ngày, chi nhánh và nhập giờ thực tế. Có thể đính kèm ảnh riêng tư. Khi mở từ chi tiết ca, biểu mẫu giữ ca đã chọn.
 - Hệ thống tự liên kết khi xác định được đúng một ca. Nếu có nhiều ca phù hợp, người duyệt chọn ca trước khi duyệt. Giờ ra bị thiếu cần có giờ vào đã ghi nhận. Yêu cầu đủ hai mốc giờ có thể được ghi nhận cho ngày không có ca phù hợp, sau khi người có quyền duyệt.
 - Quản lý chi nhánh xử lý yêu cầu của nhân viên trong phạm vi được giao. Quản trị viên xử lý yêu cầu bổ sung của quản lý. Quyết định xuất hiện trong thông báo. Lịch sử, bảng công và Excel hiển thị giờ thực tế, công bổ sung đã duyệt và giờ làm thêm riêng.
 - Ca làm việc chưa được phân lịch xuất hiện với nhãn **Ca làm việc bổ sung** sau khi được duyệt. Lịch cá nhân, lịch chi nhánh và chi tiết ca dùng cùng dữ liệu công bổ sung đã duyệt.
-- Hạn Check-out kéo dài đến đúng 120 phút sau giờ kết thúc ca. Sau hạn, trang chủ hiển thị **Bạn có ca chưa Check-out** bên cạnh thao tác chấm công cho ca tiếp theo. Từ cảnh báo, mở **Bổ sung giờ ra** với ngày làm việc, chi nhánh và giờ vào đã ghi nhận. Giờ ra bổ sung đã duyệt được ghi vào bảng công, còn giờ chấm công sinh trắc giữ nguyên.
+- Hạn Check-out kéo dài đến đúng 120 phút sau giờ kết thúc ca. Trang chủ tự cập nhật khi đến mốc thời gian chấm công. Mục **Bạn có ca thiếu chấm công** hiển thị riêng và mở yêu cầu bổ sung theo đúng ca và loại giờ còn thiếu. Yêu cầu đang xử lý hiển thị **Đang chờ phê duyệt**. Khi phê duyệt bổ sung đã xử lý đủ giờ thiếu, cảnh báo tương ứng biến mất và bản ghi sinh trắc gốc được giữ nguyên.
 
 ### Bảng chấm công và chốt công
 

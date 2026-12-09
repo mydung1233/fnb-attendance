@@ -1,4 +1,5 @@
-import { attendanceAction, selectDashboardAttendance, type AttendanceScope, type ShiftChoice } from '@/src/phase4/checkIn';
+import { attendanceAction, type AttendanceScope, type ShiftChoice } from '@/src/phase4/checkIn';
+import { resolveDashboardAttendance } from '@/src/phase4/dashboardAttendance';
 import { checkoutSupplementStatus, missedCheckout } from '@/src/phase4/checkout';
 import type { UnresolvedCheckout } from '@/src/phase4/checkoutService';
 import { buildCheckoutReminders, localIdentifier, localPlan } from '@/src/notifications/reminders';
@@ -25,10 +26,13 @@ const next: ShiftChoice = { id: 'next', branchId: branch.id, branch, session: nu
 it('allows checkout exactly at +120 minutes and switches to the next check-in immediately after', () => {
   expect(missedCheckout(session, limit)).toBe(false);
   expect(attendanceAction(night, [night, next], scope, limit)).toMatchObject({ enabled: true, action: 'CHECK_OUT' });
-  expect(selectDashboardAttendance([night, next], scope, limit)?.id).toBe('night');
+  expect(resolveDashboardAttendance([night, next], scope, limit).checkout?.id).toBe('night');
   expect(missedCheckout(session, limit + 1)).toBe(true);
   expect(attendanceAction(night, [night, next], scope, limit + 1).enabled).toBe(false);
-  expect(selectDashboardAttendance([night, next], scope, limit + 1)?.id).toBe('next');
+  const expired = resolveDashboardAttendance([night, next], scope, limit + 1);
+  expect(expired.checkout).toBeUndefined();
+  expect(expired.checkin?.id).toBe('next');
+  expect(expired.warnings).toMatchObject([{ id: 'night', type: 'MISSING_OUT' }]);
   expect(attendanceAction(next, [night, next], scope, limit + 1)).toMatchObject({ enabled: true, action: 'CHECK_IN' });
 });
 

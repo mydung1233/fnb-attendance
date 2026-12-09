@@ -31,9 +31,13 @@ export function PeriodField({ dateLabel, timeLabel, date, time, onDate, onTime }
   </View>;
 }
 
-function Form({ uid, initialDate, shift, checkoutOnly }: { uid: string; initialDate: string; shift?: ShiftDetails; checkoutOnly: boolean }) {
+type MissingStart = 'MISSING_IN' | 'MISSING_BOTH';
+
+function Form({ uid, initialDate, shift, checkoutOnly, missing }: {
+  uid: string; initialDate: string; shift?: ShiftDetails; checkoutOnly: boolean; missing?: MissingStart;
+}) {
   const now = useScheduleClock();
-  const [type, setType] = useState<SupplementalType>(checkoutOnly ? 'MISSING_OUT' : 'CORRECTION');
+  const [type, setType] = useState<SupplementalType>(checkoutOnly ? 'MISSING_OUT' : missing ?? 'CORRECTION');
   const [date, setDate] = useState(initialDate);
   const [selectedBranch, setBranch] = useState('');
   const [fromDate, setFromDate] = useState(initialDate);
@@ -133,7 +137,9 @@ function Form({ uid, initialDate, shift, checkoutOnly }: { uid: string; initialD
   </>;
 }
 
-function Page({ uid, scheduleId, date, checkoutOnly }: { uid: string; scheduleId?: string; date?: string; checkoutOnly: boolean }) {
+function Page({ uid, scheduleId, date, checkoutOnly, missing }: {
+  uid: string; scheduleId?: string; date?: string; checkoutOnly: boolean; missing?: MissingStart;
+}) {
   const now = useScheduleClock();
   const initial = useSchedulingData(useCallback(() => scheduleId ? readShiftDetails(scheduleId, uid, null)
     : Promise.resolve(null), [scheduleId, uid]));
@@ -152,17 +158,18 @@ function Page({ uid, scheduleId, date, checkoutOnly }: { uid: string; scheduleId
         <Feedback loading={initial.loading} error={initial.error || (!initial.loading ? 'Ca làm không khả dụng.' : '')} />
         {!initial.loading && <Pressable accessibilityRole="button" onPress={() => void initial.refresh()}><Text style={s.label}>Tải lại</Text></Pressable>}
       </View> : checkoutMessage ? <View style={[s.column, s.form]}><Text style={s.note}>{checkoutMessage}</Text></View>
-        : <Form uid={uid} initialDate={shift?.row.work_date ?? date ?? businessDate()} shift={shift} checkoutOnly={checkoutOnly} />}
+        : <Form uid={uid} initialDate={shift?.row.work_date ?? date ?? businessDate()} shift={shift} checkoutOnly={checkoutOnly} missing={missing} />}
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
 
 export function SupplementalAttendanceScreen() {
-  const { scheduleId, date, checkout } = useLocalSearchParams<{ scheduleId?: string; date?: string; checkout?: string }>();
+  const { scheduleId, date, checkout, missing } = useLocalSearchParams<{ scheduleId?: string; date?: string; checkout?: string; missing?: string }>();
   const { session, profile } = useSession();
   return <ProtectedScreen roles={['EMPLOYEE', 'MANAGER']}>{profile && session?.user.id === profile.id &&
-    <Page key={profile.id + (scheduleId ?? '') + checkout} uid={profile.id} scheduleId={typeof scheduleId === 'string' ? scheduleId : undefined}
+    <Page key={profile.id + (scheduleId ?? '') + checkout + missing} uid={profile.id} scheduleId={typeof scheduleId === 'string' ? scheduleId : undefined}
       checkoutOnly={checkout === '1' && typeof scheduleId === 'string'}
+      missing={typeof scheduleId === 'string' && (missing === 'MISSING_IN' || missing === 'MISSING_BOTH') ? missing : undefined}
       date={typeof date === 'string' && isWorkDate(date) ? date : undefined} />}
   </ProtectedScreen>;
 }
