@@ -198,7 +198,7 @@ describe('Phase 4B.4B source contract (no database execution)', () => {
     expect(preflight).toContain("to_regclass('cron.job')");
     expect(preflight).toContain('inconsistent_consumption');
     const attributes = preflight.match(/select rolname, ([\w,\s]+)\s+from pg_roles where rolname in \(([^)]+)\) order by rolname;/);
-    expect(attributes?.[1].split(/,\s*/)).toEqual([
+    expect(attributes?.[1].trim().split(/,\s*/)).toEqual([
       'rolsuper', 'rolcreaterole', 'rolcanlogin', 'rolinherit', 'rolbypassrls', 'rolcreatedb', 'rolreplication',
     ]);
     expect(attributes?.[2]).toContain("'cli_login_postgres'");

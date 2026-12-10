@@ -24,8 +24,10 @@ jest.mock('react-native', () => {
     },
     Text: ({ children }: { children?: ReactNode }) => createElement('span', null, children),
     Pressable: ({ children }: { children?: ReactNode }) => createElement('button', null, children),
+    ScrollView: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
     TextInput: () => null,
-    StyleSheet: { create: (styles: unknown) => styles },
+    Platform: { OS: 'web' },
+    StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   };
 });
 
