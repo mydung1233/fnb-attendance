@@ -13,6 +13,7 @@ import { RequestField } from '@/src/phase5/RequestFields';
 import { RequestImageField } from '@/src/phase5/RequestImageField';
 import type { RequestImage } from '@/src/phase5/requestAttachments';
 import { newsStyles as s } from '@/src/styles/newsfeed.styles';
+import { theme } from '@/src/styles/theme';
 import { NewsConfirmation, NewsImage, NewsPage } from './NewsLayout';
 import { audiences, categories, cleanNewsUploads, readNews, saveNews, uploadNewsImage, type Audience, type Category, type NewsItem } from './service';
 
@@ -20,7 +21,7 @@ const options = Object.entries(categories).map(([id, value]) => ({ id, label: va
 
 function Toggle({ label, value, change, disabled }: { label: string; value: boolean; change: (value: boolean) => void; disabled?: boolean }) {
   return <View style={s.switch}><Text style={s.text}>{label}</Text>
-    <Switch accessibilityLabel={label} value={value} onValueChange={change} disabled={disabled} trackColor={{ true: '#1063A1' }} />
+    <Switch accessibilityLabel={label} value={value} onValueChange={change} disabled={disabled} trackColor={{ true: theme.colors.action }} />
   </View>;
 }
 

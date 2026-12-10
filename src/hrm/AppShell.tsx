@@ -91,9 +91,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     const active = tab.path === path || (tab.path === '/task-center' && !!task && task.href !== '/account');
     return <Pressable key={tab.path} accessibilityRole="tab" accessibilityState={{ selected: active }}
       accessibilityLabel={tab.label + (tab.path === '/notifications' && unread ? ' · ' + unread + ' chưa đọc' : '')}
-      style={s.tab} onPress={() => router.navigate(tab.path)}>
-      <View><Icon name={tab.icon} color={active ? theme.colors.action : theme.colors.muted} />
-        {tab.path === '/notifications' && badge}</View>
+      style={({ pressed }) => [s.tab, pressed && s.tabPressed]} onPress={() => router.navigate(tab.path)}>
+      <View style={[s.tabIconWrap, active && s.tabIconActive]}>
+        <Icon name={tab.icon} color={active ? theme.colors.action : theme.colors.muted} />
+        {tab.path === '/notifications' && badge}
+      </View>
       <Text style={[s.tabText, active && s.tabSelected]}>{tab.label}</Text>
     </Pressable>;
   });

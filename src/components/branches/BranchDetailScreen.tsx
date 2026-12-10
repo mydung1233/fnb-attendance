@@ -13,6 +13,7 @@ import { LocationPreview } from '@/src/components/branches/LocationPreview';
 import { WifiIpInput } from '@/src/components/branches/WifiIpInput';
 import { isFallbackCoordinate, validateBranchDraft, validateWifiConfig } from '@/src/phase2/validation';
 import { branchStyles as styles } from '@/src/styles/branches/branchShared.styles';
+import { theme } from '@/src/styles/theme';
 
 export default function BranchDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,7 +35,7 @@ export default function BranchDetailScreen() {
   // The effect synchronizes the screen with the remote branch query.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load]);
-  if (!branch) return <ProtectedScreen roles={['ADMIN', 'MANAGER']}><BranchShell title="Chi tiết chi nhánh"><View style={styles.empty}>{loadError ? <Text style={styles.error}>{loadError}</Text> : <><ActivityIndicator color="#123b68" /><Text style={styles.emptyText}>Đang tải chi nhánh...</Text></>}</View></BranchShell></ProtectedScreen>;
+  if (!branch) return <ProtectedScreen roles={['ADMIN', 'MANAGER']}><BranchShell title="Chi tiết chi nhánh"><View style={styles.empty}>{loadError ? <Text style={styles.error}>{loadError}</Text> : <><ActivityIndicator color={theme.colors.action} /><Text style={styles.emptyText}>Đang tải chi nhánh...</Text></>}</View></BranchShell></ProtectedScreen>;
   const canEdit = profile?.role === 'ADMIN';
   const selectPlace = (nextPlace: PlaceDetails) => { setPlace(nextPlace); setLocationConfirmed(false); setBranch({ ...branch, address: nextPlace.address, latitude: nextPlace.latitude, longitude: nextPlace.longitude }); };
   const moveMarker = async (latitude: number, longitude: number) => {

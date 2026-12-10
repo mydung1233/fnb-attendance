@@ -7,6 +7,7 @@ import { Action, Feedback } from '@/src/components/scheduling/Workspace';
 import { FilterSelect } from '@/src/components/scheduling/FilterSelect';
 import { useFocusedScheduleData } from '@/src/phase3/hooks';
 import { newsStyles as s } from '@/src/styles/newsfeed.styles';
+import { theme } from '@/src/styles/theme';
 import { AuthorLine, NewsBadges, NewsConfirmation, NewsImage, NewsPage } from './NewsLayout';
 import { announcementRoute, categories, changeNews, listNews, newsPageSize, newsStatuses, type NewsItem } from './service';
 
@@ -46,7 +47,7 @@ function Feed({ managementAllowed }: { managementAllowed: boolean }) {
     </View>}
     <View style={s.toolbar}>
       <View style={s.row}>
-        <TextInput accessibilityLabel="Tìm bài viết" placeholder="Tìm bài viết" placeholderTextColor="#536879"
+        <TextInput accessibilityLabel="Tìm bài viết" placeholder="Tìm bài viết" placeholderTextColor={theme.colors.placeholder}
           style={[s.field, s.search]} value={draft} maxLength={160} onChangeText={setDraft} onSubmitEditing={submitSearch} />
         <Action onPress={submitSearch}>Tìm</Action>
         <FilterSelect label="Danh mục" options={categoryOptions} value={category}

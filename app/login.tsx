@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Text, TextInput, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
 import { loginStyles as styles } from '@/src/styles/login.styles';
+import { theme } from '@/src/styles/theme';
 import { Action, Feedback } from '@/src/components/scheduling/Workspace';
 
 export default function LoginScreen() {
   const { signIn } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -28,16 +32,57 @@ export default function LoginScreen() {
     }
   }
 
-  return <View style={styles.container}>
-    <Text style={styles.title}>FNB Attendance</Text>
-    <Text style={styles.subtitle}>Đăng nhập vào hệ thống</Text>
-    <TextInput accessibilityLabel="Email" autoCapitalize="none" keyboardType="email-address" placeholder="Email"
-      value={email} onChangeText={setEmail} style={styles.input} />
-    <TextInput accessibilityLabel="Mật khẩu" secureTextEntry placeholder="Mật khẩu" value={password}
-      onChangeText={setPassword} onSubmitEditing={() => void handleLogin()} style={styles.input} />
-    <Feedback error={error} />
-    <Action kind="primary" disabled={busy || !email.trim() || !password} onPress={() => void handleLogin()}>
-      {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
-    </Action>
-  </View>;
+  return <SafeAreaView style={styles.safe}>
+    <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
+        <View style={styles.card}>
+          <View style={styles.brandRow}>
+            <View style={styles.brandIcon}>
+              <Ionicons name="storefront-outline" size={22} color={theme.colors.white} />
+            </View>
+            <View style={styles.brandText}>
+              <Text accessibilityRole="header" style={styles.title}>FNB Attendance</Text>
+              <Text style={styles.subtitle}>Đăng nhập vào hệ thống · Chấm công &amp; giao ca F&amp;B</Text>
+            </View>
+          </View>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              accessibilityLabel="Email"
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              placeholder="Email"
+              placeholderTextColor={theme.colors.placeholder}
+              value={email}
+              onChangeText={setEmail}
+              onFocus={() => setFocusedField('email')}
+              onBlur={() => setFocusedField(current => (current === 'email' ? null : current))}
+              style={[styles.input, focusedField === 'email' && styles.inputFocused]}
+            />
+          </View>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Mật khẩu</Text>
+            <TextInput
+              accessibilityLabel="Mật khẩu"
+              autoComplete="password"
+              secureTextEntry
+              placeholder="Mật khẩu"
+              placeholderTextColor={theme.colors.placeholder}
+              value={password}
+              onChangeText={setPassword}
+              onFocus={() => setFocusedField('password')}
+              onBlur={() => setFocusedField(current => (current === 'password' ? null : current))}
+              onSubmitEditing={() => void handleLogin()}
+              style={[styles.input, focusedField === 'password' && styles.inputFocused]}
+            />
+          </View>
+          <Feedback error={error} />
+          <Action kind="primary" disabled={busy || !email.trim() || !password} onPress={() => void handleLogin()}>
+            {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+          </Action>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </SafeAreaView>;
 }

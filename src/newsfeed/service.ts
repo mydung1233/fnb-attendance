@@ -3,13 +3,16 @@ import { supabase } from '@/src/lib/supabase';
 import { shiftInboxChanged } from '@/src/notifications/signals';
 import type { RequestImage } from '@/src/phase5/requestAttachments';
 import { SchedulingError } from '@/src/phase3/service';
+import { theme } from '@/src/styles/theme';
+
+const { colors } = theme;
 
 export const categories = {
-  NOTICE: { label: 'Thông báo', icon: 'megaphone-outline', color: '#E6F0F7' },
-  RULES: { label: 'Nội quy', icon: 'shield-checkmark-outline', color: '#E9EDF7' },
-  GUIDE: { label: 'Hướng dẫn', icon: 'book-outline', color: '#E0F1ED' },
-  EVENT: { label: 'Sự kiện', icon: 'calendar-outline', color: '#FFF0D9' },
-  OTHER: { label: 'Khác', icon: 'document-text-outline', color: '#EDF0F3' },
+  NOTICE: { label: 'Thông báo', icon: 'megaphone-outline', color: colors.lightBlue },
+  RULES: { label: 'Nội quy', icon: 'shield-checkmark-outline', color: '#E8EEF5' },
+  GUIDE: { label: 'Hướng dẫn', icon: 'book-outline', color: colors.successSoft },
+  EVENT: { label: 'Sự kiện', icon: 'calendar-outline', color: colors.accentSoft },
+  OTHER: { label: 'Khác', icon: 'document-text-outline', color: colors.surfaceSubtle },
 } as const;
 export type Category = keyof typeof categories;
 export type Audience = 'SYSTEM' | 'BRANCH' | 'DEPARTMENT';

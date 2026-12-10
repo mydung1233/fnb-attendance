@@ -19,7 +19,7 @@ export function Action({ children, onPress, disabled, kind = 'secondary' }: {
   children: string; onPress: () => void; disabled?: boolean; kind?: 'primary' | 'secondary' | 'danger';
 }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    style={[s.button, kind === 'secondary' && s.secondary, kind === 'danger' && s.danger, disabled && s.disabled]}>
+    style={({ pressed }) => [s.button, kind === 'secondary' && s.secondary, kind === 'danger' && s.danger, disabled && s.disabled, pressed && !disabled && s.pressed]}>
     <Text style={[s.buttonText, kind === 'secondary' && s.secondaryText]}>{children}</Text>
   </Pressable>;
 }

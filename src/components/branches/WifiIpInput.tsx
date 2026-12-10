@@ -4,6 +4,7 @@ import * as Network from 'expo-network';
 import { getCurrentPublicIpv4 } from '@/src/services/network.service';
 import { isPublicIpv4 } from '@/src/phase2/validation';
 import { wifiIpStyles as styles } from '@/src/styles/branches/wifiIpInput.styles';
+import { theme } from '@/src/styles/theme';
 
 type Props = { value: string; enabled: boolean; onChangeText: (value: string) => void; onToggle: (value: boolean) => void; onError: (message: string | null) => void };
 
@@ -58,7 +59,7 @@ export function WifiIpInput({ value, enabled, onChangeText, onToggle, onError }:
           disabled={loading || !canDetect}
           onPress={() => void detect()}
         >
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.detectText}>{isWeb ? 'Lấy IP hiện tại' : 'Lấy IP Wi-Fi'}</Text>}
+          {loading ? <ActivityIndicator color={theme.colors.white} /> : <Text style={styles.detectText}>{isWeb ? 'Lấy IP hiện tại' : 'Lấy IP Wi-Fi'}</Text>}
         </Pressable>
       </View>
       {manualIpInvalid && <Text style={styles.inputError}>Chỉ nhận Public IPv4 hợp lệ.</Text>}

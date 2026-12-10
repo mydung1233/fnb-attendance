@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { workspaceColors as c } from './theme';
+import { theme, workspaceColors as c } from './theme';
 
 export const desktopMinWidth = 980;
 export const sidebarWidth = 228;
@@ -31,12 +31,12 @@ export const workspace = StyleSheet.create({
   topTitle: { color: c.white, fontSize: 17, fontWeight: '700', flexShrink: 1 },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   headerControl: { minHeight: 44, minWidth: 44, paddingHorizontal: 5, borderRadius: 10, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 9 },
-  headerHover: { backgroundColor: '#244B70' },
-  headerFocus: { outlineColor: '#C9E8FF', outlineStyle: 'solid', outlineWidth: 2 },
-  count: { color: c.navy, backgroundColor: '#DBEEFF', fontSize: 11, fontWeight: '800', minWidth: 20, textAlign: 'center', borderRadius: 12, paddingHorizontal: 4, paddingVertical: 2 },
+  headerHover: { backgroundColor: c.headerHover },
+  headerFocus: { outlineColor: c.headerFocus, outlineStyle: 'solid', outlineWidth: 2 },
+  count: { color: c.navy, backgroundColor: c.headerBadgeBg, fontSize: 11, fontWeight: '800', minWidth: 20, textAlign: 'center', borderRadius: 12, paddingHorizontal: 4, paddingVertical: 2 },
   accountName: { color: c.white, fontSize: 14, fontWeight: '700', maxWidth: 220 },
-  accountRole: { color: '#DBE8F3', fontSize: 12, marginTop: 2 },
-  headerDivider: { width: 1, height: 28, backgroundColor: '#55738E' },
+  accountRole: { color: c.headerSubtleText, fontSize: 12, marginTop: 2 },
+  headerDivider: { width: 1, height: 28, backgroundColor: c.headerDivider },
   page: { width: '100%', maxWidth: workspaceMaxWidth, alignSelf: 'center', padding: mobilePadding, paddingBottom: 28, gap: 16 },
   desktopPage: { paddingHorizontal: desktopPadding, paddingTop: 22, gap: 18 },
   breadcrumbs: { flexDirection: 'row', alignItems: 'center', gap: 7 },
@@ -56,18 +56,18 @@ export const workspace = StyleSheet.create({
   searchInputWeb: { outlineWidth: 0 },
   clear: { width: 40, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
   section: { backgroundColor: c.white, borderWidth: 1, borderColor: c.border, borderRadius: 16, padding: mobileSectionPadding, gap: 12,
-    boxShadow: '0 2px 7px rgba(21,57,94,0.035)' },
+    ...theme.shadow.card },
   desktopSection: { padding: desktopSectionPadding },
   sectionHeading: { color: c.ink, fontSize: 17, fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: taskGap, rowGap: taskGap, alignItems: 'stretch' },
   task: { minHeight: 102, flexGrow: 0, flexShrink: 0, backgroundColor: c.white, padding: 10, borderRadius: 12,
-    borderWidth: 1, borderColor: c.border, gap: 7, boxShadow: '0 1px 3px rgba(21,57,94,0.035)' },
+    borderWidth: 1, borderColor: c.border, gap: 7, ...theme.shadow.card },
   desktopTask: { minHeight: 94, padding: 12 },
   taskTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   taskIcon: { width: 30, height: 30, borderRadius: 8, backgroundColor: c.lightBlue, alignItems: 'center', justifyContent: 'center' },
   taskTitle: { color: c.ink, flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19, fontWeight: '700' },
   taskDescription: { color: c.muted, fontSize: 12, lineHeight: 17 },
-  taskHover: { borderColor: '#A7C9E2', backgroundColor: '#F8FBFE' },
+  taskHover: { borderColor: c.primaryBorder, backgroundColor: c.lightBlue },
   taskPressed: { backgroundColor: c.lightBlue, borderColor: c.action },
   focus: { outlineColor: c.action, outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2 },
 });

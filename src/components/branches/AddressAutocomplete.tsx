@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import { autocompletePlaces, type PlaceDetails, type PlaceSuggestion } from '@/src/services/geoapify.service';
 import { branchAutocompleteStyles as styles } from '@/src/styles/branches/addressAutocomplete.styles';
+import { theme } from '@/src/styles/theme';
 
 type Props = { value: string; onChangeText: (value: string) => void; onPlaceSelected: (place: PlaceDetails) => void; disabled?: boolean };
 
@@ -41,9 +42,9 @@ export function AddressAutocomplete({ value, onChangeText, onPlaceSelected, disa
   };
 
   return <View style={styles.container}>
-    <View style={styles.inputRow}><Text style={styles.icon}>⌕</Text><TextInput accessibilityLabel="Tìm kiếm địa chỉ Việt Nam" style={styles.input} value={value} editable={!disabled} placeholder="Nhập địa chỉ tại Việt Nam" placeholderTextColor="#94a3b8" onChangeText={search} /></View>
-    <TextInput accessibilityLabel="Ưu tiên tỉnh hoặc thành phố" style={styles.provinceInput} value={province} editable={!disabled} placeholder="Ưu tiên tỉnh/thành phố (không bắt buộc)" placeholderTextColor="#94a3b8" onChangeText={setProvince} />
-    {loading && <ActivityIndicator style={styles.loading} color="#123b68" />}
+    <View style={styles.inputRow}><Text style={styles.icon}>⌕</Text><TextInput accessibilityLabel="Tìm kiếm địa chỉ Việt Nam" style={styles.input} value={value} editable={!disabled} placeholder="Nhập địa chỉ tại Việt Nam" placeholderTextColor={theme.colors.placeholder} onChangeText={search} /></View>
+    <TextInput accessibilityLabel="Ưu tiên tỉnh hoặc thành phố" style={styles.provinceInput} value={province} editable={!disabled} placeholder="Ưu tiên tỉnh/thành phố (không bắt buộc)" placeholderTextColor={theme.colors.placeholder} onChangeText={setProvince} />
+    {loading && <ActivityIndicator style={styles.loading} color={theme.colors.action} />}
     {!!error && <Text style={styles.error}>{error}</Text>}
     {suggestions.length > 0 && <View style={styles.suggestionList}>{suggestions.map((suggestion) => <Pressable accessibilityRole="button" key={suggestion.placeId} style={styles.suggestion} onPress={() => select(suggestion)}><Text style={styles.primaryText}>{suggestion.primaryText}</Text>{!!suggestion.secondaryText && <Text style={styles.secondaryText}>{suggestion.secondaryText}</Text>}</Pressable>)}</View>}
   </View>;

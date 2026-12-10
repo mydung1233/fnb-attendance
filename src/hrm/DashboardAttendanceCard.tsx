@@ -58,15 +58,15 @@ export function DashboardAttendanceCard({ uid, date, now }: { uid: string; date:
   </View>;
 
   return <>
-    {action && !loading ? <Pressable accessibilityRole="button" style={[s.card, checkout && s.checkout]} onPress={() => router.push({
+    {action && !loading ? <Pressable accessibilityRole="button" style={({ pressed }) => [s.card, checkout && s.checkout, pressed && s.pressed]} onPress={() => router.push({
       pathname: '/attendance', params: { scheduleId: action.id, action: checkout ? 'CHECK_OUT' : 'CHECK_IN' },
     })}>
-      <View style={s.icon}><Icon name={checkout ? 'log-out-outline' : 'scan-outline'} size={26} /></View>
+      <View style={s.icon}><Icon name={checkout ? 'log-out-outline' : 'scan-outline'} size={26} color={checkout ? theme.colors.accent : theme.colors.action} /></View>
       <View style={s.content}>
         <Text style={s.title}>{checkout ? 'Check-out' : 'Check-in'}</Text>
         <Text style={s.shift}>{action.schedule?.shift_name_snapshot}</Text>
-        {action.schedule && <Text style={s.text}>{shiftPeriod(action.schedule)}</Text>}
-        {checkout?.session && <Text style={s.text}>Giờ vào · {formatAttendanceTime(checkout.session.checked_in_at)}</Text>}
+        {action.schedule && <Text style={[s.text, checkout && s.checkoutText]}>{shiftPeriod(action.schedule)}</Text>}
+        {checkout?.session && <Text style={[s.text, s.checkoutText]}>Giờ vào · {formatAttendanceTime(checkout.session.checked_in_at)}</Text>}
       </View>
       <Icon name="chevron-forward" color={theme.colors.white} size={22} />
     </Pressable> : <View accessibilityLiveRegion="polite" style={[s.card, s.neutral]}>

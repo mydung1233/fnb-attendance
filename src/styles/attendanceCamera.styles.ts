@@ -23,12 +23,12 @@ export const attendanceCameraStyles = StyleSheet.create({
   cameraGuide: {
     position: 'absolute', top: 12, left: 48, right: 67, alignItems: 'center',
     alignSelf: 'center', paddingVertical: 7, paddingHorizontal: 10, borderRadius: radius.medium,
-    backgroundColor: 'rgba(19, 33, 49, 0.65)',
+    backgroundColor: 'rgba(15, 42, 39, 0.72)',
   },
   guideText: { color: colors.white, fontWeight: '700', textAlign: 'center' },
   step: { color: colors.lightBlue, fontSize: 12, fontWeight: '700', marginBottom: 3 },
   close: {
-    position: 'absolute', right: 14, top: 12, backgroundColor: 'rgba(19, 33, 49, 0.65)',
+    position: 'absolute', right: 14, top: 12, backgroundColor: 'rgba(15, 42, 39, 0.72)',
     width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
   },
   panel: {
@@ -63,7 +63,7 @@ export const attendanceCameraStyles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 12,
   },
   primaryText: { color: colors.white, textAlign: 'center', fontWeight: '800', fontSize: 16 },
-  disabled: { backgroundColor: '#526B80' },
+  disabled: { backgroundColor: colors.disabled },
   secondary: { minHeight: 46, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch' },
   error: { color: colors.danger, fontSize: 14, fontWeight: '600' },
   successLayout: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: colors.background },

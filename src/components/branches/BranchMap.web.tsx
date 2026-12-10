@@ -5,6 +5,7 @@ import type { BranchMapProps } from './BranchMap.types';
 import { branchMarkerHtml, branchMarkerIconOptions } from './mapMarker';
 import { getGeoapifyTileProxyUrl } from '@/src/services/mapTiles.service';
 import { mapTileRequestQueue } from '@/src/services/mapTileQueue';
+import { theme } from '@/src/styles/theme';
 
 const GEOAPIFY_ATTRIBUTION = '&copy; Geoapify &middot; &copy; OpenMapTiles &middot; &copy; OpenStreetMap contributors';
 
@@ -89,7 +90,7 @@ export function BranchMap({ latitude, longitude, radiusM, branchId, canCreateBra
       draggable: editable,
       icon: L.divIcon({ ...branchMarkerIconOptions, html: branchMarkerHtml(branchName) }),
     }).addTo(nextMap);
-    const nextCircle = L.circle([latitude, longitude], { radius: radiusM, color: '#123b68', weight: 2, fillColor: '#2f80ed', fillOpacity: 0.2 }).addTo(nextMap);
+    const nextCircle = L.circle([latitude, longitude], { radius: radiusM, color: theme.colors.action, weight: 2, fillColor: theme.colors.action, fillOpacity: 0.18 }).addTo(nextMap);
     nextMarker.bindTooltip(branchName || 'Vị trí chi nhánh', { direction: 'top', offset: [0, -42], opacity: 0.95 });
     nextMarker.on('dragend', () => {
       const point = nextMarker.getLatLng();

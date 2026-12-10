@@ -25,6 +25,7 @@ import { loadLabels, loadTimesheetRange } from '@/src/phase5/service';
 import { periodCreditMinutes, type Labels, type TimesheetRow } from '@/src/phase5/timesheet';
 import { supplementalLabels } from '@/src/phase5/supplementalAttendance';
 import { attendanceWeekStyles as s } from '@/src/styles/attendanceWeek.styles';
+import { theme } from '@/src/styles/theme';
 import { desktopMinWidth } from '@/src/styles/workspace.styles';
 import { attendanceActions, attendanceBlock, attendanceDays, attendanceEmployees, attendanceIcons, attendanceStates, workingPeriod } from './attendanceWeek';
 import { AttendanceGridViewport, stickyEmployee, stickyHeader } from './AttendanceGridViewport';
@@ -264,7 +265,7 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
       ]} onChange={setBranch} />
       <FilterSelect label="Bộ phận" value={department} prefix options={departmentFilters(departments.data ?? [])} onChange={setDepartment} />
       <View style={s.searchControls}>
-        <TextInput accessibilityLabel="Tìm nhân viên" placeholder="Tên hoặc mã nhân viên" placeholderTextColor="#526678"
+        <TextInput accessibilityLabel="Tìm nhân viên" placeholder="Tên hoặc mã nhân viên" placeholderTextColor={theme.colors.placeholder}
           style={[s.control, s.search]} value={draft} onChangeText={setDraft} onSubmitEditing={() => setSearch(draft)} />
         <Button label="Lọc" icon="filter-outline" primary onPress={() => setSearch(draft)} />
         <Button label="Excel" icon="download-outline" disabled={!data || !people.some(item => item.rows.length)} onPress={() => void exportWeek()} />

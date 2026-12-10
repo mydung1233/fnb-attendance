@@ -3,15 +3,18 @@ import { matchesDepartment } from '@/src/phase2/departments';
 import type { EmployeeDirectoryRow } from '@/src/phase2/types';
 import { effectiveAttendanceTiming, type TimesheetRow } from '@/src/phase5/timesheet';
 import { canEditSchedule } from '@/src/phase3/validation';
+import { theme } from '@/src/styles/theme';
+
+const { colors } = theme;
 
 export const attendanceStates = {
-  onTime: { label: 'Đúng giờ', backgroundColor: '#DAF3E1', color: '#175434' },
-  irregular: { label: 'Không đúng giờ', backgroundColor: '#FFE7CE', color: '#8A4109' },
-  missing: { label: 'Quên chấm công', backgroundColor: '#FCE2E5', color: '#93232D' },
-  upcoming: { label: 'Chưa đến giờ', backgroundColor: '#EDF0F3', color: '#384758' },
-  pending: { label: 'Chờ duyệt', backgroundColor: '#D9F4F7', color: '#075E66' },
-  leave: { label: 'Đã xin nghỉ', backgroundColor: '#FFF3CB', color: '#6C5204' },
-  working: { label: 'Đang làm việc', backgroundColor: '#DDF2E1', color: '#14583A' },
+  onTime: { label: 'Đúng giờ', backgroundColor: colors.successSoft, color: colors.successText },
+  irregular: { label: 'Không đúng giờ', backgroundColor: colors.accentSoft, color: colors.accentText },
+  missing: { label: 'Quên chấm công', backgroundColor: colors.dangerSoft, color: colors.dangerText },
+  upcoming: { label: 'Chưa đến giờ', backgroundColor: colors.surfaceSubtle, color: colors.muted },
+  pending: { label: 'Chờ duyệt', backgroundColor: colors.infoSoft, color: colors.info },
+  leave: { label: 'Đã xin nghỉ', backgroundColor: colors.warningSoft, color: colors.warningText },
+  working: { label: 'Đang làm việc', backgroundColor: '#D4F3E5', color: '#0F514C' },
 } as const;
 
 export const attendanceIcons = [

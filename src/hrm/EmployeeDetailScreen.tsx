@@ -9,6 +9,7 @@ import { assignEmployeeToBranch, listBranches, listEmployees, updateEmployee } f
 import type { Branch, EmployeeDirectoryRow } from '@/src/phase2/types';
 import { useSession } from '@/src/auth/SessionProvider';
 import { employeeStyles as styles } from '@/src/styles/employees/employeeShared.styles';
+import { theme } from '@/src/styles/theme';
 
 export default function EmployeeDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -76,7 +77,7 @@ export default function EmployeeDetailScreen() {
     }
   };
   return <ProtectedScreen roles={['ADMIN', 'MANAGER', 'EMPLOYEE']}><ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-    {!employee ? <View style={styles.empty}>{loadError ? <Text style={styles.error}>{loadError}</Text> : <><ActivityIndicator color="#123b68" /><Text style={styles.emptyText}>Đang tải hồ sơ...</Text></>}</View> : <>
+    {!employee ? <View style={styles.empty}>{loadError ? <Text style={styles.error}>{loadError}</Text> : <><ActivityIndicator color={theme.colors.action} /><Text style={styles.emptyText}>Đang tải hồ sơ...</Text></>}</View> : <>
       <Text style={styles.title}>{employee.full_name || employee.email}</Text>
       <Text style={styles.subtitle}>Email: {employee.email}</Text>
       <View style={styles.card}><Text style={styles.detailText}>Mã nhân viên: {employee.employee_code}</Text><Text style={styles.detailText}>Vai trò: {employee.role}</Text><Text style={styles.detailText}>Loại hình: {employee.employment_type}</Text><Text style={styles.detailText}>Chi nhánh: {employee.branch_name ?? 'Chưa phân công'}</Text><Text style={styles.detailText}>Bộ phận: {employee.department_name ?? 'Chưa phân bộ phận'}</Text><Text style={employee.is_active ? styles.activeText : styles.inactiveText}>{employee.is_active ? 'ĐANG HOẠT ĐỘNG' : 'ĐÃ NGỪNG'}</Text></View>

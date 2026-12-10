@@ -28,7 +28,7 @@ export function HrmPage({ title, children, root = false }: { title?: string; chi
 }
 export type Entry = { label: string; icon: IconName; href: Href };
 export function EntryTile({ entry, desktop = false, subtitle }: { entry: Entry; desktop?: boolean; subtitle?: string }) {
-  return <Pressable accessibilityRole="button" style={[s.card, s.tile, desktop && s.desktopTile]} onPress={() => router.push(entry.href)}>
+  return <Pressable accessibilityRole="button" style={({ pressed }) => [s.card, s.tile, desktop && s.desktopTile, pressed && s.tilePressed]} onPress={() => router.push(entry.href)}>
     <View style={s.iconTile}><Icon name={entry.icon} /></View>
     <View><Text style={s.subtitle}>{entry.label}</Text>{subtitle && <Text style={s.muted}>{subtitle}</Text>}</View>
   </Pressable>;
