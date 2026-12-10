@@ -1,3 +1,4 @@
+import { isRunningInExpoGo } from 'expo';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications/build/NotificationChannelManager.types';
@@ -47,15 +48,19 @@ export async function schedule(reminder: Reminder) {
   });
 }
 
+function isExpoGo() {
+  return isRunningInExpoGo() || Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+}
+
 export async function remoteToken(deviceToken?: unknown) {
-  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return null;
+  if (isExpoGo()) return null;
   const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
   return typeof projectId === 'string' && projectId
     ? (await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken: deviceToken as Notifications.DevicePushToken | undefined })).data : null;
 }
 
 export function onTokenChange(handler: (deviceToken: unknown) => void) {
-  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return () => {};
+  if (isExpoGo()) return () => {};
   const subscription = Notifications.addPushTokenListener(handler);
   return () => subscription.remove();
 }
