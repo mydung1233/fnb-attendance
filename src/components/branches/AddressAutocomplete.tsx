@@ -46,6 +46,6 @@ export function AddressAutocomplete({ value, onChangeText, onPlaceSelected, disa
     <TextInput accessibilityLabel="Ưu tiên tỉnh hoặc thành phố" style={styles.provinceInput} value={province} editable={!disabled} placeholder="Ưu tiên tỉnh/thành phố (không bắt buộc)" placeholderTextColor={theme.colors.placeholder} onChangeText={setProvince} />
     {loading && <ActivityIndicator style={styles.loading} color={theme.colors.action} />}
     {!!error && <Text style={styles.error}>{error}</Text>}
-    {suggestions.length > 0 && <View style={styles.suggestionList}>{suggestions.map((suggestion) => <Pressable accessibilityRole="button" key={suggestion.placeId} style={styles.suggestion} onPress={() => select(suggestion)}><Text style={styles.primaryText}>{suggestion.primaryText}</Text>{!!suggestion.secondaryText && <Text style={styles.secondaryText}>{suggestion.secondaryText}</Text>}</Pressable>)}</View>}
+    {suggestions.length > 0 && <View style={styles.suggestionList}>{suggestions.map((suggestion, index) => <Pressable accessibilityRole="button" key={`${suggestion.placeId || 'place'}-${suggestion.latitude}-${suggestion.longitude}-${index}`} style={styles.suggestion} onPress={() => select(suggestion)}><Text style={styles.primaryText}>{suggestion.primaryText}</Text>{!!suggestion.secondaryText && <Text style={styles.secondaryText}>{suggestion.secondaryText}</Text>}</Pressable>)}</View>}
   </View>;
 }

@@ -137,7 +137,7 @@ function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
             <Metric title="Giờ ra thực tế" value={formatTime(session?.checked_out_at)} />
             <Metric title="Giờ công ghi nhận" value={`${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`} />
             {!!data.credit?.closing && <Metric title="Bảng công" value={`Đã chốt công · Phiên bản ${data.credit.closing.version}`} />}
-            {data.credit?.source && <Metric title="Nguồn ghi nhận" value={data.credit.source} />}
+            {!!data.credit?.source && <Metric title="Nguồn ghi nhận" value={data.credit.source} />}
             {!!data.credit?.overtimeMinutes && <Metric title="Giờ làm thêm đã duyệt" value={`${data.credit.overtimeMinutes} phút`} />}
           </View>
           {adjustment && <View style={s.row}>
@@ -212,7 +212,7 @@ function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
             {!!item.attachment_path && <RequestImagePreview path={item.attachment_path} />}
             {!!item.decided_at && <Text style={s.note}>Cập nhật {formatInstant(item.decided_at)}</Text>}
             {!!item.decision_note && <Text style={s.note}>{item.decision_note}</Text>}
-            {item.supplemental_type && <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: item.id } })}>
+            {!!item.supplemental_type && <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: item.id } })}>
               Chi tiết yêu cầu
             </Action>}
             {!item.supplemental_type && data.canManage && !own && item.counterpart_id !== uid && item.status === 'PENDING' && <View style={s.row}>
@@ -260,7 +260,7 @@ function CorrectionDetails({ id, canRevoke }: { id: string; canRevoke: boolean }
         <Metric title="Giờ công hiện tại" value={`${data.row?.minutes ?? 0} phút`} />
         <Metric title="Giờ Check-in gốc" value={formatTime(data.correction.original_in)} />
         <Metric title="Giờ Check-out gốc" value={formatTime(data.correction.original_out)} />
-        {data.row?.source && <Metric title="Nguồn ghi nhận" value={data.row.source} />}
+        {!!data.row?.source && <Metric title="Nguồn ghi nhận" value={data.row.source} />}
         <AttendanceCorrectionHistory scheduleId={data.correction.schedule_id ?? undefined} correctionId={id}
           canRevoke={canRevoke && !data.row?.closing} refresh={refresh} />
       </View>}

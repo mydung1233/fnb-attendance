@@ -35,13 +35,13 @@ function useUnread(uid: string | undefined, role: AppRole, reading: boolean) {
       running = true;
       try {
         const [requests, branches, previous, reminders] = await Promise.all([
-          listRequests(userId), role === 'MANAGER' ? managementBranches(role) : [],
+          listRequests(role === 'EMPLOYEE' ? userId : undefined), role === 'MANAGER' ? managementBranches(role) : [],
           AsyncStorage.getItem(key).catch(() => null),
-          role === 'ADMIN' ? [] : listShiftNotifications(userId).catch(() => []),
+          listShiftNotifications(userId).catch(() => []),
         ]);
         if (cancelled) return;
         const managed = new Set(branches.map(branch => branch.id));
-        const versions = notificationRows(requests, userId, branch => role === 'ADMIN' || managed.has(branch)).map(notificationVersion);
+        const versions = notificationRows(requests, userId, branch => role === 'ADMIN' || managed.has(branch), true).map(notificationVersion);
         const reminderCount = reminders.filter(item => !item.read).length;
         const seen = new Set<string>(previous ? JSON.parse(previous) : []);
         if (reading) {

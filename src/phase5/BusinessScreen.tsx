@@ -23,7 +23,7 @@ import { buildAttendanceWorkbook } from './attendanceWorkbook';
 import { listAttendanceCorrections } from './attendanceCorrections';
 
 import { Icon } from '@/src/hrm/UI';
-import { notificationRows } from '@/src/hrm/notificationRules';
+import { notificationRows, requestNotificationTime, sortNotificationsByNewest } from '@/src/hrm/notificationRules';
 import { hrm } from '@/src/styles/hrm.styles';
 import { RequestPicker } from './RequestPicker';
 import { RequestSelect } from './RequestFields';
@@ -55,9 +55,9 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
   const [scheduleChoices, setScheduleChoices] = useState<Record<string,string>>({});
   const load = useCallback(async () => {
     const [requests, labels, branches, reminders] = await Promise.all([
-      listRequests(notifications ? uid : undefined, detailId), loadLabels(),
+      listRequests(notifications && role === 'EMPLOYEE' ? uid : undefined, detailId), loadLabels(),
       role === 'MANAGER' ? managementBranches(role) : [],
-      notifications && role !== 'ADMIN' ? listShiftNotifications(uid).catch(() => []) : [],
+      notifications ? listShiftNotifications(uid).catch(() => []) : [],
     ]);
     return { requests, labels, reminders, managed: new Set(branches.map(item => item.id)) };
   }, [uid, role, notifications, detailId]);
@@ -72,11 +72,100 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
   const approval = all.filter(row => canDecide(row.branch_id) && row.employee_id !== uid && row.counterpart_id !== uid);
   const pending = approval.filter(row => row.status === 'PENDING' && (!row.counterpart_id || row.counterpart_accepted === true)).length;
   const mine = all.filter(row => row.employee_id === uid || row.counterpart_id === uid);
-  const base = detailId ? all.filter(row => row.id === detailId) : notifications ? notificationRows(all, uid, canDecide)
+  const base = detailId ? all.filter(row => row.id === detailId) : notifications ? notificationRows(all, uid, canDecide, true)
     : tab === 'approval' && canReview ? approval : mine;
   const requests = base.filter(row => (!type || type === row.kind) && (!branch || branch === row.branch_id)
     && (!status || status === row.status) && (!date || businessDate(new Date(row.created_at)) === date));
   const branches = [...new Set(base.map(row => row.branch_id))].map(id => ({ id, label: data?.labels.branches.get(id) ?? 'Chi nhánh ' + id.slice(0, 8) }));
+  const notificationFeed = notifications
+    ? sortNotificationsByNewest([
+        ...(data?.reminders ?? []).map(item => ({ kind: 'reminder' as const, id: 'rem:' + item.id, at: item.at, item })),
+        ...requests.map(row => ({ kind: 'request' as const, id: 'req:' + row.id, at: requestNotificationTime(row), row })),
+      ])
+    : [];
+  const emptyList = notifications ? !notificationFeed.length : !requests.length;
+
+  const renderReminder = (item: NonNullable<typeof data>['reminders'][number]) => <Pressable key={item.id} accessibilityRole="button" style={s.card}
+    onPress={() => {
+      void markShiftNotificationsRead(uid, [item.id]).catch(() => {});
+      if (item.type === 'INTERNAL_ANNOUNCEMENT') {
+        router.push(announcementRoute(item.announcementId));
+      } else if (item.type === 'CHECKOUT_MISSING') {
+        router.push({ pathname: '/supplemental-attendance', params: { scheduleId: item.scheduleId, checkout: '1' } });
+      } else if (item.type === 'ATTENDANCE_CORRECTION' && item.correctionId) {
+        router.push({ pathname: '/shift-details/[id]', params: { id: item.correctionId, correction: '1' } });
+      } else router.push({ pathname: '/shift-details/[id]', params: { id: item.scheduleId } });
+    }}>
+    <View style={hrm.row}><View style={hrm.iconTile}><Icon name={item.type === 'INTERNAL_ANNOUNCEMENT' ? 'megaphone-outline'
+      : item.type === 'SHIFT_CHANGE' ? 'calendar-outline' : 'notifications-outline'} /></View>
+      <View style={hrm.grow}><Text style={s.title}>{item.title}</Text>
+        <Text>{item.body}</Text>
+        <Text style={s.muted}>{formatInstant(new Date(item.at).toISOString())} · {item.read ? 'Đã đọc' : 'Chưa đọc'}</Text>
+      </View>
+    </View>
+  </Pressable>;
+
+  const renderRequest = (row: (typeof requests)[number]) => {
+    const candidates = row.schedule_candidates ?? [];
+    const selectedSchedule = candidates.find(item => item.id === scheduleChoices[row.id]);
+    const decide = (approve: boolean) => approve && selectedSchedule
+      ? decideRequest(row.id, true, notes[row.id] ?? '', selectedSchedule.id)
+      : row.supplemental_type ? decideRequest(row.id, approve, notes[row.id] ?? '') : decideRequest(row.id, approve);
+    const heading = <View style={hrm.row}><View style={hrm.iconTile}>
+      <Icon name={row.kind === 'EXCHANGE' || row.kind === 'RESCHEDULE' ? 'swap-horizontal-outline' : row.kind === 'ADJUSTMENT' ? 'create-outline' : 'document-text-outline'} />
+    </View><View style={hrm.grow}><Text style={s.title}>{row.supplemental_type ? supplementalLabels[row.supplemental_type] : requestLabels[row.kind]}</Text>
+      <Text style={s.muted}>{row.employee_id === uid ? 'Yêu cầu của tôi' : row.requester_name ?? data?.labels.employees.get(row.employee_id) ?? 'Nhân viên'}</Text>
+      <Text style={s.muted}>{data?.labels.branches.get(row.branch_id) ?? 'Chi nhánh'} · {formatInstant(row.created_at)}</Text>
+    </View></View>;
+    return !detailId && !notifications ? <Pressable accessibilityRole="button" key={row.id} style={s.card}
+      onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: row.id } })}>
+      {heading}<Text style={hrm.pill}>{requestStatusLabel(row)}</Text><Text style={s.muted}>{row.schedule_label ?? row.schedule?.shift_name_snapshot ?? 'Ca làm'}</Text>
+    </Pressable> : <View key={row.id} style={s.card}>
+      {heading}<Text style={hrm.pill}>{requestStatusLabel(row)}</Text><Text style={s.muted}>
+        {row.schedule_label ?? row.schedule?.shift_name_snapshot ?? (candidates.length ? 'Chờ xác nhận ca' : 'Ca làm')}
+      </Text>
+      {!!row.counterpart_label && <Text style={s.muted}>Ca đổi · {row.counterpart_label}</Text>}
+      {!!row.proposed_shift_label && <Text style={s.muted}>Ca đề xuất · {row.proposed_shift_label}</Text>}
+      {!!row.counterpart_id && <Text style={s.muted}>Nhân viên liên quan · {row.counterpart_id === uid
+        ? 'Tôi' : row.counterpart_name ?? data?.labels?.employees.get(row.counterpart_id) ?? row.counterpart_id.slice(0, 8)}</Text>}
+      <Text>{row.reason}</Text>
+      {!!row.attachment_path && <RequestImagePreview path={row.attachment_path} />}
+      {!!row.supplemental_type && <>
+        <Text style={s.muted}>Ngày làm việc · {row.work_date} · {data?.labels.branches.get(row.branch_id) ?? 'Chi nhánh'}</Text>
+        <Text style={s.muted}>Giờ gốc · {formatAttendanceTime((selectedSchedule ? selectedSchedule.originalIn : row.original_in) ?? null)}
+          {' → '}{formatAttendanceTime((selectedSchedule ? selectedSchedule.originalOut : row.original_out) ?? null)}</Text>
+      </>}
+      {!!(row.proposed_in || row.proposed_out) && <Text>{row.supplemental_type ? 'Giờ đề xuất · ' : ''}
+        {[row.proposed_in, row.proposed_out].filter((item): item is string => !!item).map(formatInstant).join(' → ')}</Text>}
+      {!!row.decided_at && <Text style={s.muted}>Cập nhật {formatInstant(row.decided_at)}</Text>}
+      {!!row.decision_note && <Text style={s.muted}>Ghi chú xử lý · {row.decision_note}</Text>}
+      {row.status === 'PENDING' && !!row.counterpart_id && row.counterpart_accepted !== true &&
+        <Text style={s.muted}>Chờ nhân viên liên quan đồng ý trước khi phê duyệt.</Text>}
+      <View style={s.actions}>
+        {!!row.schedule_id && (row.employee_id === uid || canDecide(row.branch_id)) && (
+          <Action onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.schedule_id! } })}>Chi tiết ca</Action>
+        )}
+        {row.counterpart_id === uid && row.status === 'PENDING' && row.counterpart_accepted === null && <>
+          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => respondToRequest(row.id, true), 'Đã đồng ý. Yêu cầu được chuyển cho quản lý.')}>Đồng ý</Action>
+          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => respondToRequest(row.id, false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
+        </>}
+        {canDecide(row.branch_id) && row.employee_id !== uid && row.counterpart_id !== uid && row.status === 'PENDING'
+          && (!row.supplemental_type || row.requester_role !== 'MANAGER' || role === 'ADMIN') && <>
+          {!!candidates.length && <RequestSelect label="Ca xác nhận khi duyệt" required value={selectedSchedule?.id ?? ''}
+            options={candidates.map(item => ({
+              id: item.id, label: `${item.label} · ${formatInstant(item.start)} – ${formatInstant(item.end)}`,
+            }))} disabled={mutation.pending} onChange={id => setScheduleChoices(previous => ({ ...previous, [row.id]: id }))} />}
+          {!!row.supplemental_type && <TextInput accessibilityLabel="Ghi chú xử lý" placeholder="Ghi chú xử lý (không bắt buộc)"
+            style={s.input} multiline maxLength={500} editable={!mutation.pending} value={notes[row.id] ?? ''}
+            onChangeText={note => setNotes(previous => ({ ...previous, [row.id]: note }))} />}
+          <Action kind="primary" disabled={mutation.pending || (!!row.counterpart_id && row.counterpart_accepted !== true)
+            || (!!candidates.length && !selectedSchedule)}
+            onPress={() => void mutation.submit(() => decide(true), 'Đã duyệt yêu cầu.')}>Duyệt</Action>
+          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => decide(false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
+        </>}
+      </View>
+    </View>;
+  };
 
   return <Page title={detailId ? 'Chi tiết yêu cầu' : notifications ? 'Thông báo' : 'Trung tâm yêu cầu'} root={notifications}>
     {!notifications && !detailId && <View style={s.card}>
@@ -99,93 +188,16 @@ function Requests({ uid, role, notifications, detailId, initialType }: { uid: st
     </View>}
     <Action disabled={loading || mutation.pending} onPress={() => void refresh()}>Làm mới</Action>
     <Feedback error={error || mutation.error} loading={loading} success={mutation.success || (sent === '1' ? 'Đã gửi yêu cầu.' : undefined)} />
-    {data && !loading && !requests.length && !data.reminders.length && <View style={s.card}><Text style={s.muted}>{detailId ? 'Yêu cầu không khả dụng.'
+    {data && !loading && emptyList && <View style={s.card}><Text style={s.muted}>{detailId ? 'Yêu cầu không khả dụng.'
       : notifications ? 'Chưa có thông báo.' : 'Chưa có yêu cầu phù hợp.'}</Text></View>}
     {!!data?.reminders.some(item => !item.read) && <Action onPress={() => void mutation.submit(
       () => markShiftNotificationsRead(uid, data.reminders.map(item => item.id)), 'Đã đánh dấu thông báo là đã đọc.')}>
       Đánh dấu thông báo là đã đọc
     </Action>}
-    {data?.reminders.slice(0, limit).map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card}
-      onPress={() => {
-        void markShiftNotificationsRead(uid, [item.id]).catch(() => {});
-        if (item.type === 'INTERNAL_ANNOUNCEMENT') {
-          router.push(announcementRoute(item.announcementId));
-        } else if (item.type === 'CHECKOUT_MISSING') {
-          router.push({ pathname: '/supplemental-attendance', params: { scheduleId: item.scheduleId, checkout: '1' } });
-        } else if (item.type === 'ATTENDANCE_CORRECTION' && item.correctionId) {
-          router.push({ pathname: '/shift-details/[id]', params: { id: item.correctionId, correction: '1' } });
-        } else router.push({ pathname: '/shift-details/[id]', params: { id: item.scheduleId } });
-      }}>
-      <View style={hrm.row}><View style={hrm.iconTile}><Icon name={item.type === 'INTERNAL_ANNOUNCEMENT' ? 'megaphone-outline'
-        : item.type === 'SHIFT_CHANGE' ? 'calendar-outline' : 'notifications-outline'} /></View>
-        <View style={hrm.grow}><Text style={s.title}>{item.title}</Text>
-          <Text>{item.body}</Text>
-          <Text style={s.muted}>{formatInstant(new Date(item.at).toISOString())} · {item.read ? 'Đã đọc' : 'Chưa đọc'}</Text>
-        </View>
-      </View>
-    </Pressable>)}
-    {requests.slice(0, limit).map(row => {
-      const candidates = row.schedule_candidates ?? [];
-      const selectedSchedule = candidates.find(item => item.id === scheduleChoices[row.id]);
-      const decide = (approve: boolean) => approve && selectedSchedule
-        ? decideRequest(row.id, true, notes[row.id] ?? '', selectedSchedule.id)
-        : row.supplemental_type ? decideRequest(row.id, approve, notes[row.id] ?? '') : decideRequest(row.id, approve);
-      const heading = <View style={hrm.row}><View style={hrm.iconTile}>
-        <Icon name={row.kind === 'EXCHANGE' || row.kind === 'RESCHEDULE' ? 'swap-horizontal-outline' : row.kind === 'ADJUSTMENT' ? 'create-outline' : 'document-text-outline'} />
-      </View><View style={hrm.grow}><Text style={s.title}>{row.supplemental_type ? supplementalLabels[row.supplemental_type] : requestLabels[row.kind]}</Text>
-        <Text style={s.muted}>{row.employee_id === uid ? 'Yêu cầu của tôi' : row.requester_name ?? data?.labels.employees.get(row.employee_id) ?? 'Nhân viên'}</Text>
-        <Text style={s.muted}>{data?.labels.branches.get(row.branch_id) ?? 'Chi nhánh'} · {formatInstant(row.created_at)}</Text>
-      </View></View>;
-      return !detailId && !notifications ? <Pressable accessibilityRole="button" key={row.id} style={s.card}
-        onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: row.id } })}>
-        {heading}<Text style={hrm.pill}>{requestStatusLabel(row)}</Text><Text style={s.muted}>{row.schedule_label ?? row.schedule?.shift_name_snapshot ?? 'Ca làm'}</Text>
-      </Pressable> : <View key={row.id} style={s.card}>
-      {heading}<Text style={hrm.pill}>{requestStatusLabel(row)}</Text><Text style={s.muted}>
-        {row.schedule_label ?? row.schedule?.shift_name_snapshot ?? (candidates.length ? 'Chờ xác nhận ca' : 'Ca làm')}
-      </Text>
-      {!!row.counterpart_label && <Text style={s.muted}>Ca đổi · {row.counterpart_label}</Text>}
-      {!!row.proposed_shift_label && <Text style={s.muted}>Ca đề xuất · {row.proposed_shift_label}</Text>}
-      {!!row.counterpart_id && <Text style={s.muted}>Nhân viên liên quan · {row.counterpart_id === uid
-        ? 'Tôi' : row.counterpart_name ?? data?.labels?.employees.get(row.counterpart_id) ?? row.counterpart_id.slice(0, 8)}</Text>}
-      <Text>{row.reason}</Text>
-      {!!row.attachment_path && <RequestImagePreview path={row.attachment_path} />}
-      {row.supplemental_type && <>
-        <Text style={s.muted}>Ngày làm việc · {row.work_date} · {data?.labels.branches.get(row.branch_id) ?? 'Chi nhánh'}</Text>
-        <Text style={s.muted}>Giờ gốc · {formatAttendanceTime((selectedSchedule ? selectedSchedule.originalIn : row.original_in) ?? null)}
-          {' → '}{formatAttendanceTime((selectedSchedule ? selectedSchedule.originalOut : row.original_out) ?? null)}</Text>
-      </>}
-      {!!(row.proposed_in || row.proposed_out) && <Text>{row.supplemental_type ? 'Giờ đề xuất · ' : ''}
-        {[row.proposed_in, row.proposed_out].filter((item): item is string => !!item).map(formatInstant).join(' → ')}</Text>}
-      {!!row.decided_at && <Text style={s.muted}>Cập nhật {formatInstant(row.decided_at)}</Text>}
-      {!!row.decision_note && <Text style={s.muted}>Ghi chú xử lý · {row.decision_note}</Text>}
-      {row.status === 'PENDING' && !!row.counterpart_id && row.counterpart_accepted !== true &&
-        <Text style={s.muted}>Chờ nhân viên liên quan đồng ý trước khi phê duyệt.</Text>}
-      <View style={s.actions}>
-        {row.schedule_id && (row.employee_id === uid || canDecide(row.branch_id)) && (
-          <Action onPress={() => router.push({ pathname: '/shift-details/[id]', params: { id: row.schedule_id! } })}>Chi tiết ca</Action>
-        )}
-        {row.counterpart_id === uid && row.status === 'PENDING' && row.counterpart_accepted === null && <>
-          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => respondToRequest(row.id, true), 'Đã đồng ý. Yêu cầu được chuyển cho quản lý.')}>Đồng ý</Action>
-          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => respondToRequest(row.id, false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
-        </>}
-        {canDecide(row.branch_id) && row.employee_id !== uid && row.counterpart_id !== uid && row.status === 'PENDING'
-          && (!row.supplemental_type || row.requester_role !== 'MANAGER' || role === 'ADMIN') && <>
-          {!!candidates.length && <RequestSelect label="Ca xác nhận khi duyệt" required value={selectedSchedule?.id ?? ''}
-            options={candidates.map(item => ({
-              id: item.id, label: `${item.label} · ${formatInstant(item.start)} – ${formatInstant(item.end)}`,
-            }))} disabled={mutation.pending} onChange={id => setScheduleChoices(previous => ({ ...previous, [row.id]: id }))} />}
-          {row.supplemental_type && <TextInput accessibilityLabel="Ghi chú xử lý" placeholder="Ghi chú xử lý (không bắt buộc)"
-            style={s.input} multiline maxLength={500} editable={!mutation.pending} value={notes[row.id] ?? ''}
-            onChangeText={note => setNotes(previous => ({ ...previous, [row.id]: note }))} />}
-          <Action kind="primary" disabled={mutation.pending || (!!row.counterpart_id && row.counterpart_accepted !== true)
-            || (!!candidates.length && !selectedSchedule)}
-            onPress={() => void mutation.submit(() => decide(true), 'Đã duyệt yêu cầu.')}>Duyệt</Action>
-          <Action disabled={mutation.pending} onPress={() => void mutation.submit(() => decide(false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
-        </>}
-      </View>
-    </View>;
-    })}
-    {limit < Math.max(requests.length, data?.reminders.length ?? 0) && <Action onPress={() => setLimit(limit + 30)}>Xem thêm</Action>}
+    {notifications
+      ? notificationFeed.slice(0, limit).map(entry => entry.kind === 'reminder' ? renderReminder(entry.item) : renderRequest(entry.row))
+      : requests.slice(0, limit).map(renderRequest)}
+    {limit < (notifications ? notificationFeed.length : requests.length) && <Action onPress={() => setLimit(limit + 30)}>Xem thêm</Action>}
   </Page>;
 }
 

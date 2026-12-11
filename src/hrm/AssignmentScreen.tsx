@@ -114,7 +114,11 @@ function Assignment({ role, branchId, shiftId, date, onSaved, onClose }: Assignm
           <Icon name={allChecked ? 'checkbox' : 'square-outline'} /><Text style={s.text}>Chọn tất cả nhân viên đủ điều kiện chưa có ca này</Text>
         </Pressable>
       </View>
-      {!visible.length && <Text style={s.muted}>Không có nhân viên phù hợp.</Text>}
+      {!visible.length && (data.employees.length === 0 ? <View style={s.card}>
+        <Text style={s.subtitle}>Chưa có nhân viên được phân công tại {data.branch.name}</Text>
+        <Text style={s.muted}>Chỉ những nhân viên đang hoạt động, không phải Quản trị viên, đã được phân công vào chi nhánh này (ngày phân công và ngày bắt đầu làm ≤ {date.split('-').reverse().join('/')}) mới xuất hiện tại đây.</Text>
+        {role === 'ADMIN' && <Action onPress={() => { onClose?.(); router.push('/employees'); }}>Quản lý &amp; phân công nhân viên</Action>}
+      </View> : <Text style={s.muted}>Không có nhân viên phù hợp.</Text>)}
       {visible.map(employee => {
         const id = employee.user_id;
         const name = employee.full_name || employee.employee_code;
