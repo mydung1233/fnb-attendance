@@ -34,7 +34,7 @@ jest.mock('expo-notifications/build/NotificationPermissions.types', () => ({
   IosAuthorizationStatus: { PROVISIONAL: 3 },
 }));
 
-const { onTokenChange, remoteToken }: typeof import('@/src/notifications/platform.native') =
+const { onTokenChange, pushEnvironmentStatus, remoteToken }: typeof import('@/src/notifications/platform.native') =
   jest.requireActual('../src/notifications/platform.native.ts');
 
 beforeEach(() => {
@@ -63,4 +63,30 @@ it('registers and cleans up push token listener in standalone builds outside Exp
   expect(Notifications.addPushTokenListener).toHaveBeenCalledWith(handler);
   cleanup();
   expect(mockRemove).toHaveBeenCalledTimes(1);
+});
+
+it('reports push environment readiness across Expo Go, missing projectId, and native-ready states', () => {
+  const Constants = jest.requireMock('expo-constants').default as {
+    executionEnvironment: string;
+    easConfig: { projectId?: string } | null;
+    expoConfig: { extra?: { eas?: { projectId?: string } } } | null;
+  };
+
+  jest.mocked(isRunningInExpoGo).mockReturnValue(true);
+  expect(pushEnvironmentStatus()).toMatchObject({ mode: 'expo-go' });
+
+  jest.mocked(isRunningInExpoGo).mockReturnValue(false);
+  Constants.executionEnvironment = 'standalone';
+  Constants.easConfig = { projectId: 'proj-1' };
+  expect(pushEnvironmentStatus()).toEqual(expect.objectContaining({
+    mode: 'native-ready',
+    easProjectId: 'proj-1',
+  }));
+
+  Constants.easConfig = null;
+  Constants.expoConfig = null;
+  expect(pushEnvironmentStatus()).toEqual(expect.objectContaining({
+    mode: 'missing-project-id',
+    easProjectId: null,
+  }));
 });

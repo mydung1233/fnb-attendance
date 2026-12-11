@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { router } from 'expo-router';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSession } from '@/src/auth/SessionProvider';
+import { extractAvatarUrl } from '@/src/auth/accountService';
 import { unreadNewsCount } from '@/src/newsfeed/service';
 import { supabase } from '@/src/lib/supabase';
 import { ProtectedScreen } from '@/src/phase2/access';
@@ -65,7 +66,7 @@ function Tasks({ uid, today, full = false }: { uid: string; today: string; full?
   </View>;
 }
 
-function Home({ uid, name, role }: { uid: string; name: string; role: 'EMPLOYEE' | 'MANAGER' | 'ADMIN' }) {
+function Home({ uid, name, role, avatarUri }: { uid: string; name: string; role: 'EMPLOYEE' | 'MANAGER' | 'ADMIN'; avatarUri?: string }) {
   const now = useScheduleClock();
   const today = businessDate(new Date(now));
   const hour = (new Date(now).getUTCHours() + 7) % 24;
@@ -90,7 +91,7 @@ function Home({ uid, name, role }: { uid: string; name: string; role: 'EMPLOYEE'
     <View style={[s.hero, daytime === 'afternoon' && s.afternoon, daytime === 'night' && s.night]}>
       <View style={s.sky}><Icon name={daytime === 'night' ? 'moon' : daytime === 'afternoon' ? 'partly-sunny' : 'sunny'} size={104} color={theme.colors.white} /></View>
       <Text style={s.heroMeta}>{greeting}</Text>
-      <View style={s.row}><Avatar name={name} /><Text accessibilityRole="header" style={s.heroTitle}>{name}</Text></View>
+      <View style={s.row}><Avatar name={name} uri={avatarUri} /><Text accessibilityRole="header" style={s.heroTitle}>{name}</Text></View>
       <Text style={s.heroMeta}>{work || roleNames[role]}</Text>
     </View>
     {personal && <DashboardAttendanceCard uid={uid} date={today} now={now} />}
@@ -117,7 +118,7 @@ function Home({ uid, name, role }: { uid: string; name: string; role: 'EMPLOYEE'
 export function HomeScreen() {
   const { session, profile } = useSession();
   return <ProtectedScreen>{profile && session?.user.id === profile.id &&
-    <Home key={profile.id} uid={profile.id} name={profile.full_name || session.user.email || 'Tài khoản'} role={profile.role} />}</ProtectedScreen>;
+    <Home key={profile.id} uid={profile.id} name={profile.full_name || session.user.email || 'Tài khoản'} role={profile.role} avatarUri={extractAvatarUrl(session.user)} />}</ProtectedScreen>;
 }
 
 export function MyTasksScreen() {

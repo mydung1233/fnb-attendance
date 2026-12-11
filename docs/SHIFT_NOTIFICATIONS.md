@@ -23,3 +23,24 @@ Until migration `202612090003` is applied, preferences and the reminder inbox us
 5. Verify each platform using a future employee shift, a second account/device, and a schedule change, approved leave, or successful Check-in before the next reminder. Confirm receipt processing on the backend. Expo provider acceptance and provider receipts do not establish that a particular device displayed the notification.
 
 Use the Supabase-hosted schedule and Edge Function for remote dispatch. No local process is required after deployment. [Supabase scheduling guide](https://supabase.com/docs/guides/functions/schedule-functions) · [Expo push setup](https://docs.expo.dev/push-notifications/push-notifications-setup/) · [Expo push receipts](https://docs.expo.dev/push-notifications/sending-notifications/)
+
+## Hướng dẫn kích hoạt EAS + Firebase FCM v1 (Android) & APNs (iOS)
+
+Dự án đã có sẵn cấu hình profile build tại [eas.json](../eas.json) và màn hình **Cài đặt thông báo** tự hiển thị trạng thái sẵn sàng của kênh gửi (`Expo Go`, `Native chưa có projectId`, hoặc `Native sẵn sàng Remote Push`). Khi team có tài khoản Expo/EAS và Firebase:
+
+1. **Khởi tạo EAS Project (`app.json`):**
+   ```powershell
+   npx eas-cli login
+   npx eas-cli init
+   ```
+   Lệnh này gắn `extra.eas.projectId` vào `app.json` (và khai báo `android.package` / `ios.bundleIdentifier` duy nhất của team).
+2. **Android (Firebase FCM v1):**
+   - Tạo project trên Firebase Console → thêm ứng dụng Android khớp `android.package` → tải `google-services.json` đặt ngoài git hoặc khai báo `android.googleServicesFile` trong `app.json` (không commit khóa bí mật của Firebase Admin SDK).
+   - Tạo Service Account Key cho FCM v1 và upload lên EAS Credentials (`npx eas-cli credentials -p android`) hoặc cấu hình trực tiếp theo hướng dẫn Expo Push Notifications.
+3. **iOS (APNs — nếu build cho iPhone/iPad):**
+   - Dùng tài khoản Apple Developer, bật **Push Notifications** cho Bundle ID và tạo APNs Key (`.p8`), sau đó cấu hình qua `npx eas-cli credentials -p ios`.
+4. **Build Development / Preview APK trên Android:**
+   ```powershell
+   npx eas-cli build --profile preview --platform android
+   ```
+   Cài tệp `.apk` vừa build lên điện thoại Android thật, mở **Cài đặt thông báo** để kiểm tra mục **Kênh gửi thông báo** chuyển sang `Bản dựng Native · Sẵn sàng Remote Push (FCM/APNs)` và thử nhận thông báo từ server khi đã đóng hẳn ứng dụng.

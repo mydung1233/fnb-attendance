@@ -79,6 +79,28 @@ export async function schedulingEmployees(branchId: string, date = businessDate(
   return { employees, eligible: employees.filter((row: EmployeeDirectoryRow) => row.is_active && eligibleIds.has(row.user_id)) };
 }
 
+export async function resolveBranchActorLabels(branchId: string, userIds: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(userIds.filter(Boolean))];
+  if (!unique.length) return new Map();
+  const labels = new Map<string, string>();
+  for (let offset = 0; offset < unique.length; offset += 500) {
+    const batch = unique.slice(offset, offset + 500);
+    const { data, error, status } = await supabase.rpc('phase3_branch_actor_labels', {
+      p_branch: branchId,
+      p_user_ids: batch,
+    });
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') return new Map();
+      throw new SchedulingError(error, status);
+    }
+    for (const row of (data ?? []) as { user_id: string; full_name: string | null; employee_code: string | null }[]) {
+      const label = [row.full_name, row.employee_code].filter(Boolean).join(' · ');
+      if (label) labels.set(row.user_id, label);
+    }
+  }
+  return labels;
+}
+
 export async function listShifts(branchId?: string, active?: boolean): Promise<Shift[]> {
   const rows = await pages<Shift & { shift_departments: { department_id: string }[] }>((start, end) => {
     let query = supabase.from('shifts').select('*,shift_departments(department_id)').order('code').order('id');
@@ -134,7 +156,20 @@ function scheduleArgs(input: WorkScheduleCreateInput) {
   };
 }
 
-export async function createSchedule(input: WorkScheduleCreateInput): Promise<string> {
+export async function createSchedule(input: WorkScheduleCreateInput, expectedShiftVersion?: string): Promise<string> {
+  if (expectedShiftVersion) {
+    const checked = await supabase.rpc('phase3_work_schedule_create_checked', {
+      ...scheduleArgs(input),
+      requested_shift_version: expectedShiftVersion,
+    });
+    if (!checked.error) return checked.data as string;
+    if (checked.error.code !== 'PGRST202' && checked.error.code !== '42883') {
+      if (checked.error.code === '40001' || checked.error.message === 'Schedule template changed') {
+        throw new SchedulingError(checked.error, checked.status, 'Mẫu ca đã thay đổi trong lúc thao tác. Vui lòng tải lại và kiểm tra khung giờ trước khi lưu.');
+      }
+      throw new SchedulingError(checked.error, checked.status);
+    }
+  }
   return unwrap(await supabase.rpc('phase3_work_schedule_create', scheduleArgs(input)));
 }
 
@@ -144,7 +179,27 @@ export async function readCreatedSchedule(id: string, branchId: string): Promise
 export async function updateSchedule(input: WorkScheduleUpdateInput): Promise<void> {
   unwrap(await supabase.rpc('phase3_work_schedule_update', { ...scheduleArgs(input), requested_schedule_id: input.id }));
 }
-export async function bulkCreateSchedules(branchId: string, shiftId: string, entries: BulkScheduleEntry[]): Promise<number> {
+export async function bulkCreateSchedules(
+  branchId: string,
+  shiftId: string,
+  entries: BulkScheduleEntry[],
+  expectedShiftVersion?: string,
+): Promise<number> {
+  if (expectedShiftVersion) {
+    const checked = await supabase.rpc('phase3_work_schedule_bulk_create_checked', {
+      requested_branch_id: branchId,
+      requested_shift_id: shiftId,
+      requested_shift_version: expectedShiftVersion,
+      requested_entries: entries,
+    });
+    if (!checked.error) return checked.data as number;
+    if (checked.error.code !== 'PGRST202' && checked.error.code !== '42883') {
+      if (checked.error.code === '40001' || checked.error.message === 'Schedule template changed') {
+        throw new SchedulingError(checked.error, checked.status, 'Mẫu ca đã thay đổi trong lúc thao tác. Vui lòng tải lại và kiểm tra khung giờ trước khi lưu.');
+      }
+      throw new SchedulingError(checked.error, checked.status);
+    }
+  }
   return unwrap(await supabase.rpc('phase3_work_schedule_bulk_create', {
     requested_branch_id: branchId, requested_shift_id: shiftId, requested_entries: entries,
   }));

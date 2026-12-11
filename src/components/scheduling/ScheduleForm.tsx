@@ -13,8 +13,8 @@ import { Snapshot } from './Snapshot';
 import { Action, branchOption, Choices, Feedback, Field } from './Workspace';
 
 export type ScheduleSubmission =
-  | { kind: 'single'; input: WorkScheduleCreateInput; confirmedTemplate?: string }
-  | { kind: 'bulk'; branchId: string; shiftId: string; entries: BulkScheduleEntry[] }
+  | { kind: 'single'; input: WorkScheduleCreateInput; confirmedTemplate?: string; expectedShiftVersion?: string }
+  | { kind: 'bulk'; branchId: string; shiftId: string; entries: BulkScheduleEntry[]; expectedShiftVersion?: string }
   | { kind: 'edit'; id: string; input: WorkScheduleCreateInput };
 
 export function ScheduleForm({ original, initialShiftId, initialEmployeeId, initialDate, weekDays, branch, branches, isAdmin, bulk, pending, blocked, employeeLabel, onSubmit, onClose }: {
@@ -84,9 +84,9 @@ export function ScheduleForm({ original, initialShiftId, initialEmployeeId, init
     if (problem) { setError(problem); return; }
     setError('');
     if ((bulk || initialShiftId || (original && changesSnapshot)) && !confirming) { setConfirming(true); return; }
-    const submission: ScheduleSubmission = bulk ? { kind: 'bulk', branchId, shiftId, entries } :
+    const submission: ScheduleSubmission = bulk ? { kind: 'bulk', branchId, shiftId, entries, expectedShiftVersion: shift?.updated_at } :
       original ? { kind: 'edit', id: original.id, input } :
-        { kind: 'single', input, confirmedTemplate: initialShiftId && shift ? templateGroupKey(shift, date) : undefined };
+        { kind: 'single', input, confirmedTemplate: initialShiftId && shift ? templateGroupKey(shift, date) : undefined, expectedShiftVersion: shift?.updated_at };
     onSubmit(submission, label);
   }
 

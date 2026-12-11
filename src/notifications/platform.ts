@@ -1,5 +1,21 @@
 import type { Reminder } from './reminders';
 
+export type PushEnvironmentStatus = {
+  mode: 'web' | 'expo-go' | 'missing-project-id' | 'native-ready';
+  easProjectId: string | null;
+  label: string;
+  detail: string;
+};
+
+export function pushEnvironmentStatus(): PushEnvironmentStatus {
+  return {
+    mode: 'web',
+    easProjectId: null,
+    label: 'Trình duyệt Web · Thông báo khi mở tab',
+    detail: 'Nhắc ca hoạt động khi tab ứng dụng đang mở và được trình duyệt cấp quyền thông báo.',
+  };
+}
+
 export const permission = async (_request = false): Promise<string> =>
   typeof Notification === 'undefined' ? 'unsupported' : _request ? Notification.requestPermission() : Notification.permission;
 export const pending = async (): Promise<{ identifier: string; data: unknown }[]> => [];

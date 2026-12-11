@@ -52,4 +52,7 @@ export const hrm = StyleSheet.create({
   warning: { color: c.warning, fontWeight: '700' },
   danger: { color: c.danger, fontWeight: '700' },
   footer: { padding: p.md, borderTopWidth: 1, borderColor: c.border, backgroundColor: c.white },
+  fieldGroup: { gap: p.xs },
+  fieldLabel: { color: c.ink, fontSize: 13, fontWeight: '700' },
+  input: { backgroundColor: c.white, color: c.ink, borderWidth: 1, borderColor: c.borderStrong, borderRadius: r.small, minHeight: 46, paddingHorizontal: p.sm, paddingVertical: 10, fontSize: 15 },
 });

@@ -48,14 +48,52 @@ export async function schedule(reminder: Reminder) {
   });
 }
 
+export type PushEnvironmentStatus = {
+  mode: 'web' | 'expo-go' | 'missing-project-id' | 'native-ready';
+  easProjectId: string | null;
+  label: string;
+  detail: string;
+};
+
 function isExpoGo() {
   return isRunningInExpoGo() || Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 }
 
+function resolveEasProjectId(): string | null {
+  const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+  return typeof projectId === 'string' && projectId.trim() ? projectId.trim() : null;
+}
+
+export function pushEnvironmentStatus(): PushEnvironmentStatus {
+  const easProjectId = resolveEasProjectId();
+  if (isExpoGo()) {
+    return {
+      mode: 'expo-go',
+      easProjectId,
+      label: 'Expo Go · Chỉ dùng thông báo cục bộ',
+      detail: 'Expo Go dùng lịch nhắc cục bộ trên thiết bị. Remote Push khi đóng hẳn app cần EAS Build + FCM v1 / APNs.',
+    };
+  }
+  if (!easProjectId) {
+    return {
+      mode: 'missing-project-id',
+      easProjectId: null,
+      label: 'Bản dựng Native · Chưa cấu hình EAS projectId',
+      detail: 'Chạy eas init để gắn extra.eas.projectId trong app.json và cấu hình FCM v1 / APNs trước khi nhận Remote Push.',
+    };
+  }
+  return {
+    mode: 'native-ready',
+    easProjectId,
+    label: 'Bản dựng Native · Sẵn sàng Remote Push (FCM/APNs)',
+    detail: 'Thiết bị đủ điều kiện đăng ký Expo Push Token với máy chủ nhắc ca.',
+  };
+}
+
 export async function remoteToken(deviceToken?: unknown) {
   if (isExpoGo()) return null;
-  const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
-  return typeof projectId === 'string' && projectId
+  const projectId = resolveEasProjectId();
+  return projectId
     ? (await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken: deviceToken as Notifications.DevicePushToken | undefined })).data : null;
 }
 

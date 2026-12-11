@@ -9,7 +9,7 @@ import { loadTimesheetRange } from '@/src/phase5/service';
 import type { TimesheetRow } from '@/src/phase5/timesheet';
 import { SupplementalShiftCard } from './SupplementalShiftCard';
 import { useScheduleClock, useFocusedScheduleData, useSchedulingMutation } from '@/src/phase3/hooks';
-import { bulkCreateSchedules, cancelSchedule, createSchedule, listSchedules, listShifts, listValidity, readCreatedSchedule, SchedulingError, schedulingEmployees, updateSchedule } from '@/src/phase3/service';
+import { bulkCreateSchedules, cancelSchedule, createSchedule, listSchedules, listShifts, listValidity, readCreatedSchedule, resolveBranchActorLabels, SchedulingError, schedulingEmployees, updateSchedule } from '@/src/phase3/service';
 import type { ScheduleValidityWarning, WorkSchedule, WorkScheduleStatus } from '@/src/phase3/types';
 import { canEditSchedule, validateReason } from '@/src/phase3/validation';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
@@ -113,7 +113,15 @@ function useWeekData(branchId: string, monday: string, sunday: string, status: s
       schedulingEmployees(branchId), listValidity(), withTemplates ? listShifts(branchId, true) : [],
       status === 'CANCELLED' ? [] : loadTimesheetRange(monday, sunday, { branchId }),
     ]);
-    return { rows, directory, validity, monday, status, templates, withTemplates, credits, supplemental: credits.filter(row => row.requestId) };
+    const knownIds = new Set(directory.employees.map((employee) => employee.user_id));
+    const missingIds = [...new Set([
+      ...rows.flatMap((row) => [row.employee_id, row.cancelled_by].filter((id): id is string => !!id)),
+      ...credits.map((row) => row.schedule.employee_id),
+    ])].filter((id) => !knownIds.has(id));
+    const historicalLabels = missingIds.length && typeof resolveBranchActorLabels === 'function'
+      ? await resolveBranchActorLabels(branchId, missingIds).catch(() => new Map<string, string>())
+      : new Map<string, string>();
+    return { rows, directory, historicalLabels, validity, monday, status, templates, withTemplates, credits, supplemental: credits.filter(row => row.requestId) };
   }, [branchId, monday, sunday, status, withTemplates]);
   return useFocusedScheduleData(load);
 }
@@ -147,7 +155,8 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
   const directory = new Map(current?.directory.employees.map((employee) => [employee.user_id, employee]));
   const employeeLabel = (id: string) => {
     const employee = directory.get(id);
-    return employee ? [employee.full_name, employee.employee_code].filter(Boolean).join(' · ') : id;
+    if (employee) return [employee.full_name, employee.employee_code].filter(Boolean).join(' · ');
+    return current?.historicalLabels.get(id) ?? `Nhân viên (${id.slice(0, 8)})`;
   };
   const rows = current?.rows.filter((row) => status === 'all' || row.status === status) ?? [];
   const employeeDays = groupSchedulesByEmployee(rows);
@@ -193,7 +202,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
             if (!template || !canAssignFromShift(template, work_date, Date.now()) ||
                 templateGroupKey(template, work_date) !== submission.confirmedTemplate) throw new SchedulingError({ code: '40001' });
           }
-          const id = await createSchedule(submission.input);
+          const id = await createSchedule(submission.input, submission.expectedShiftVersion);
           if (submission.confirmedTemplate) {
             const row = await readCreatedSchedule(id, submission.input.branch_id).catch(() => null);
             if (!row) warning = 'Chưa thể đối chiếu khung giờ vừa lưu. Hãy kiểm tra chi tiết lịch.';
@@ -204,7 +213,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
           break;
         }
         case 'edit': await updateSchedule({ ...submission.input, id: submission.id }); break;
-        case 'bulk': await bulkCreateSchedules(submission.branchId, submission.shiftId, submission.entries); break;
+        case 'bulk': await bulkCreateSchedules(submission.branchId, submission.shiftId, submission.entries, submission.expectedShiftVersion); break;
       }
     }, message, label);
     if (!success) return;

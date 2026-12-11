@@ -6,7 +6,8 @@ import { HrmPage } from '@/src/hrm/UI';
 import { ProtectedScreen } from '@/src/phase2/access';
 import { useFocusedScheduleData, useSchedulingMutation } from '@/src/phase3/hooks';
 import { hrm as s } from '@/src/styles/hrm.styles';
-import { permission } from './platform';
+import { theme } from '@/src/styles/theme';
+import { permission, pushEnvironmentStatus } from './platform';
 import { leadTimes, type Preferences } from './reminders';
 import { loadPreferences, savePreferences, scheduleTestReminder } from './service';
 import { refreshReminders } from './signals';
@@ -18,6 +19,7 @@ const permissions: Record<string, string> = {
 
 function Settings({ uid }: { uid: string }) {
   const [test, setTest] = useState('');
+  const channel = pushEnvironmentStatus();
   const load = useCallback(async () => ({ preferences: await loadPreferences(uid), status: await permission() }), [uid]);
   const { data, loading, error, refresh } = useFocusedScheduleData(load);
   const mutation = useSchedulingMutation(refresh);
@@ -35,23 +37,28 @@ function Settings({ uid }: { uid: string }) {
         void permission(true).then(() => { refreshReminders(); return refresh(); }).catch(() => setTest('Không thể yêu cầu quyền thông báo.'));
       }}>Cho phép thông báo</Action>}
     </View>
+    <View style={s.card}>
+      <Text style={s.title}>Kênh gửi thông báo</Text>
+      <Text style={s.subtitle}>{channel.label}</Text>
+      <Text style={s.muted}>{channel.detail}</Text>
+    </View>
     {prefs && <View style={s.card}>
       <View style={s.row}>
         <Text style={s.grow}>Nhắc nhở ca làm việc</Text>
         <Switch accessibilityLabel="Nhắc nhở ca làm việc" value={prefs.enabled} disabled={mutation.pending}
-          onValueChange={enabled => update({ enabled })} />
+          trackColor={{ true: theme.colors.action }} onValueChange={enabled => update({ enabled })} />
       </View>
       <Choices label="Nhắc trước giờ làm" options={leadTimes.map(lead => ({ id: String(lead), label: `${lead} phút` }))}
         selected={[String(prefs.lead)]} onSelect={id => { if (!mutation.pending) update({ lead: Number(id) as Preferences['lead'] }); }} />
       <View style={s.row}>
         <Text style={s.grow}>Nhắc lại trước ca 5 phút</Text>
         <Switch accessibilityLabel="Nhắc lại trước ca 5 phút" value={prefs.repeat} disabled={mutation.pending}
-          onValueChange={repeat => update({ repeat })} />
+          trackColor={{ true: theme.colors.action }} onValueChange={repeat => update({ repeat })} />
       </View>
       <View style={s.row}>
         <Text style={s.grow}>Thông báo khi có lịch làm việc mới hoặc thay đổi ca</Text>
         <Switch accessibilityLabel="Thông báo khi có lịch làm việc mới hoặc thay đổi ca" value={prefs.changes}
-          disabled={mutation.pending} onValueChange={changes => update({ changes })} />
+          disabled={mutation.pending} trackColor={{ true: theme.colors.action }} onValueChange={changes => update({ changes })} />
       </View>
     </View>}
     {__DEV__ && <Action onPress={() => {

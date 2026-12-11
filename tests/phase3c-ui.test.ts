@@ -69,6 +69,7 @@ jest.mock('@/src/phase3/service', () => ({
   protectedScheduleIds: async () => new Set(),
   createSchedule: (...args: unknown[]) => mockCreateSchedule(...args),
   readCreatedSchedule: (...args: unknown[]) => mockReadCreatedSchedule(...args),
+  resolveBranchActorLabels: async () => new Map(),
   listValidity: async () => [],
   SchedulingError: class SchedulingError extends Error {
     concurrent = true;

@@ -80,6 +80,7 @@ describe('Phase 4C A0 source assertions (no database execution)', () => {
       '202612090006_monthly_timesheet_closing.sql',
       '202612090007_internal_newsfeed.sql',
       '202612100001_same_department_shift_requests.sql',
+      '202612110001_group2_account_and_scheduling_hardening.sql',
     ]);
     const verification = readFileSync(migrationDir + '/' + templateRead, 'utf8').replace(/^--.*$/gm, '');
     expect(verification).not.toMatch(/\b(?:\w+\.)?attendance_\w+|\b(?:insert into|update|delete from|grant select)\b/i);
