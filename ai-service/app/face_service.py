@@ -80,6 +80,23 @@ def decode_image(data: bytes, image: str):
     return decoded
 
 
+def _downscale_for_inference(image, max_side: int = 960):
+    if not hasattr(image, "shape") or len(image.shape) < 2:
+        return image
+    height, width = image.shape[:2]
+    longest = max(height, width)
+    if longest <= max_side:
+        return image
+    import cv2
+
+    scale = max_side / longest
+    return cv2.resize(
+        image,
+        (max(1, int(round(width * scale))), max(1, int(round(height * scale)))),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
 class FaceService:
     def __init__(self, cache: Path = MODEL_CACHE, *, detector: str | None = None) -> None:
         self.cache = cache
@@ -193,7 +210,7 @@ class FaceService:
             raise VerificationError("consent_required")
         if self._deepface is None or not self.health()["models_ready"]:
             raise VerificationError("model_unavailable")
-        image = decode_image(data, "capture")
+        image = _downscale_for_inference(decode_image(data, "capture"))
         face = self._detect_one(image, "capture")
         if not self._screen_capture(image, face)["is_real"]:
             raise VerificationError("spoof_detected", "capture")
@@ -237,14 +254,16 @@ class FaceService:
         self._check_template_configuration(stored)
         if self.detector != "yunet" or not self.health()["models_ready"]:
             raise VerificationError("model_unavailable")
+        single_straight = len(poses) == 1 and poses[0] == "STRAIGHT"
         baseline = 0.0
         first_embedding = None
         for index, (frame, pose) in enumerate(zip(frames, poses, strict=True)):
-            image = decode_image(frame, "capture")
-            offset = self._head_offset(image)
-            if index == 0:
-                baseline = offset
-            check_pose(pose, offset, baseline)
+            image = _downscale_for_inference(decode_image(frame, "capture"))
+            if not single_straight:
+                offset = self._head_offset(image)
+                if index == 0:
+                    baseline = offset
+                check_pose(pose, offset, baseline)
             face = self._detect_one(image, "capture")
             if not self._screen_capture(image, face)["is_real"]:
                 raise VerificationError("spoof_detected")

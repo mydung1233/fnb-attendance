@@ -31,7 +31,7 @@ AUTH_ORIGIN = f"https://{PROJECT}.supabase.co"
 ROLE = "face_enrollment_login"
 POOLER_ROLE = f"{ROLE}.{PROJECT}"
 PROJECT_POOLER_HOST = "aws-1-ap-northeast-1.pooler.supabase.com"
-DEMO_WEB_ORIGIN = "http://localhost:8081"
+DEMO_WEB_ORIGIN = "http://localhost:8081 http://127.0.0.1:8081"
 QUICK_TUNNEL_UNREACHABLE = 75
 
 
