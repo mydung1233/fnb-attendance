@@ -63,3 +63,41 @@ export async function updateEmployee(userId: string, input: Pick<EmployeeDirecto
 export async function assignEmployeeToBranch(userId: string, branchId: string) {
   return supabase.rpc('admin_assign_user_to_branch', { requested_user_id: userId, requested_branch_id: branchId });
 }
+
+export async function adminResetEmployeePassword(
+  userId: string,
+  newPassword: string,
+): Promise<{ error: { message: string } | null }> {
+  const result = await supabase.functions.invoke('admin-reset-password', {
+    body: { userId, newPassword },
+  });
+  if (result.error) {
+    const context = (result.error as { context?: unknown }).context;
+    let status: number | undefined;
+    if (context && typeof context === 'object') {
+      const response = context as { status?: number; json?: () => Promise<{ error?: unknown }> };
+      status = response.status;
+      if (typeof response.json === 'function') {
+        try {
+          const payload = await response.json();
+          if (typeof payload?.error === 'string' && payload.error.trim()) {
+            return { error: { message: payload.error } };
+          }
+        } catch {
+          // Ignore malformed error body and fall through to safe status classification.
+        }
+      }
+    }
+    const name = (result.error as { name?: string }).name;
+    if (status === 404 || name === 'FunctionsFetchError') {
+      return {
+        error: { message: 'Chức năng đặt lại mật khẩu chưa được triển khai trên máy chủ (admin-reset-password).' },
+      };
+    }
+    return { error: { message: 'Không thể đặt lại mật khẩu. Vui lòng thử lại.' } };
+  }
+  if (result.data?.success === true) {
+    return { error: null };
+  }
+  return { error: { message: 'Không thể đặt lại mật khẩu. Vui lòng thử lại.' } };
+}

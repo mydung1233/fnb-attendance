@@ -5,7 +5,8 @@ import { Action, Choices, Feedback } from '@/src/components/scheduling/Workspace
 import { departmentOptions, listDepartments } from '@/src/phase2/departments';
 import { useFocusedScheduleData } from '@/src/phase3/hooks';
 import { ProtectedScreen } from '@/src/phase2/access';
-import { assignEmployeeToBranch, listBranches, listEmployees, updateEmployee } from '@/src/phase2/service';
+import { assignEmployeeToBranch, adminResetEmployeePassword, listBranches, listEmployees, updateEmployee } from '@/src/phase2/service';
+import { canResetEmployeePassword, generateTemporaryPassword, validateAdminResetPassword } from '@/src/phase2/validation';
 import type { Branch, EmployeeDirectoryRow } from '@/src/phase2/types';
 import { useSession } from '@/src/auth/SessionProvider';
 import { employeeStyles as styles } from '@/src/styles/employees/employeeShared.styles';
@@ -20,9 +21,20 @@ export default function EmployeeDetailScreen() {
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
   const [branchTarget, setBranchTarget] = useState<Branch>();
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState('');
   const departments = useFocusedScheduleData(listDepartments);
   const { profile } = useSession();
   const load = useCallback(async () => {
+    setNewPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setResetError('');
+    setResetSuccess('');
     const result = await listEmployees({ userId: id });
     if (result.error) {
       setLoadError(result.error.message);
@@ -76,6 +88,38 @@ export default function EmployeeDetailScreen() {
       void load();
     }
   };
+  const handleGeneratePassword = () => {
+    const generated = generateTemporaryPassword();
+    setNewPassword(generated);
+    setConfirmPassword(generated);
+    setShowPassword(true);
+    setResetError('');
+    setResetSuccess('');
+  };
+  const handleResetPassword = async () => {
+    if (!employee || resetting) return;
+    setResetError('');
+    setResetSuccess('');
+    const validationError = validateAdminResetPassword(newPassword, confirmPassword);
+    if (validationError) {
+      setResetError(validationError);
+      return;
+    }
+    setResetting(true);
+    try {
+      const result = await adminResetEmployeePassword(employee.user_id, newPassword);
+      if (result.error) {
+        setResetError(result.error.message);
+        return;
+      }
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPassword(false);
+      setResetSuccess('Đã đặt lại mật khẩu mới cho tài khoản này.');
+    } finally {
+      setResetting(false);
+    }
+  };
   return <ProtectedScreen roles={['ADMIN', 'MANAGER', 'EMPLOYEE']}><ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
     {!employee ? <View style={styles.empty}>{loadError ? <Text style={styles.error}>{loadError}</Text> : <><ActivityIndicator color={theme.colors.action} /><Text style={styles.emptyText}>Đang tải hồ sơ...</Text></>}</View> : <>
       <Text style={styles.title}>{employee.full_name || employee.email}</Text>
@@ -102,6 +146,51 @@ export default function EmployeeDetailScreen() {
         {!employee.is_active && <Text style={styles.detailText}>Lưu để ngừng hoạt động nhân viên. Không xóa dữ liệu nhân viên.</Text>}
         <Pressable accessibilityRole="button" style={[styles.primaryButton, saving && styles.primaryButtonDisabled]} disabled={saving} onPress={() => void save()}><Text style={styles.primaryButtonText}>{saving ? 'Đang lưu...' : 'Lưu thông tin nhân viên'}</Text></Pressable>
         <Feedback error={saveError} success={saved ? 'Đã lưu thay đổi.' : undefined} />
+        {canResetEmployeePassword(profile?.role, employee.role) && <>
+          <Text style={styles.sectionTitle}>Đặt lại mật khẩu</Text>
+          <View style={styles.card}>
+            <Text style={styles.detailText}>
+              Dùng khi nhân viên quên mật khẩu. Mật khẩu mới phải từ 8 ký tự, gồm cả chữ cái và chữ số.
+            </Text>
+            <Text style={styles.label}>Mật khẩu mới</Text>
+            <TextInput
+              style={styles.input}
+              value={newPassword}
+              onChangeText={(value) => { setNewPassword(value); setResetError(''); setResetSuccess(''); }}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!resetting}
+              placeholder="Nhập mật khẩu mới"
+            />
+            <Text style={styles.label}>Xác nhận mật khẩu mới</Text>
+            <TextInput
+              style={styles.input}
+              value={confirmPassword}
+              onChangeText={(value) => { setConfirmPassword(value); setResetError(''); setResetSuccess(''); }}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!resetting}
+              placeholder="Nhập lại mật khẩu mới"
+            />
+            <View style={[styles.choiceRow, { flexWrap: 'wrap', marginTop: 12 }]}>
+              <Action disabled={resetting} onPress={() => setShowPassword(value => !value)}>
+                {showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              </Action>
+              <Action disabled={resetting} onPress={handleGeneratePassword}>Tạo mật khẩu ngẫu nhiên</Action>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.primaryButton, resetting && styles.primaryButtonDisabled]}
+              disabled={resetting}
+              onPress={() => void handleResetPassword()}
+            >
+              <Text style={styles.primaryButtonText}>{resetting ? 'Đang cập nhật mật khẩu...' : 'Đặt lại mật khẩu'}</Text>
+            </Pressable>
+            <Feedback error={resetError} success={resetSuccess || undefined} />
+          </View>
+        </>}
         <Text style={styles.sectionTitle}>Điều chuyển chi nhánh</Text>
         {branches.filter(branch => branch.is_active || branch.id === employee.branch_id).map(branch => <Pressable accessibilityRole="button" key={branch.id}
           accessibilityState={{ selected: employee.branch_id === branch.id }} disabled={saving || employee.branch_id === branch.id}
