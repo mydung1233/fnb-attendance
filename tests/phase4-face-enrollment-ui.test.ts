@@ -1,5 +1,6 @@
 import { act, createElement, type ReactNode } from 'react';
 import type { AppRole } from '@/src/auth/rbac';
+import { FaceCamera } from '@/src/phase4/FaceCamera';
 import { FaceEnrollmentScreen } from '@/src/phase4/FaceEnrollmentScreen';
 import { CameraPreview as WebCameraPreview } from '@/src/phase4/CameraPreview.web';
 
@@ -255,5 +256,43 @@ it('stops a browser camera stream that resolves after navigation', async () => {
     await act(async () => root.unmount());
     if (original) Object.defineProperty(navigator, 'mediaDevices', original);
     else Reflect.deleteProperty(navigator, 'mediaDevices');
+  }
+});
+
+it('auto-captures a frame once after delay when attendance autoCapture is enabled', async () => {
+  jest.useFakeTimers();
+  mockRole.current = 'EMPLOYEE';
+  mockAppState.currentState = 'active';
+  mockTake.mockClear();
+  const { root } = browserRoot();
+  const onFrame = jest.fn();
+  const onReady = jest.fn();
+  try {
+    await act(async () => {
+      root.render(createElement(FaceCamera, {
+        onCancel: jest.fn(),
+        onFrame,
+        attendance: { overlay: null, captureEnabled: true, autoCapture: true, autoCaptureDelayMs: 500, onReady },
+      }));
+    });
+    expect(onReady).toHaveBeenCalledWith(true);
+    expect(onFrame).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      await Promise.resolve();
+    });
+    expect(mockTake).toHaveBeenCalledTimes(1);
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    expect(onFrame).toHaveBeenCalledWith(mockPicture.uri);
+
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+      await Promise.resolve();
+    });
+    expect(onFrame).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    jest.useRealTimers();
   }
 });

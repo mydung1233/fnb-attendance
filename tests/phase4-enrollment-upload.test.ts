@@ -1,4 +1,4 @@
-import { requestEnrollment, requestFaceVerification } from '@/src/phase4/enrollmentService';
+import { issueLiveness, requestEnrollment, requestFaceVerification, submitMvpAttendance } from '@/src/phase4/enrollmentService';
 
 const mockPlatform = { OS: 'ios' };
 const mockFile = { exists: true, size: 3 };
@@ -126,4 +126,54 @@ it('parses the face comparison without accepting a liveness claim', async () => 
   await expect(verify()).resolves.toBe('MATCHED');
   await expect(verify()).resolves.toBe('FACE_MISMATCH');
   await expect(verify()).rejects.toMatchObject({ stage: 'upload_response', code: 'invalid_status' });
+});
+
+it('issues single straight pose challenges and submits attendance without Wi-Fi IPv4', async () => {
+  const challengeId = 'a'.repeat(32);
+  const sample = { latitude: 10.77, longitude: 106.7, accuracy: 12, timestamp: 1_700_000_000_000 };
+  const browser = jest.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(JSON.stringify({ challenge_id: challengeId, poses: ['STRAIGHT'], expires_in_seconds: 90 })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      challenge_id: challengeId,
+      poses: ['STRAIGHT', 'LEFT', 'STRAIGHT', 'RIGHT', 'STRAIGHT'],
+      expires_in_seconds: 90,
+    })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      outcome: 'ACCEPTED',
+      decided_at: '2026-12-15T05:00:00Z',
+      ipv4_evidence_source: 'NOT_REQUIRED',
+    })));
+  try {
+    const challenge = await issueLiveness(
+      'https://enrollment.example.test/attendance-mvp',
+      'schedule-1',
+      'CHECK_IN',
+      'test-token',
+      new AbortController().signal,
+    );
+    expect(challenge).toEqual({ id: challengeId, poses: ['STRAIGHT'], expiresIn: 90 });
+
+    await expect(issueLiveness(
+      'https://enrollment.example.test/attendance-mvp',
+      'schedule-1',
+      'CHECK_IN',
+      'test-token',
+      new AbortController().signal,
+    )).rejects.toMatchObject({ stage: 'upload_response', code: 'invalid_status' });
+
+    await expect(submitMvpAttendance(
+      'https://enrollment.example.test/attendance-mvp',
+      'schedule-1',
+      'CHECK_IN',
+      challengeId,
+      'test-token',
+      new AbortController().signal,
+      sample,
+    )).resolves.toEqual({ decidedAt: '2026-12-15T05:00:00Z' });
+
+    const [, submitOptions] = browser.mock.calls[2];
+    expect(JSON.parse(String(submitOptions?.body))).toEqual({ sample });
+  } finally {
+    browser.mockRestore();
+  }
 });

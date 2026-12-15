@@ -45,10 +45,34 @@ export function enrollmentEndpoint(value = process.env.EXPO_PUBLIC_ENROLLMENT_OR
     const origin = new URL(value);
     if (origin.protocol === 'https:' && !origin.username && !origin.password &&
         origin.pathname === '/' && !origin.search && !origin.hash) {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' &&
+          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+          window.location.port === '8081') {
+        return 'http://127.0.0.1:8001/enrollment';
+      }
       return origin.origin + '/enrollment';
     }
   } catch {
     // An invalid public origin leaves submission disabled.
+  }
+}
+
+async function waitRetryDelay(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+}
+
+async function fetchWithRetry(input: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    await waitRetryDelay(350, signal);
+    if (signal.aborted) throw error;
+    return fetch(input, init);
   }
 }
 
@@ -135,9 +159,9 @@ export async function issueLiveness(endpoint: string, scheduleId: string, action
   token: string, signal: AbortSignal): Promise<LivenessChallenge> {
   let response: Response;
   try {
-    response = await fetch(challengePath(endpoint, scheduleId, action), {
+    response = await fetchWithRetry(challengePath(endpoint, scheduleId, action), {
       method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal, redirect: 'error',
-    });
+    }, signal);
   } catch {
     throw new EnrollmentError('upload', 'upload_network');
   }
@@ -150,9 +174,8 @@ export async function issueLiveness(endpoint: string, scheduleId: string, action
     throw new EnrollmentError('upload_response', typeof code === 'string' ? code : `http_${response.status}`);
   }
   if (!data || typeof data.challenge_id !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(data.challenge_id) ||
-      !Array.isArray(data.poses) || data.poses.length !== 5 || !data.poses.every((pose: unknown) => typeof pose === 'string') ||
-      !['STRAIGHT,LEFT,STRAIGHT,RIGHT,STRAIGHT', 'STRAIGHT,RIGHT,STRAIGHT,LEFT,STRAIGHT']
-        .includes(data.poses.join(',')) || !Number.isInteger(data.expires_in_seconds) ||
+      !Array.isArray(data.poses) || data.poses.length !== 1 || data.poses[0] !== 'STRAIGHT' ||
+      !Number.isInteger(data.expires_in_seconds) ||
       data.expires_in_seconds <= 0 || data.expires_in_seconds > 90) {
     throw new EnrollmentError('upload_response', 'invalid_status');
   }
@@ -170,22 +193,23 @@ export async function submitLiveness(endpoint: string, scheduleId: string, actio
 }
 
 export async function submitMvpAttendance(endpoint: string, scheduleId: string, action: LivenessAction, challengeId: string,
-  token: string, signal: AbortSignal, sample: GpsSample, reportedIpv4: string) {
+  token: string, signal: AbortSignal, sample: GpsSample, reportedIpv4?: string | null): Promise<{ decidedAt?: string | null }> {
   let response: Response;
   try {
-    response = await fetch(`${challengePath(endpoint, scheduleId, action)}/${encodeURIComponent(challengeId)}/submit`, {
+    response = await fetchWithRetry(`${challengePath(endpoint, scheduleId, action)}/${encodeURIComponent(challengeId)}/submit`, {
       method: 'POST', signal, redirect: 'error',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample, reportedIpv4 }),
-    });
+      body: JSON.stringify(reportedIpv4 ? { sample, reportedIpv4 } : { sample }),
+    }, signal);
   } catch {
     throw new EnrollmentError('upload', 'upload_network');
   }
   const result = await response.json().catch(() => null);
-  if (!response.ok || result?.outcome !== 'ACCEPTED' || result?.ipv4_evidence_source !== 'CLIENT_REPORTED') {
+  if (!response.ok || result?.outcome !== 'ACCEPTED') {
     const code = result?.detail?.code;
     throw new EnrollmentError('upload_response', typeof code === 'string' ? code : 'attendance_unavailable');
   }
+  return { decidedAt: typeof result?.decided_at === 'string' ? result.decided_at : null };
 }
 
 export async function requestEnrollment(endpoint: string, token: string, signal: AbortSignal, capture: string) {

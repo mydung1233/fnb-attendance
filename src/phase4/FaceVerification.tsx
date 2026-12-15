@@ -4,7 +4,6 @@ import { AppState, Platform, Text, View } from 'react-native';
 import { useSession } from '@/src/auth/SessionProvider';
 import { Action } from '@/src/components/scheduling/Workspace';
 import { attendanceStyles as s } from '@/src/styles/attendance.styles';
-import { getCurrentPublicIpv4 } from '@/src/services/network.service';
 import { acquireForegroundGps } from './location';
 import { gpsMessages } from './errors';
 import { FaceCamera } from './FaceCamera';
@@ -171,20 +170,16 @@ export function FaceVerification({ scheduleId, mvp, onAttendance }: {
           cancel();
           setOutcome('Đã hết thời gian ghi nhận. Hãy làm mới lịch để kiểm tra kết quả.');
         }, 45_000);
-        setOutcome('Khuôn mặt và liveness đã đạt. Đang kiểm tra GPS và Public IPv4…');
-        const [gps, ip] = await Promise.all([
-          acquireForegroundGps(controller.signal),
-          getCurrentPublicIpv4({ allowUnknownNetwork: Platform.OS === 'web', signal: controller.signal }).catch(() => null),
-        ]);
+        setOutcome('Khuôn mặt và chống giả mạo đã đạt. Đang kiểm tra GPS…');
+        const gps = await acquireForegroundGps(controller.signal);
         if (current.current !== controller) return;
         if ('error' in gps) throw new EnrollmentError('capture', gps.error);
-        if (!ip) throw new EnrollmentError('capture', 'IP_OBSERVATION_INVALID');
-        await submitMvpAttendance(endpoint, scheduleId, attempt.action, attempt.id, session.access_token, controller.signal, gps.sample, ip);
+        await submitMvpAttendance(endpoint, scheduleId, attempt.action, attempt.id, session.access_token, controller.signal, gps.sample);
       }
       if (current.current === controller) {
         setVerified(true);
         setOutcome(mvp ? (attempt.action === 'CHECK_IN' ? 'Đã ghi chấm công vào.' : 'Đã ghi chấm công ra.')
-          : 'Khuôn mặt khớp và đã hoàn thành thử thách chuyển động.');
+          : 'Khuôn mặt khớp và đã vượt qua kiểm tra chống giả mạo.');
         if (mvp) onAttendance?.();
       }
     } catch (error) {
@@ -197,20 +192,22 @@ export function FaceVerification({ scheduleId, mvp, onAttendance }: {
   return <View style={s.card}>
     <Text style={s.title}>Xác minh khuôn mặt</Text>
     <Text style={s.body}>Khuôn mặt 1:1: {verified ? 'Đạt trong thử thách vừa kiểm tra.' : 'Chưa đạt trong phiên này.'}</Text>
-    <Text style={s.body}>Xác minh người thật: {verified ? 'Đạt kiểm tra chuyển động và chống giả mạo.' : 'Chưa đạt trong phiên này.'}</Text>
+    <Text style={s.body}>Xác minh người thật: {verified ? 'Đạt kiểm tra chống giả mạo.' : 'Chưa đạt trong phiên này.'}</Text>
     <Text style={s.muted}>{mvp
-      ? 'Thử thách quay đầu dùng FaceNet512 và FasNet. GPS và Public IPv4 được kiểm tra trước khi ghi chấm công.'
-      : 'Thử thách quay đầu được kiểm tra cùng khuôn mặt. Bước này chưa ghi chấm công.'}</Text>
+      ? 'Xác minh khuôn mặt tự động dùng FaceNet512 và MiniFASNet. Vị trí GPS được kiểm tra trước khi ghi chấm công.'
+      : 'Xác minh khuôn mặt tự động dùng FaceNet512 và MiniFASNet. Bước này chưa ghi chấm công.'}</Text>
     {!endpoint && <Text style={s.warning}>Chưa cấu hình dịch vụ xác minh khuôn mặt.</Text>}
     {!scheduleId && <Text style={s.warning}>Chọn một ca cá nhân để thực hiện thử thách.</Text>}
-    {busy && <Text accessibilityLiveRegion="polite">{attempt ? 'Đang kiểm tra khuôn mặt và chuyển động…' : 'Đang tạo thử thách…'}</Text>}
+    {busy && <Text accessibilityLiveRegion="polite">{attempt ? 'Đang kiểm tra khuôn mặt và chống giả mạo…' : 'Đang tạo phiên xác minh…'}</Text>}
     {!!outcome && <Text accessibilityLiveRegion="polite" style={s.body}>{outcome}</Text>}
     {attempt ? <>
       {step < attempt.poses.length && <Text accessibilityLiveRegion="polite" style={s.title}>
-        {step + 1}/{attempt.poses.length} · {instructions[attempt.poses[step]]} Giữ nguyên trước khi chụp.
+        {attempt.poses.length === 1
+          ? `${instructions[attempt.poses[step]]} Hệ thống sẽ tự động chụp.`
+          : `${step + 1}/${attempt.poses.length} · ${instructions[attempt.poses[step]]} Giữ nguyên trước khi chụp.`}
       </Text>}
       {step < attempt.poses.length
-        ? <FaceCamera submitting={busy} onFrame={(uri) => void captureFrame(uri)} onCancel={cancel} />
+        ? <FaceCamera autoCapture submitting={busy} onFrame={(uri) => void captureFrame(uri)} onCancel={cancel} />
         : <Action onPress={cancel}>Hủy xác minh</Action>}
     </>
       : <View style={s.actions}>

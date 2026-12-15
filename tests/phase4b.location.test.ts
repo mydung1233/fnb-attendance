@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { AppState } from 'react-native';
-import { acquireForegroundGps, LOCATION_TIMEOUT_MS } from '../src/phase4/location';
+import { acquireBestForegroundGps, acquireForegroundGps, LOCATION_TIMEOUT_MS, watchForegroundGps } from '../src/phase4/location';
 import { GPS_POLICY_V1, validateGpsSample } from '../src/phase4/gpsValidation';
 import { evaluateGps } from '../supabase/functions/_shared/attendanceGps';
 
@@ -35,6 +35,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete (Location as unknown as Record<string, unknown>).watchPositionAsync;
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -191,4 +192,83 @@ test.each(['timeout', 'caller abort', 'background'])('drops a late fix after %s'
   complete(position);
   await expect(pending).resolves.toEqual({ error: event === 'timeout' ? 'GPS_TIMEOUT' : 'GPS_CANCELLED' });
   expect(onStateChange).toBeUndefined();
+});
+
+test('acquireBestForegroundGps falls back to acquireForegroundGps when watchPositionAsync is unavailable', async () => {
+  await expect(acquireBestForegroundGps(new AbortController().signal)).resolves.toEqual({
+    sample: { latitude: 1, longitude: 2, accuracy: 3, timestamp: 4 },
+  });
+  expect(location.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
+});
+
+test('acquireBestForegroundGps returns early on tight accuracy and refines coarse fixes over window', async () => {
+  const remove = jest.fn();
+  let callback: ((fix: Location.LocationObject) => void) | undefined;
+  (Location as unknown as Record<string, unknown>).watchPositionAsync = jest.fn(async (_opts, cb) => {
+    callback = cb;
+    return { remove };
+  });
+
+  const now = Date.now();
+  const fastPromise = acquireBestForegroundGps(new AbortController().signal, {
+    minTimestampMs: now, targetAccuracyM: 25, refineWindowMs: 1_500,
+  });
+  await jest.advanceTimersByTimeAsync(0);
+  callback?.({ ...position, coords: { ...position.coords, accuracy: 20 }, timestamp: now + 10 });
+  await expect(fastPromise).resolves.toEqual({
+    sample: { latitude: 1, longitude: 2, accuracy: 20, timestamp: now + 10 },
+  });
+  expect(remove).toHaveBeenCalledTimes(1);
+
+  remove.mockClear();
+  const refinePromise = acquireBestForegroundGps(new AbortController().signal, {
+    minTimestampMs: now, targetAccuracyM: 25, refineWindowMs: 1_500,
+  });
+  await jest.advanceTimersByTimeAsync(0);
+  callback?.({ ...position, coords: { ...position.coords, accuracy: 108 }, timestamp: now + 10 });
+  await jest.advanceTimersByTimeAsync(750);
+  callback?.({ ...position, coords: { ...position.coords, accuracy: 40 }, timestamp: now + 750 });
+  await jest.advanceTimersByTimeAsync(750);
+  await expect(refinePromise).resolves.toEqual({
+    sample: { latitude: 1, longitude: 2, accuracy: 40, timestamp: now + 750 },
+  });
+  expect(remove).toHaveBeenCalledTimes(1);
+
+  remove.mockClear();
+  const stationaryPromise = acquireBestForegroundGps(new AbortController().signal, {
+    minTimestampMs: Date.now(), targetAccuracyM: 25, refineWindowMs: 1_500,
+  });
+  await jest.advanceTimersByTimeAsync(0);
+  const cachedTimestamp = Date.now() - 3_000;
+  callback?.({ ...position, coords: { ...position.coords, accuracy: 65 }, timestamp: cachedTimestamp });
+  await jest.advanceTimersByTimeAsync(1_500);
+  await expect(stationaryPromise).resolves.toEqual({
+    sample: { latitude: 1, longitude: 2, accuracy: 65, timestamp: cachedTimestamp },
+  });
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test('watchForegroundGps skips ungranted permissions and cleans up subscription on stop', async () => {
+  const remove = jest.fn();
+  let callback: ((fix: Location.LocationObject) => void) | undefined;
+  const watchMock = jest.fn(async (_opts, cb) => {
+    callback = cb;
+    return { remove };
+  });
+  (Location as unknown as Record<string, unknown>).watchPositionAsync = watchMock;
+
+  location.getForegroundPermissionsAsync.mockResolvedValueOnce(denied as Location.LocationPermissionResponse);
+  const onSample = jest.fn();
+  const stopDenied = watchForegroundGps(onSample);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(watchMock).not.toHaveBeenCalled();
+  stopDenied();
+
+  const stopGranted = watchForegroundGps(onSample);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(watchMock).toHaveBeenCalledTimes(1);
+  callback?.({ ...position, coords: { ...position.coords, accuracy: 9 }, timestamp: 500.9 });
+  expect(onSample).toHaveBeenCalledWith({ latitude: 1, longitude: 2, accuracy: 9, timestamp: 500 });
+  stopGranted();
+  expect(remove).toHaveBeenCalledTimes(1);
 });

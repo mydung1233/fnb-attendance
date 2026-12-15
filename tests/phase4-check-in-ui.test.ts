@@ -10,7 +10,6 @@ const mockRead = jest.fn();
 const mockAcquire = jest.fn();
 const mockFaceVerify = jest.fn();
 const mockIssueLiveness = jest.fn();
-const mockPublicIpv4 = jest.fn();
 const mockSubmitAttendance = jest.fn();
 jest.mock('@/src/auth/SessionProvider', () => ({
   useSession: () => ({
@@ -21,11 +20,6 @@ jest.mock('@/src/auth/SessionProvider', () => ({
 }));
 jest.mock('@/src/phase4/checkInService', () => ({ readCheckInScreen: (...args: unknown[]) => mockRead(...args) }));
 jest.mock('@/src/phase4/location', () => ({ acquireForegroundGps: (...args: unknown[]) => mockAcquire(...args) }));
-jest.mock('@/src/services/network.service', () => ({
-  getCurrentPublicIpv4: (...args: unknown[]) => mockPublicIpv4(...args),
-  getWifiConnectionStatus: jest.fn(async () => ({ isWifi: true })),
-  readPublicIpv4: jest.fn(async () => '8.8.8.8'),
-}));
 jest.mock('@/src/hrm/UI', () => ({ Icon: () => null }));
 jest.mock('@/src/components/branches/BranchMap', () => ({ BranchMap: () => null }));
 jest.mock('@/src/phase4/verificationService', () => ({ verifyAttendanceGps: jest.fn() }));
@@ -86,14 +80,15 @@ beforeEach(() => {
 it.each(['EMPLOYEE', 'MANAGER'] as const)('renders one disabled attendance action without a schedule for %s', (role) => {
   mockAuth.role = role;
   const html = renderToStaticMarkup(createElement(AttendanceScreen));
-  expect(html).toContain('Public IPv4');
-  expect(html).toContain('Chưa kiểm tra');
+  expect(html).toContain('Vị trí GPS');
+  expect(html).toContain('Chưa xác định');
+  expect(html).not.toContain('Public IPv4');
   expect(html).toContain('Chưa có ca làm cá nhân để chấm công.');
   expect(html).toContain('<button disabled=""><span>Đồng ý và chấm công vào</span></button>');
   expect(html).not.toContain('Đồng ý và chấm công ra');
 });
 
-it.each([false, true])('collects challenge frames and retries on failure (MVP=%s)', async (mvp) => {
+it.each([false, true])('collects single straight frame and retries on failure (MVP=%s)', async (mvp) => {
   const { JSDOM } = jest.requireActual<{ JSDOM: new (html: string) => { window: Window } }>('jsdom');
   const { window } = new JSDOM('<div id="app"></div>');
   Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true });
@@ -103,18 +98,17 @@ it.each([false, true])('collects challenge frames and retries on failure (MVP=%s
   const host = window.document.getElementById('app')!;
   const root = createRoot(host);
   const button = (label: string) => Array.from(host.querySelectorAll('button')).find((element) => element.textContent === label)!;
-  mockIssueLiveness.mockResolvedValue({ id: 'challenge', poses: ['STRAIGHT', 'LEFT', 'STRAIGHT', 'RIGHT', 'STRAIGHT'], expiresIn: 90 });
+  mockIssueLiveness.mockResolvedValue({ id: 'challenge', poses: ['STRAIGHT'], expiresIn: 90 });
   mockFaceVerify.mockRejectedValueOnce(new Error('mock network failure')).mockResolvedValueOnce(undefined);
   const sample = { latitude: 10, longitude: 106, accuracy: 10, timestamp: 1000 };
   if (mvp) {
     mockAcquire.mockResolvedValueOnce({ sample });
-    mockPublicIpv4.mockResolvedValueOnce('8.8.8.8');
   }
   const refresh = jest.fn();
   const capture = async () => {
     await act(async () => button(mvp ? 'Đồng ý và chấm công vào' : 'Đồng ý và xác minh vào ca').click());
-    expect(host.textContent).toContain('1/5');
-    for (let i = 0; i < 5; i++) await act(async () => button('Camera test').click());
+    expect(host.textContent).toContain('Nhìn thẳng vào camera.');
+    await act(async () => button('Camera test').click());
   };
   try {
     await act(async () => root.render(createElement(FaceVerification, { scheduleId: 'schedule', mvp, onAttendance: refresh })));
@@ -122,15 +116,15 @@ it.each([false, true])('collects challenge frames and retries on failure (MVP=%s
     expect(host.textContent).toContain('Vui lòng thử lại');
     expect(mockSubmitAttendance).not.toHaveBeenCalled();
     await capture();
-    expect(host.textContent).toContain(mvp ? 'Đã ghi chấm công vào.' : 'Khuôn mặt khớp và đã hoàn thành thử thách chuyển động.');
+    expect(host.textContent).toContain(mvp ? 'Đã ghi chấm công vào.' : 'Khuôn mặt khớp và đã vượt qua kiểm tra chống giả mạo.');
     const endpoint = mvp ? 'https://demo.example.test/attendance-mvp' : 'https://demo.example.test/face-liveness';
     expect(mockFaceVerify).toHaveBeenLastCalledWith(
       endpoint, 'schedule', 'CHECK_IN', 'challenge', 'test-token',
-      expect.any(AbortSignal), Array(5).fill('file:///capture.jpg'),
+      expect.any(AbortSignal), ['file:///capture.jpg'],
     );
     if (mvp) {
       expect(mockSubmitAttendance).toHaveBeenCalledWith(endpoint, 'schedule', 'CHECK_IN', 'challenge',
-        'test-token', expect.any(AbortSignal), sample, '8.8.8.8');
+        'test-token', expect.any(AbortSignal), sample);
       expect(refresh).toHaveBeenCalledTimes(1);
     }
   } finally {
