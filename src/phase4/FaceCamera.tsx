@@ -14,20 +14,27 @@ type CameraActions = {
   submitting?: boolean;
   submitLabel?: string;
   onFrame?: (uri: string) => void;
+  autoCapture?: boolean;
+  autoCaptureDelayMs?: number;
   attendance?: {
     overlay: ReactNode;
     captureEnabled: boolean;
     onReady: (ready: boolean) => void;
+    autoCapture?: boolean;
+    autoCaptureDelayMs?: number;
   };
 };
 
-function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đăng ký', onFrame, attendance }: CameraActions) {
+function CameraCapture({
+  onCancel, onSubmit, submitting, submitLabel = 'Gửi đăng ký', onFrame,
+  autoCapture: propAutoCapture, autoCaptureDelayMs: propDelayMs, attendance,
+}: CameraActions) {
   const web = Platform.OS === 'web';
   const webSupported = !web || (typeof window !== 'undefined' && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia);
   const [permission, requestPermission, getPermission] = useCameraPermissions({ get: false });
   const [permissionError, setPermissionError] = useState(false);
   const [requesting, setRequesting] = useState(false);
-  const [webStarted, setWebStarted] = useState(!!attendance);
+  const [webStarted, setWebStarted] = useState(!!attendance || !!propAutoCapture);
   const automaticallyRequested = useRef(false);
   const [captureError, setCaptureError] = useState('');
   const [mountError, setMountError] = useState<Parameters<PreviewProps['onError']>[0]>();
@@ -35,6 +42,8 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
   const [taking, setTaking] = useState(false);
   const [picture, setPicture] = useState<string>();
   const capture = useRef<PreviewHandle>(null);
+  const autoCaptured = useRef(false);
+  const takeLatest = useRef<() => Promise<void>>(async () => {});
   const [temporary] = useState(() => createTemporaryCapture(discardCameraPicture));
 
   useEffect(() => {
@@ -54,6 +63,7 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
   }, []);
 
   function reset() {
+    autoCaptured.current = false;
     temporary.clear();
     setPicture(undefined);
     setReady(false);
@@ -90,8 +100,27 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
     }
     else setCaptureError('Không chụp được ảnh. Vui lòng thử lại.');
   }
+  useEffect(() => {
+    takeLatest.current = take;
+  });
 
-  const cancel = () => { onCancel(); temporary.clear(); };
+  const autoCapture = attendance?.autoCapture ?? propAutoCapture ?? false;
+  const captureEnabled = attendance ? attendance.captureEnabled : !!onFrame && !picture && !submitting;
+  const autoCaptureDelayMs = attendance?.autoCaptureDelayMs ?? propDelayMs ?? 700;
+  useEffect(() => {
+    if (!captureEnabled) {
+      autoCaptured.current = false;
+      return;
+    }
+    if (!autoCapture || !ready || taking || submitting || autoCaptured.current) return;
+    const timer = setTimeout(() => {
+      autoCaptured.current = true;
+      void takeLatest.current();
+    }, autoCaptureDelayMs);
+    return () => clearTimeout(timer);
+  }, [autoCapture, autoCaptureDelayMs, captureEnabled, ready, submitting, taking]);
+
+  const cancel = () => { autoCaptured.current = false; onCancel(); temporary.clear(); };
   const status = cameraPermissionState(permission);
   const canPreview = web ? webStarted : status === 'granted';
   useEffect(() => {
@@ -119,8 +148,11 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
     </View>}
     {attendance.captureEnabled && ready && <View style={cameraStyles.captureControl}>
       {!!captureError && <Text accessibilityRole="alert" style={cameraStyles.cameraText}>{captureError}</Text>}
-      <Action kind="primary" disabled={taking || submitting} onPress={() => void take()}>
-        {taking ? 'Đang chụp…' : 'Chụp khung hình'}
+      {attendance.autoCapture && !captureError && <Text accessibilityLiveRegion="polite" style={cameraStyles.cameraText}>
+        {taking ? 'Đang chụp…' : 'Đang tự động chụp…'}
+      </Text>}
+      <Action kind="primary" disabled={taking || submitting} onPress={() => { autoCaptured.current = true; void take(); }}>
+        {taking ? 'Đang chụp…' : attendance.autoCapture ? (captureError ? 'Chụp lại ngay' : 'Chụp ngay') : 'Chụp khung hình'}
       </Action>
     </View>}
   </View>;
@@ -162,8 +194,8 @@ function CameraCapture({ onCancel, onSubmit, submitting, submitLabel = 'Gửi đ
               {submitting ? 'Đang xử lý…' : submitLabel}
             </Action>}
           </>
-          : <Action kind="primary" disabled={!ready || taking || submitting} onPress={() => void take()}>
-            {taking ? 'Đang chụp…' : onFrame ? 'Chụp khung hình' : 'Chụp ảnh'}
+          : <Action kind="primary" disabled={!ready || taking || submitting} onPress={() => { autoCaptured.current = true; void take(); }}>
+            {taking ? 'Đang chụp…' : onFrame ? (autoCapture ? 'Chụp ngay' : 'Chụp khung hình') : 'Chụp ảnh'}
           </Action>}
         </View>
       </>}

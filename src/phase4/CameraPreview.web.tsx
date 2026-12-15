@@ -33,13 +33,13 @@ export const CameraPreview = forwardRef<PreviewHandle, PreviewProps>(function Ca
       const source = video.current;
       if (!source?.videoWidth || !source.videoHeight) return;
       const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 960 / Math.max(source.videoWidth, source.videoHeight));
+      const scale = Math.min(1, 640 / Math.max(source.videoWidth, source.videoHeight));
       canvas.width = Math.round(source.videoWidth * scale);
       canvas.height = Math.round(source.videoHeight * scale);
       const context = canvas.getContext('2d');
       if (!context) return;
       context.drawImage(source, 0, 0, canvas.width, canvas.height);
-      return { uri: canvas.toDataURL('image/jpeg', 0.75) };
+      return { uri: canvas.toDataURL('image/jpeg', 0.72) };
     },
   }), []);
 

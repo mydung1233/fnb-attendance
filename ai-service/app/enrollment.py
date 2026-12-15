@@ -1,10 +1,14 @@
 """Authenticated biometric enrollment and self-verification loopback service."""
 
+import asyncio
 import json
+import math
 import os
 import ssl
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from threading import Lock
+from typing import Any
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
@@ -41,9 +45,48 @@ def _supabase_request_settings(token: str) -> tuple[str, dict[str, str]]:
     return url, headers
 
 
+_HTTP_LOCK = Lock()
+_HTTP_CLIENT: httpx.Client | None = None
+_DB_LOCK = Lock()
+_DB_STATE: tuple[tuple[str, str], Any, Any] | None = None
+
+
+def _http_client() -> httpx.Client:
+    global _HTTP_CLIENT
+    with _HTTP_LOCK:
+        if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
+            _HTTP_CLIENT = httpx.Client(timeout=8, follow_redirects=False, trust_env=False)
+        return _HTTP_CLIENT
+
+
+def close_enrollment_clients() -> None:
+    global _HTTP_CLIENT, _DB_STATE
+    with _HTTP_LOCK:
+        client, _HTTP_CLIENT = _HTTP_CLIENT, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+    with _DB_LOCK:
+        state, _DB_STATE = _DB_STATE, None
+        if state is not None:
+            _close_raw_connection(state[1])
+
+
+def _close_raw_connection(raw_conn: Any) -> None:
+    try:
+        if hasattr(raw_conn, "__exit__"):
+            raw_conn.__exit__(None, None, None)
+        elif hasattr(raw_conn, "close"):
+            raw_conn.close()
+    except Exception:
+        pass
+
+
 def authenticate(token: str) -> UUID:
     url, headers = _supabase_request_settings(token)
-    response = httpx.get(f"{url}/auth/v1/user", headers=headers, timeout=8, follow_redirects=False, trust_env=False)
+    response = _http_client().get(f"{url}/auth/v1/user", headers=headers)
     if response.status_code in {400, 401, 403}:
         raise deny(401, "invalid_session")
     response.raise_for_status()
@@ -52,9 +95,9 @@ def authenticate(token: str) -> UUID:
 
 def schedule_allowed(token: str, actor: UUID, schedule: UUID) -> bool:
     url, headers = _supabase_request_settings(token)
-    response = httpx.get(f"{url}/rest/v1/work_schedules", params={
+    response = _http_client().get(f"{url}/rest/v1/work_schedules", params={
         "select": "id", "id": f"eq.{schedule}", "employee_id": f"eq.{actor}", "status": "eq.SCHEDULED",
-    }, headers=headers, timeout=8, follow_redirects=False, trust_env=False)
+    }, headers=headers)
     if response.status_code in {401, 403}:
         raise deny(401, "invalid_session")
     response.raise_for_status()
@@ -68,24 +111,56 @@ def bearer(request: Request) -> str:
     return token
 
 
-def db_call(query: str, args: tuple):
+def _open_db_connection(db_url: str, ca_file: str):
     from pg8000 import dbapi
 
-    url = urlsplit(os.environ["ENROLLMENT_DATABASE_URL"])
+    url = urlsplit(db_url)
     if (url.scheme not in {"postgres", "postgresql"} or url.query or url.fragment
             or not all((url.hostname, url.username, url.password, url.path.lstrip("/")))):
         raise RuntimeError("Incomplete restricted database settings")
-    tls = ssl.create_default_context(cafile=os.environ["ENROLLMENT_DATABASE_CA_FILE"])
-    with dbapi.connect(host=url.hostname, port=url.port or 5432, user=unquote(url.username),
-                       password=unquote(url.password), database=unquote(url.path[1:]),
-                       ssl_context=tls, timeout=8) as conn:
-        cursor = conn.cursor()
-        cursor.execute("set local statement_timeout = '5s'")
-        cursor.execute("set local lock_timeout = '3s'")
-        cursor.execute(query, args)
-        result = cursor.fetchone()
-        conn.commit()
-        return result
+    tls = ssl.create_default_context(cafile=ca_file)
+    raw_conn = dbapi.connect(
+        host=url.hostname, port=url.port or 5432, user=unquote(url.username),
+        password=unquote(url.password), database=unquote(url.path[1:]),
+        ssl_context=tls, timeout=8,
+    )
+    conn = raw_conn.__enter__() if hasattr(raw_conn, "__enter__") else raw_conn
+    return raw_conn, conn
+
+
+def db_call(query: str, args: tuple):
+    global _DB_STATE
+    db_url = os.environ["ENROLLMENT_DATABASE_URL"]
+    ca_file = os.environ["ENROLLMENT_DATABASE_CA_FILE"]
+    key = (db_url, ca_file)
+    with _DB_LOCK:
+        for attempt in range(2):
+            reused = _DB_STATE is not None and _DB_STATE[0] == key
+            if not reused:
+                if _DB_STATE is not None:
+                    _close_raw_connection(_DB_STATE[1])
+                    _DB_STATE = None
+                raw_conn, conn = _open_db_connection(db_url, ca_file)
+                _DB_STATE = (key, raw_conn, conn)
+            else:
+                raw_conn, conn = _DB_STATE[1], _DB_STATE[2]
+
+            stage = "execute"
+            try:
+                cursor = conn.cursor()
+                cursor.execute("set local statement_timeout = '5s'")
+                cursor.execute("set local lock_timeout = '3s'")
+                cursor.execute(query, args)
+                result = cursor.fetchone()
+                stage = "commit"
+                conn.commit()
+                return result
+            except Exception:
+                _close_raw_connection(raw_conn)
+                _DB_STATE = None
+                if reused and stage == "execute" and attempt == 0:
+                    continue
+                raise
 
 
 def read_state(actor: UUID):
@@ -114,28 +189,29 @@ def begin_attendance(actor, challenge):
                    (actor, attempt, challenge.schedule, challenge.action, nonce))[0]
 
 
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
 def finalize_attendance(token, actor, challenge, report):
-    url, headers = _supabase_request_settings(token)
-    response = httpx.post(f"{url}/functions/v1/attendance-verify", json={
-        "mode": "LIMITED_ASSURANCE_MVP", "scheduleId": str(challenge.schedule),
-        "sample": report["sample"], "reportedIpv4": report.get("reportedIpv4"),
-    }, headers=headers, timeout=8, follow_redirects=False, trust_env=False)
-    response.raise_for_status()
-    verdict = response.json()
-    if verdict.get("ipv4EvidenceSource") != "CLIENT_REPORTED":
-        raise RuntimeError("MVP verification unavailable")
-    if verdict.get("ipv4") != "IP_MATCH":
-        raise deny(422, verdict["ipv4"])
-    if verdict.get("gps") != "GPS_WITHIN_RADIUS":
-        raise deny(422, verdict["gps"])
     sample = report["sample"]
-    sample_at = datetime.fromtimestamp(sample["timestamp"] / 1000, timezone.utc)
+    lat = _finite_number(sample.get("latitude"))
+    lon = _finite_number(sample.get("longitude"))
+    accuracy = _finite_number(sample.get("accuracy"))
+    timestamp = _finite_number(sample.get("timestamp"))
+    mocked = sample.get("mocked")
+    if (lat is None or lon is None or accuracy is None or timestamp is None
+            or not (0 <= timestamp <= 8.64e15) or (mocked is not None and not isinstance(mocked, bool))):
+        raise deny(422, "GPS_INVALID_SAMPLE")
+    sample_at = datetime.fromtimestamp(timestamp / 1000, timezone.utc)
     attempt, nonce = challenge.attendance_attempt
     return db_call("""select biometric_private.attendance_mvp_finish(
         %s::uuid, %s::uuid, %s::uuid, %s, %s::bytea, %s::bigint, %s,
         %s::double precision, %s::double precision, %s::double precision, %s::timestamptz, %s::boolean)""",
-        (actor, attempt, challenge.schedule, challenge.action, nonce, challenge.revision, report.get("reportedIpv4"),
-         sample["latitude"], sample["longitude"], sample["accuracy"], sample_at, sample.get("mocked")))[0]
+        (actor, attempt, challenge.schedule, challenge.action, nonce, challenge.revision, None,
+         lat, lon, accuracy, sample_at, mocked))[0]
 
 
 async def capture_bytes(request: Request) -> bytes:
@@ -196,7 +272,10 @@ def create_enrollment_app(models=None, *, identify=authenticate, state=read_stat
     @asynccontextmanager
     async def lifespan(_app):
         await run_in_threadpool(models.initialize)
-        yield
+        try:
+            yield
+        finally:
+            close_enrollment_clients()
 
     api = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
                   redirect_slashes=False)
@@ -276,12 +355,20 @@ def create_enrollment_app(models=None, *, identify=authenticate, state=read_stat
             raise deny(503, "verification_unavailable") from None
 
     async def liveness_context(request: Request, schedule: UUID, action: str):
-        actor, (current, revision) = await actor_state(request)
-        if action not in {"CHECK_IN", "CHECK_OUT"} or not await run_in_threadpool(
-            eligible_schedule, bearer(request), actor, schedule
-        ):
+        token = bearer(request)
+        actor = await run_in_threadpool(identify, token)
+        if action not in {"CHECK_IN", "CHECK_OUT"}:
             raise deny(403, "schedule_unavailable")
-        if current != "ACTIVE":
+        current, allowed = await asyncio.gather(
+            run_in_threadpool(state, actor),
+            run_in_threadpool(eligible_schedule, token, actor, schedule),
+        )
+        if current is None:
+            raise deny(403, "enrollment_forbidden")
+        if not allowed:
+            raise deny(403, "schedule_unavailable")
+        status_value, revision = current
+        if status_value != "ACTIVE":
             raise deny(409, "not_enrolled")
         return actor, revision
 
@@ -349,7 +436,11 @@ def create_enrollment_app(models=None, *, identify=authenticate, state=read_stat
             result = await run_in_threadpool(attendance_finish, bearer(request), actor, challenge, report)
             if result.get("outcome") != "ACCEPTED":
                 raise deny(409, result["reason_code"])
-            return {"outcome": "ACCEPTED", "ipv4_evidence_source": "CLIENT_REPORTED"}
+            return {
+                "outcome": "ACCEPTED",
+                "decided_at": result.get("decided_at"),
+                "ipv4_evidence_source": "NOT_REQUIRED",
+            }
         except ChallengeError as error:
             raise deny(error.status, error.code) from None
         except (ValueError, TimeoutError, ClientDisconnect):

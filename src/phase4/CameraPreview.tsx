@@ -19,7 +19,7 @@ export function discardCameraPicture(uri: string) {
 export const CameraPreview = forwardRef<PreviewHandle, PreviewProps>(function CameraPreview({ onReady, onError }, ref) {
   const camera = useRef<CameraView>(null);
   useImperativeHandle(ref, () => ({
-    take: async () => camera.current?.takePictureAsync({ quality: 0.65 }),
+    take: async () => camera.current?.takePictureAsync({ quality: 0.5, shutterSound: false }),
   }), []);
   return <CameraView ref={camera} facing="front" mirror={false} mode="picture" style={s.image}
     onCameraReady={onReady} onMountError={() => onError('unavailable')} />;

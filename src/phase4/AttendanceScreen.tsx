@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
@@ -84,60 +84,29 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
   const { width, height } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 850;
   const [submittedShift, setSubmittedShift] = useState<ShiftChoice>();
-  const flow = useAttendanceCapture(uid, submittedShift?.schedule?.id ?? selected?.schedule?.id, refresh);
+  const flow = useAttendanceCapture(uid, submittedShift?.schedule?.id ?? selected?.schedule?.id, refresh, selected?.branch);
   const [ready, setReady] = useState(false);
   const [dropdown, setDropdown] = useState(false);
-  const [information, setInformation] = useState(false);
   const [map, setMap] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [checkError, setCheckError] = useState('');
-  const pendingCheck = useRef<object | null>(null);
-  useFocusEffect(useCallback(() => {
-    setChecking(false);
-    return () => { pendingCheck.current = null; };
-  }, []));
   const checkout = action?.action === 'CHECK_OUT';
   const shiftName = selected?.schedule?.shift_name_snapshot ?? 'Phiên chấm công';
-  const close = () => { pendingCheck.current = null; flow.cancel(); closeAttendance(); };
+  const close = () => { flow.cancel(); closeAttendance(); };
   const branch = selected?.branch;
-  const busy = flow.busy || checking;
+  const busy = flow.busy;
   const enabled = !!action?.enabled && ready && !busy && !loading && flow.available;
 
-  async function confirm() {
-    if (!selected || !action || !enabled || pendingCheck.current) return;
-    const request = {};
-    pendingCheck.current = request;
+  function confirm() {
+    if (!selected || !action || !enabled) return;
     setDropdown(false);
-    setCheckError('');
-    setChecking(true);
-    try {
-      const fresh = await readCheckInScreen(uid, businessDate(), selected.id);
-      if (pendingCheck.current !== request) return;
-      const choice = fresh.choices.find(item => item.id === selected.id);
-      const current = choice && attendanceAction(choice, fresh.choices, fresh.scope, Date.now());
-      if (!choice || !current?.enabled || current.action !== action.action) {
-        setCheckError(current?.enabled ? 'Trạng thái ca đã thay đổi. Hãy kiểm tra và xác nhận lại.'
-          : current?.reason ?? 'Ca đã chọn không còn khả dụng.');
-        void refresh();
-        return;
-      }
-      setSubmittedShift(choice);
-      pin(choice.id);
-      void flow.start(current.action);
-    } catch {
-      if (pendingCheck.current === request) setCheckError('Không thể kiểm tra trạng thái ca. Vui lòng thử lại.');
-    } finally {
-      if (pendingCheck.current === request) {
-        pendingCheck.current = null;
-        setChecking(false);
-      }
-    }
+    setSubmittedShift(selected);
+    pin(selected.id);
+    void flow.start(action.action);
   }
 
   if (flow.receipt) {
     const out = flow.receipt.action === 'CHECK_OUT';
     const record = flow.receipt.session;
-    const time = out ? record?.checked_out_at : record?.checked_in_at;
+    const time = flow.receipt.recordedAt ?? (out ? record?.checked_out_at : record?.checked_in_at);
     return <ScrollView contentContainerStyle={s.successLayout}>
       <View style={s.successCard}>
         <Icon name="checkmark-circle" size={72} color={theme.colors.success} />
@@ -158,7 +127,7 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
 
   return <ScrollView contentContainerStyle={[s.page, desktop && s.desktopPage]} keyboardShouldPersistTaps="handled">
     <View style={[s.camera, desktop ? s.desktopCamera : { height: Math.max(280, height * 0.47) }]}>
-      {!map && <FaceCamera attendance={{ onReady: setReady, captureEnabled: !!flow.pose, overlay: <>
+      {!map && <FaceCamera attendance={{ onReady: setReady, captureEnabled: !!flow.pose, autoCapture: true, autoCaptureDelayMs: 250, overlay: <>
         <View pointerEvents="none" style={s.frameLayout}>
           <View style={s.frame}>
             <View style={[s.corner, s.topLeft]} /><View style={[s.corner, s.topRight]} />
@@ -166,7 +135,7 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
           </View>
         </View>
         <View pointerEvents="none" style={s.cameraGuide}>
-          {flow.pose && <Text style={s.step}>Bước {flow.pose.step}/{flow.pose.total}</Text>}
+          {flow.pose && flow.pose.total > 1 && <Text style={s.step}>Bước {flow.pose.step}/{flow.pose.total}</Text>}
           <Text accessibilityLiveRegion="polite" style={s.guideText}>
             {flow.pose?.instruction ?? (flow.progress || 'Đưa khuôn mặt vào giữa khung')}
           </Text>
@@ -197,7 +166,6 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
             style={[s.option, selected?.id === option.id && s.selectedOption]} onPress={() => {
               setDropdown(false);
               setSubmittedShift(undefined);
-              setCheckError('');
               flow.resetSelection();
               select(option.id);
             }}>
@@ -211,18 +179,8 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
       </View>
 
       <View style={s.info}>
-        <View style={s.detailsHeader}>
-          <Text style={s.fieldLabel}>Mạng và vị trí</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Giới hạn xác minh IP"
-            accessibilityState={{ expanded: information }} style={s.iconButton} onPress={() => setInformation(!information)}>
-            <Icon name="information-circle-outline" />
-          </Pressable>
-        </View>
-        <InfoRow icon="wifi-outline" label="Kết nối mạng" value={flow.connection} />
-        <InfoRow icon="globe-outline" label="Public IPv4" value={flow.ip || 'Chưa lấy được'} />
-        <InfoRow icon="shield-checkmark-outline" label="Xác minh IP" value={flow.ipStatus} />
+        <Text style={s.fieldLabel}>Vị trí chấm công</Text>
         <InfoRow icon="location-outline" label="Vị trí GPS" value={flow.gpsStatus} />
-        {information && <Text style={s.muted}>IP do thiết bị báo cáo (CLIENT_REPORTED). Kết quả khớp chỉ đối chiếu địa chỉ Internet và không xác nhận kết nối Wi-Fi vật lý tại chi nhánh.</Text>}
         {!!branch && Number.isFinite(branch.latitude) && Number.isFinite(branch.longitude) &&
           <Pressable accessibilityRole="button" disabled={busy} style={s.mapLink} onPress={() => setMap(true)}>
             <Icon name="map-outline" size={18} /><Text style={s.link}>Xem trên bản đồ</Text>
@@ -237,17 +195,16 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
             : options.length ? 'Chọn ca làm việc để tiếp tục.' : 'Chưa có ca làm cá nhân để chấm công.'}
         </Text>}
         {action && !action.enabled && <Text style={s.muted}>{action.reason}</Text>}
-        {action?.enabled && intendedAction && intendedAction !== action.action && !checkError &&
+        {action?.enabled && intendedAction && intendedAction !== action.action &&
           <Text style={s.muted}>Trạng thái ca đã thay đổi. Hãy kiểm tra thao tác hiện tại trước khi xác nhận.</Text>}
         {!flow.available && <Text style={s.error}>Dịch vụ chấm công chưa sẵn sàng.</Text>}
-        {!!checkError && <Text accessibilityRole="alert" style={s.error}>{checkError}</Text>}
         {!!flow.error && <Text accessibilityRole="alert" style={s.error}>{flow.error}</Text>}
         <Text accessibilityLiveRegion="polite" style={s.muted}>
-          {checking ? 'Đang kiểm tra trạng thái ca…' : flow.progress ? 'Vui lòng giữ màn hình mở.' : flow.pose ? 'Giữ nguyên tư thế rồi bấm chụp khung hình.'
-            : 'Khi đồng ý, bạn cho phép gửi ảnh khuôn mặt và thông tin vị trí để xác minh lần chấm công này.'}
+          {flow.progress ? 'Vui lòng giữ màn hình mở.' : flow.pose ? 'Giữ khuôn mặt trong khung — hệ thống đang tự động chụp và xác minh.'
+            : 'Khi đồng ý, bạn cho phép chụp ảnh khuôn mặt và kiểm tra vị trí GPS để xác minh lần chấm công này.'}
         </Text>
         <Pressable accessibilityRole="button" disabled={!enabled} style={[s.primary, !enabled && s.disabled]}
-          onPress={() => void confirm()}>
+          onPress={confirm}>
           <Text style={s.primaryText}>{selected?.session?.state === 'COMPLETED' ? 'Đã hoàn thành chấm công'
             : checkout ? 'Đồng ý và chấm công ra' : 'Đồng ý và chấm công vào'}</Text>
         </Pressable>

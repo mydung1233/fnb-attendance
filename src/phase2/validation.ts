@@ -35,3 +35,52 @@ export function validateBranchDraft(input: BranchDraft): string | null {
 export function canManageBranches(role: AppRole): boolean { return role === 'ADMIN'; }
 export function canCreateManagedAccount(role: AppRole): boolean { return role === 'ADMIN'; }
 export function canEditEmployeeBusinessData(role: AppRole): boolean { return role === 'ADMIN'; }
+
+export function canResetEmployeePassword(role: AppRole | undefined, targetRole: AppRole | undefined): boolean {
+  return role === 'ADMIN' && (targetRole === 'MANAGER' || targetRole === 'EMPLOYEE');
+}
+
+export function validateAdminResetPassword(newPassword: string, confirmPassword: string): string | null {
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return 'Mật khẩu mới phải có từ 8 đến 128 ký tự.';
+  }
+  if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+    return 'Mật khẩu mới phải gồm cả chữ cái và chữ số.';
+  }
+  if (newPassword !== confirmPassword) {
+    return 'Xác nhận mật khẩu mới không khớp.';
+  }
+  return null;
+}
+
+const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const LOWER = 'abcdefghijkmnopqrstuvwxyz';
+const DIGITS = '23456789';
+const ALL_TEMP_CHARS = UPPER + LOWER + DIGITS;
+
+function randomIndex(max: number): number {
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj?.getRandomValues) {
+    const buffer = new Uint32Array(1);
+    cryptoObj.getRandomValues(buffer);
+    return buffer[0] % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+export function generateTemporaryPassword(length = 10): string {
+  const targetLength = Math.max(8, length);
+  const chars = [
+    UPPER[randomIndex(UPPER.length)],
+    LOWER[randomIndex(LOWER.length)],
+    DIGITS[randomIndex(DIGITS.length)],
+  ];
+  while (chars.length < targetLength) {
+    chars.push(ALL_TEMP_CHARS[randomIndex(ALL_TEMP_CHARS.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}

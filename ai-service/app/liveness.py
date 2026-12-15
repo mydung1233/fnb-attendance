@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from .face_service import VerificationError
 
 TTL_SECONDS = 90
-FRAME_COUNT = 5
+FRAME_COUNT = 1
 MAX_FRAME_BYTES = 3 * 1024 * 1024
 
 
@@ -43,14 +43,13 @@ class ChallengeBook:
         self.recent_frames: dict[tuple[UUID, bytes], float] = {}
 
     def issue(self, actor: UUID, schedule: UUID, action: str, revision: int, attendance=False) -> Challenge:
-        first, second = secrets.choice((("LEFT", "RIGHT"), ("RIGHT", "LEFT")))
         with self.lock:
             now = self.clock()
             self.challenges = {uid: item for uid, item in self.challenges.items() if item.deadline > now}
             if actor not in self.challenges and len(self.challenges) >= 256:
                 raise ChallengeError(503, "liveness_busy")
             challenge = Challenge(secrets.token_urlsafe(24), schedule, action, revision,
-                                  ("STRAIGHT", first, "STRAIGHT", second, "STRAIGHT"), now + TTL_SECONDS,
+                                  ("STRAIGHT",), now + TTL_SECONDS,
                                   attendance_attempt=(uuid4(), secrets.token_bytes(32)) if attendance else None)
             self.challenges[actor] = challenge
             return challenge
