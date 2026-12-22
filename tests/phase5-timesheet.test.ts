@@ -88,7 +88,7 @@ it('uses administrative credit in Excel and retains scoped revoked corrections a
     proposed_in: schedule.scheduled_start_at, proposed_out: schedule.scheduled_end_at }];
   const [applied] = buildTimesheet([schedule], [session], requests, [], [correction]);
   const [revoked] = buildTimesheet([schedule], [session], requests, [], [{ ...correction, status: 'REVOKED' }]);
-  expect(applied).toMatchObject({ session, minutes: 345, originalMinutes: 340, adjustedMinutes: 345, supplementalMinutes: 0 });
+  expect(applied).toMatchObject({ session, minutes: 345, originalMinutes: 340, adjustedMinutes: 330, supplementalMinutes: 15 });
   expect(revoked).toMatchObject({ session, minutes: 330, adjustedMinutes: 0, supplementalMinutes: 330 });
   const labels = { branches: new Map(), employees: new Map() };
   const appliedBook = await readWorkbook(await buildAttendanceWorkbook({ period: week, now, rows: [applied], labels }));

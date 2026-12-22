@@ -41,7 +41,7 @@ test('keeps scoped employees without shifts and multiple same-day shifts with de
 test('maps overnight, missing, pending, overtime and approved supplemental blocks', () => {
   const [scheduled] = buildTimesheet([shift], [], []);
   expect(attendanceBlock(scheduled, start - 1)).toMatchObject({ state: 'upcoming', period: '22:00 – 06:00 (+1)' });
-  expect(attendanceBlock(scheduled, end)).toMatchObject({ state: 'missing', label: 'Thiếu Check-in' });
+  expect(attendanceBlock(scheduled, end)).toMatchObject({ state: 'missing', label: 'Thiếu Check-in và Check-out' });
   const [open] = buildTimesheet([shift], [session], []);
   expect(attendanceBlock(open, end)).toMatchObject({ state: 'working' });
   expect(attendanceBlock(open, Date.parse(session.checkout_deadline_at) + 1)).toMatchObject({ state: 'missing', label: 'Thiếu Check-out' });

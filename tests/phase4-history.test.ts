@@ -83,8 +83,8 @@ describe('attendance history read scope', () => {
     expect(mockFrom).toHaveBeenCalledTimes(1);
     expect(mockFrom).toHaveBeenCalledWith('attendance_sessions');
     expect(query.eq).toHaveBeenCalledWith('employee_id', 'employee-a');
-    expect(query.gte).toHaveBeenCalledWith('checked_in_at', '2026-12-01T00:00:00+07:00');
-    expect(query.lt).toHaveBeenCalledWith('checked_in_at', '2027-01-01T00:00:00+07:00');
+    expect(query.gte).toHaveBeenCalledWith('checked_in_at', '2026-11-30T00:00:00+07:00');
+    expect(query.lt).toHaveBeenCalledWith('checked_in_at', '2027-01-02T00:00:00+07:00');
     expect(mockRpc).not.toHaveBeenCalled();
   });
 
@@ -102,6 +102,17 @@ describe('attendance history read scope', () => {
     expect(directory.in).toHaveBeenCalledWith('user_id', ['employee-b', 'employee-a']);
     expect(result).toHaveLength(2);
     expect(result[0]).toMatchObject({ schedule: null, employeeName: 'Nhân viên · employee' });
+  });
+
+  it('uses the scheduled VN work date for punches on either side of New Year', async () => {
+    const query = sessionQuery([[
+      { ...overnight, checked_in_at: '2027-01-01T00:03:00+07:00', schedule: { ...overnight.schedule, work_date: '2026-12-31' } },
+      { ...open, checked_in_at: '2026-12-31T23:58:00+07:00', schedule: { ...overnight.schedule, work_date: '2027-01-01' } },
+    ]]);
+    const labels = { select: jest.fn().mockReturnThis(), in: jest.fn().mockResolvedValue({ data: [] }) };
+    mockFrom.mockImplementation((table: string) => table === 'attendance_sessions' ? query : labels);
+    const result = await listAttendanceHistory('2026-12', 'EMPLOYEE', 'employee-a');
+    expect(result.map(item => item.schedule_id)).toEqual(['schedule-a']);
   });
 
   it('propagates a database error instead of showing an empty month', async () => {

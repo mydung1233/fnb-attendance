@@ -1,5 +1,6 @@
 import type { AppRole } from '@/src/auth/rbac';
 import { supabase } from '@/src/lib/supabase';
+import { addDays, businessDate, businessMidnight } from '@/src/phase3/dates';
 import { attendanceMonthRange, type AttendanceRecord, type AttendanceRow } from './history';
 import { missedCheckout } from './checkout';
 
@@ -28,14 +29,19 @@ export async function listAttendanceHistory(month: string, role: AppRole, uid: s
   for (;;) {
     let query = supabase.from('attendance_sessions').select(
       'schedule_id,employee_id,branch_id,state,checked_in_at,checked_out_at,checkout_deadline_at,check_in_timing,check_out_timing,' +
-      'schedule:work_schedules(shift_name_snapshot,scheduled_start_at,scheduled_end_at,department_id_snapshot)',
-    ).gte('checked_in_at', start).lt('checked_in_at', end);
+      'schedule:work_schedules(work_date,shift_name_snapshot,scheduled_start_at,scheduled_end_at,department_id_snapshot)',
+    ).gte('checked_in_at', businessMidnight(addDays(start.slice(0,10), -1)))
+      .lt('checked_in_at', businessMidnight(addDays(end.slice(0,10), 1)));
     if (role === 'EMPLOYEE') query = query.eq('employee_id', uid);
     const { data, error } = await query.order('checked_in_at', { ascending: false })
       .order('schedule_id').range(offset, offset + PAGE_SIZE - 1).returns<AttendanceRow[]>();
     if (error) throw error;
     if (!data?.length) break;
-    for (const row of data) rows.set(row.schedule_id, row);
+    // The check-in window can cross a month boundary in either direction.
+    for (const row of data) {
+      const day = row.schedule?.work_date ?? businessDate(new Date(row.schedule?.scheduled_start_at ?? row.checked_in_at));
+      if (day.slice(0, 7) === month) rows.set(row.schedule_id, row);
+    }
     offset += data.length;
   }
 

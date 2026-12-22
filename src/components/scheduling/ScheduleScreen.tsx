@@ -1,6 +1,8 @@
+import { EmployeeAvatar } from '@/src/hrm/EmployeeAvatar';
+import { Icon } from '@/src/hrm/UI';
 import { useCallback, useState } from 'react';
 import { Link, router, useLocalSearchParams } from 'expo-router';
-import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { departmentFilters, listDepartments, matchesDepartment } from '@/src/phase2/departments';
 import type { Branch } from '@/src/phase2/types';
 import { addDays, businessDate, displayDay, formatInstant, isWorkDate, weekStart } from '@/src/phase3/dates';
@@ -18,7 +20,8 @@ import { Snapshot } from './Snapshot';
 import { Action, branchOption, Choices, Feedback, Field, SchedulingWorkspace } from './Workspace';
 import { CompactDays, DailyShiftCards } from './MobileSchedule';
 import { WeeklyShiftMatrix } from './WeeklyShiftMatrix';
-import { matrixWeb, weekly as w } from '@/src/styles/weeklySchedule.styles';
+import { matrixWeb, scheduleCss, weekly as w } from '@/src/styles/weeklySchedule.styles';
+import { AssignmentToast } from './AssignmentToast';
 import { AssignmentPanel } from '@/src/hrm/AssignmentScreen';
 import { IconAction, ScheduleHeader } from './ScheduleHeader';
 
@@ -27,7 +30,7 @@ const statusOptions = [
   { id: 'all', label: 'Tất cả' }, { id: 'SCHEDULED', label: 'Đã phân lịch' }, { id: 'CANCELLED', label: 'Đã hủy' },
 ];
 
-type CalendarEmployee = { id: string; label: string; days: Map<string, WorkSchedule[]> };
+type CalendarEmployee = { name?: string; code?: string; department?: string; id: string; label: string; days: Map<string, WorkSchedule[]> };
 
 function WeeklyCalendar({ days, selectedDate, employees, warnings, inspect, desktop }: {
   days: string[]; selectedDate: string; employees: CalendarEmployee[]; desktop: boolean;
@@ -38,20 +41,26 @@ function WeeklyCalendar({ days, selectedDate, employees, warnings, inspect, desk
       style={[s.schedule, row.status === 'CANCELLED' && s.cancelled]} key={row.id} onPress={() => inspect(row.id)}>
       <Snapshot row={row} warning={warnings.get(row.id)} />
     </Pressable>);
-  if (desktop) return <ScrollView horizontal style={s.table}>
-    <View accessibilityLabel="Lịch làm việc theo tuần">
-      <View style={s.tableRow}>
-        <View style={[s.cell, s.nameCell, s.head]}><Text style={s.strong}>Nhân viên</Text></View>
-        {days.map((day, index) => <View style={[s.cell, s.head]} key={day}>
-          <Text style={s.strong}>{weekdays[index]} · {displayDay(day)}</Text>
+  const today = businessDate();
+  if (desktop) return <div style={matrixWeb.viewport}>
+    <View accessibilityLabel="Lịch làm việc theo tuần" style={{ minWidth: 972 }}>
+      <div style={matrixWeb.header}><View style={w.headerRow}>
+        <div style={matrixWeb.stickyLabel}><View style={[w.labelCell, w.dayHeader]}><Text style={s.strong}>Nhân viên</Text></View></div>
+        {days.map((day, index) => <View style={[w.cell, w.dayHeader, day === today && w.today]} key={day}>
+          <Text style={[w.dayName, day === today && w.currentText]}>{weekdays[index]} · {displayDay(day)}</Text>{day === today && <Text style={w.currentText}>Hôm nay</Text>}
         </View>)}
-      </View>
-      {employees.map((employee) => <View key={employee.id} style={s.tableRow}>
-        <View style={[s.cell, s.nameCell]}><Text style={s.strong}>{employee.label}</Text></View>
-        {days.map((day) => <View key={day} style={s.cell}>{cards(employee.days.get(day))}</View>)}
+      </View></div>
+      {employees.map((employee) => <View key={employee.id} style={w.matrixRow}>
+        <div style={matrixWeb.stickyLabel}><View style={w.labelCell}>
+          <EmployeeAvatar name={employee.name || employee.label} userId={employee.id} />
+          <Text style={w.groupTitle}>{employee.name || employee.label}</Text>
+          {!!employee.name && <Text style={s.muted}>{employee.code}</Text>}
+          {!!employee.department && <Text style={s.muted}>{employee.department}</Text>}
+        </View></div>
+        {days.map((day) => <View key={day} style={[w.cell, day === today && w.today]}>{cards(employee.days.get(day))}</View>)}
       </View>)}
     </View>
-  </ScrollView>;
+  </div>;
 
   const daily = employees.filter((employee) => employee.days.has(selectedDate));
   return <>
@@ -164,7 +173,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
     if (!employeeDays.has(user_id)) employeeDays.set(user_id, new Map());
   }
   const employees: CalendarEmployee[] = [...employeeDays]
-    .map(([id, days]) => ({ id, label: employeeLabel(id), days }))
+    .map(([id, days]) => ({ id, label: employeeLabel(id), name: directory.get(id)?.full_name ?? undefined, code: directory.get(id)?.employee_code, department: directory.get(id)?.department_name ?? undefined, days }))
     .filter((item) => {
       const person = directory.get(item.id);
       return item.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
@@ -178,12 +187,12 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
   const canCreate = branch.is_active && !loading && !!current && !mutation.pending;
   const employeeIds = new Set(employees.map(employee => employee.id));
   const employeeFilters = <>
-    <Choices anchored label="Bộ phận" selected={[department]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
-    <Choices anchored label="Loại hình làm việc" selected={[employment]} onSelect={setEmployment} options={[
-      { id: '', label: 'Tất cả' }, { id: 'FULL_TIME', label: 'Toàn thời gian' }, { id: 'PART_TIME', label: 'Bán thời gian' },
+    <Choices anchored compact={desktop} label="Bộ phận" selected={[department]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
+    <Choices anchored compact={desktop} label="Loại hình làm việc" selected={[employment]} onSelect={setEmployment} options={[
+      { id: '', label: desktop ? 'Loại hình: Tất cả' : 'Tất cả' }, { id: 'FULL_TIME', label: 'Toàn thời gian' }, { id: 'PART_TIME', label: 'Bán thời gian' },
     ]} />
-    <Choices anchored label="Vai trò" selected={[employeeRole]} onSelect={setEmployeeRole} options={[
-      { id: '', label: 'Tất cả' }, { id: 'EMPLOYEE', label: 'Nhân viên' }, { id: 'MANAGER', label: 'Quản lý' },
+    <Choices anchored compact={desktop} label="Vai trò" selected={[employeeRole]} onSelect={setEmployeeRole} options={[
+      { id: '', label: desktop ? 'Vai trò: Tất cả' : 'Tất cả' }, { id: 'EMPLOYEE', label: 'Nhân viên' }, { id: 'MANAGER', label: 'Quản lý' },
     ]} />
   </>;
   const reload = () => { void refresh(); void reloadScope(); void departments.refresh(); };
@@ -231,7 +240,11 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
       && (!employment || person?.employment_type === employment) && (!employeeRole || person?.role === employeeRole);
   }) ?? [];
 
+  const branchControl = isAdmin
+    ? <Choices anchored compact={!panel} label="Chi nhánh" options={branches.map(branchOption)} selected={[branchId]} onSelect={selectBranch} />
+    : <Text style={s.subtitle}>{branch.name}</Text>;
   return <>
+    {desktop && !!panel && <View style={w.panelScope}>{branchControl}</View>}
     {!desktop && <ScheduleHeader title="Lịch làm việc" disabled={mutation.pending} onBack={panel ? () => open() : undefined}>
       {!panel && <IconAction label="Phân lịch hàng loạt" glyph="⊞" disabled={!canCreate} onPress={() => open({ kind: 'bulk' })} />}
     </ScheduleHeader>}
@@ -274,6 +287,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
         {employeeFilters}
         <Link href="./shifts" style={s.accent}>Quản lý ca làm</Link>
       </View>}
+      {current && !current.rows.length && !supplemental.length && <Text style={s.muted}>Chưa có lịch làm việc trong tuần này.</Text>}
       {current && (mode === 'shift' ?
         <DailyShiftCards groups={groupDailyShifts(current.rows, current.templates, branchId, date)} date={date}
           now={now} canAssign={canCreate} status={status} searching={!!(search.trim() || employment || employeeRole || department)}
@@ -282,33 +296,58 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
         <WeeklyCalendar desktop={false} days={days} selectedDate={date} employees={employees} warnings={warnings}
           inspect={(id) => open({ kind: 'detail', id })} />)}
     </> : <>
-      <View style={s.card}>
-        <Text style={s.subtitle}>{displayDay(monday)} – {displayDay(sunday)} / {sunday.slice(0, 4)}</Text>
-        <View style={s.row}>
-          <Action onPress={() => setDate(addDays(date, -7))}>Tuần trước</Action>
-          <Action onPress={() => setDate(businessDate())}>Tuần này</Action>
-          <Action onPress={() => setDate(addDays(date, 7))}>Tuần sau</Action>
-          <input type="date" aria-label="Chọn ngày trong tuần" style={matrixWeb.dateInput} value={date}
-            onChange={event => { if (isWorkDate(event.currentTarget.value)) setDate(event.currentTarget.value); }} />
-          <Action disabled={loading || mutation.pending} onPress={reload}>Làm mới</Action>
+      <View style={w.pageHeading}>
+        <View style={{ gap: 4 }}>
+          <Text accessibilityRole="header" style={w.pageTitle}>Lịch làm việc</Text>
+          <Text style={w.description}>Quản lý và phân công ca làm việc theo tuần</Text>
         </View>
-
+        <View style={s.row}>
+          <button type="button" className="plan-button" disabled={!branch.is_active || loading || !current}
+            onClick={() => open({ kind: 'bulk' })}>Phân lịch hàng loạt</button>
+          <button type="button" className="plan-button primary" aria-label="Phân lịch" disabled={!branch.is_active || loading || !current}
+            onClick={() => open({ kind: 'single' })}><Icon name="add" color="white" size={19} />Phân lịch</button>
+        </View>
       </View>
-      <View style={s.row}>
-        <Action kind="primary" disabled={!branch.is_active || loading || !current} onPress={() => open({ kind: 'single' })}>Phân lịch</Action>
-        <Action disabled={!branch.is_active || loading || !current} onPress={() => open({ kind: 'bulk' })}>Phân lịch hàng loạt</Action>
-      </View>
-      <View style={s.row}>
-        <Action kind={mode === 'shift' ? 'primary' : 'secondary'} onPress={() => setMode('shift')}>Theo ca</Action>
-        <Action kind={mode === 'employee' ? 'primary' : 'secondary'} onPress={() => setMode('employee')}>Theo nhân viên</Action>
-      </View>
-      <View style={w.toolbar}>
-        <View style={w.filter}><Field label="Tìm theo tên hoặc mã nhân viên" value={search} onChange={setSearch} /></View>
-        <Choices anchored label="Trạng thái lịch" selected={[status]} onSelect={setStatus} options={statusOptions} />
-        {employeeFilters}
-      </View>
+      <style>{scheduleCss}</style>
+      <div className="plan-tools">
+        <div className="plan-nav">
+          <div className="plan-branch">{branchControl}</div>
+          <div className="plan-week">
+            <button type="button" className="plan-button square" aria-label="Tuần trước" title="Tuần trước"
+              onClick={() => setDate(addDays(date, -7))}><Icon name="chevron-back" size={18} /></button>
+            <strong>{monday.slice(0, 4) !== sunday.slice(0, 4) ? displayDay(monday) + '/' + monday.slice(0, 4)
+              : monday.slice(0, 7) === sunday.slice(0, 7) ? monday.slice(8) : displayDay(monday)} – {displayDay(sunday)}/{sunday.slice(0, 4)}</strong>
+            <button type="button" className="plan-button square" aria-label="Tuần sau" title="Tuần sau"
+              onClick={() => setDate(addDays(date, 7))}><Icon name="chevron-forward" size={18} /></button>
+            <button type="button" className="plan-button" onClick={() => setDate(businessDate())}>Tuần này</button>
+            <label className="plan-picker" title="Chọn ngày trong tuần">
+              <Icon name="calendar-outline" size={19} />
+              <input type="date" aria-label="Chọn ngày trong tuần" value={date}
+                onClick={event => event.currentTarget.showPicker?.()}
+                onChange={event => { if (isWorkDate(event.currentTarget.value)) setDate(event.currentTarget.value); }} />
+            </label>
+          </div>
+          <div className="plan-actions">
+            <button type="button" aria-label="Làm mới" title="Làm mới" className="plan-button square"
+              disabled={loading || mutation.pending} onClick={reload}><Icon name="refresh" size={21} /></button>
+            <div className="plan-modes" role="group" aria-label="Chế độ xem lịch">
+              <button type="button" aria-pressed={mode === 'shift'} onClick={() => setMode('shift')}>Theo ca</button>
+              <button type="button" aria-pressed={mode === 'employee'} onClick={() => setMode('employee')}>Theo nhân viên</button>
+            </div>
+          </div>
+        </div>
+        <div className="plan-filters">
+          <label className="plan-search"><Icon name="search-outline" size={18} />
+            <input type="search" aria-label="Tìm theo tên hoặc mã nhân viên" placeholder="Tìm tên hoặc mã nhân viên"
+              value={search} onChange={event => setSearch(event.currentTarget.value)} />
+          </label>
+          <Choices anchored compact label="Trạng thái lịch" selected={[status]} onSelect={setStatus}
+            options={statusOptions.map(option => option.id === 'all' ? { ...option, label: 'Trạng thái: Tất cả' } : option)} />
+          {employeeFilters}
+        </div>
+      </div>
       {current && <>
-        {!supplemental.length && !rows.some(row => employeeIds.has(row.employee_id)) && <Text style={s.muted}>Chưa có lịch phù hợp trong tuần.</Text>}
+        {!supplemental.length && !rows.some(row => employeeIds.has(row.employee_id)) && <Text style={s.muted}>{!current.rows.length && status === 'all' ? 'Chưa có lịch làm việc trong tuần này.' : 'Chưa có lịch phù hợp trong tuần.'}</Text>}
         {mode === 'shift' ? <WeeklyShiftMatrix days={days} today={businessDate(new Date(now))}
           shifts={current.templates} schedules={rows.filter(row => employeeIds.has(row.employee_id))}
           employeeLabel={employeeLabel} canCreate={canCreate} now={now} inspect={id => open({ kind: 'detail', id })}
@@ -328,13 +367,13 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
 
 function ScheduleWeekPage({ initialDate, initialBranch }: { initialDate: string; initialBranch?: string }) {
   const { width } = useWindowDimensions();
-  const desktop = Platform.OS === 'web' && width >= 980;
+  const desktop = Platform.OS === 'web' && width >= 768;
   const [date, setDate] = useState(initialDate);
   const [result, setResult] = useState<{ message: string; branch: string; warning?: string }>();
   return <SchedulingWorkspace title="Lịch làm việc" compact={!desktop} initialBranch={initialBranch}>
     {(scope) => <>
       {result?.branch === scope.branch.id && <>
-        <Feedback success={result.message} />
+        {result.message === 'Đã cập nhật phân lịch.' ? <AssignmentToast result={result} /> : <Feedback success={result.message} />}
         {!!result.warning && <Text accessibilityRole="alert" style={s.warning}>{result.warning}</Text>}
       </>}
       <WeekWorkspace key={scope.branch.id} {...scope} desktop={desktop} date={date} setDate={(day) => { setResult(undefined); setDate(day); }}

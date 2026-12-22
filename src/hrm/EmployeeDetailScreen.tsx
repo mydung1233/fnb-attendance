@@ -1,207 +1,351 @@
+import { EmployeeAvatar } from '@/src/hrm/EmployeeAvatar';
+import { ui, useContentWidth } from './DashboardUI';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Action, Choices, Feedback } from '@/src/components/scheduling/Workspace';
+import { FilterPopover } from '@/src/components/scheduling/FilterPopover';
+import { SuccessToast } from '@/src/components/scheduling/AssignmentToast';
 import { departmentOptions, listDepartments } from '@/src/phase2/departments';
 import { useFocusedScheduleData } from '@/src/phase3/hooks';
+import { formatCalendarDate, isWorkDate } from '@/src/phase3/dates';
 import { ProtectedScreen } from '@/src/phase2/access';
 import { assignEmployeeToBranch, adminResetEmployeePassword, listBranches, listEmployees, updateEmployee } from '@/src/phase2/service';
 import { canResetEmployeePassword, generateTemporaryPassword, validateAdminResetPassword } from '@/src/phase2/validation';
 import type { Branch, EmployeeDirectoryRow } from '@/src/phase2/types';
 import { useSession } from '@/src/auth/SessionProvider';
 import { employeeStyles as styles } from '@/src/styles/employees/employeeShared.styles';
+import { directory as d } from '@/src/styles/employees/directory.styles';
 import { theme } from '@/src/styles/theme';
+import { Icon } from './UI';
+import { EmployeeAction, EmploymentStatus } from './EmployeeUI';
+import { roleNames } from './taskNavigation';
+
+const titles = {
+  basic: 'Thông tin cá nhân', contact: 'Thông tin liên hệ', job: 'Thông tin công việc',
+  transfer: 'Điều chuyển chi nhánh', password: 'Đặt lại mật khẩu',
+};
+type Editor = keyof typeof titles;
+const employment = { FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' };
+
+function Section({ title, rows, update, wide, transfer }: {
+  title: string; rows: [string, string | null | undefined][]; update?: () => void; wide: boolean; transfer?: () => void;
+}) {
+  return <View style={[d.card, wide ? d.fill : d.mobileCard]}>
+    <View style={[d.between, d.cardTop]}>
+      <Text accessibilityRole="header" style={d.cardHeading}>{title}</Text>
+      {update && <Pressable accessibilityRole="button" accessibilityLabel={'Cập nhật ' + title.toLocaleLowerCase('vi')} style={d.editAction} hitSlop={6} onPress={update}>
+        <Text style={d.link}>Cập nhật</Text>
+      </Pressable>}
+    </View>
+    {rows.map(([label, value]) => <View key={label} style={[d.field, d.profileField, !wide && d.mobileField]}>
+      <Text style={wide ? d.fieldLabel : d.mobileLabel}>{label}</Text>
+      <Text selectable style={[ui.body, d.fill, !wide && d.mobileValue]}>{value || '—'}</Text>
+    </View>)}
+    {transfer && <Pressable accessibilityRole="button" accessibilityLabel="Điều chuyển" onPress={transfer} style={d.mobileAction}>
+      <Icon name="swap-horizontal-outline" size={18} />
+      <Text style={d.link}>Điều chuyển</Text>
+    </Pressable>}
+  </View>;
+}
 
 export default function EmployeeDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <ProtectedScreen roles={['ADMIN', 'MANAGER', 'EMPLOYEE']}>
+    <Profile key={id} id={id} />
+  </ProtectedScreen>;
+}
+
+function Profile({ id }: { id: string }) {
+  const width = useContentWidth();
+  const wide = Platform.OS === 'web' && width >= 760;
+  const { profile } = useSession();
+  const admin = profile?.role === 'ADMIN';
   const [employee, setEmployee] = useState<EmployeeDirectoryRow | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<EmployeeDirectoryRow>();
+  const [editor, setEditor] = useState<Editor>();
+  const [loadError, setLoadError] = useState('');
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [branchError, setBranchError] = useState('');
   const [branchTarget, setBranchTarget] = useState<Branch>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState('');
-  const [resetSuccess, setResetSuccess] = useState('');
   const departments = useFocusedScheduleData(listDepartments);
-  const { profile } = useSession();
+  const canReset = canResetEmployeePassword(profile?.role, employee?.role);
   const load = useCallback(async () => {
+    try {
+      const result = await listEmployees({ userId: id });
+      if (result.error) { setLoadError(result.error.message); return; }
+      const next = result.data?.[0] ?? null;
+      setEmployee(next);
+      setLoadError(next ? '' : 'Không tìm thấy nhân viên.');
+    } catch { setLoadError('Không thể tải hồ sơ nhân viên.'); }
+  }, [id]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+  useEffect(() => {
+    if (admin) void listBranches().then(result => {
+      setBranches((result.data ?? []) as Branch[]);
+      setBranchError(result.error?.message ?? '');
+    }).catch(() => setBranchError('Không thể tải danh sách chi nhánh.'));
+  }, [admin]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 3200);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function close() {
+    setEditor(undefined);
+    setBranchTarget(undefined);
+    setDraft(undefined);
     setNewPassword('');
     setConfirmPassword('');
     setShowPassword(false);
-    setResetError('');
-    setResetSuccess('');
-    const result = await listEmployees({ userId: id });
-    if (result.error) {
-      setLoadError(result.error.message);
-      return;
-    }
-    const nextEmployee = result.data?.[0] ?? null;
-    setLoadError(nextEmployee ? null : 'Không tìm thấy nhân viên.');
-    setEmployee(nextEmployee);
-  }, [id]);
-  // The effect synchronizes the screen with the remote employee query.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (profile?.role === 'ADMIN') void listBranches().then((result) => setBranches((result.data ?? []) as Branch[])); }, [profile?.role]);
-  const assign = async () => {
-    if (!employee || !branchTarget || saving) return;
+    setError('');
+  }
+  function open(kind: Editor) {
+    if (!admin || !employee || (kind === 'password' && !canReset)) return;
+    setDraft(employee);
+    setNotice('');
+    setEditor(kind);
+  }
+  const edit = (kind: Editor) => admin ? () => open(kind) : undefined;
+  const update = (patch: Partial<EmployeeDirectoryRow>) => {
+    if (draft) setDraft({ ...draft, ...patch });
+    setError('');
+  };
+  const generate = () => {
+    const value = generateTemporaryPassword();
+    setNewPassword(value);
+    setConfirmPassword(value);
+    setShowPassword(false);
+    setError('');
+  };
+  async function save() {
+    if (!admin || !editor || !employee || !draft || saving) return;
+    setError('');
     setSaving(true);
-    setSaveError('');
-    setSaved(false);
     try {
-      const result = await assignEmployeeToBranch(employee.user_id, branchTarget.id);
-      if (result.error) {
-        setSaveError(result.error.message);
-        return;
+      if (editor === 'password') {
+        if (!canReset) return;
+        const validation = validateAdminResetPassword(newPassword, confirmPassword);
+        if (validation) { setError(validation); return; }
+        const result = await adminResetEmployeePassword(employee.user_id, newPassword);
+        if (result.error) { setError(result.error.message); return; }
+        setNotice('Đã đặt lại mật khẩu.');
+      } else if (editor === 'transfer') {
+        if (!branchTarget) return;
+        const result = await assignEmployeeToBranch(employee.user_id, branchTarget.id);
+        if (result.error) { setError(result.error.message); return; }
+        setEmployee({ ...employee, branch_id: branchTarget.id, branch_name: branchTarget.name, branch_code: branchTarget.branch_code });
+        setNotice('Đã điều chuyển chi nhánh.');
+      } else {
+        if (editor === 'job' && !isWorkDate(draft.start_date)) {
+          setError('Nhập ngày hợp lệ theo định dạng YYYY-MM-DD.');
+          return;
+        }
+        const result = await updateEmployee(employee.user_id, {
+          full_name: draft.full_name ?? '', phone: draft.phone, employment_type: draft.employment_type,
+          start_date: draft.start_date, is_active: draft.is_active, department_id: draft.department_id ?? null,
+        });
+        if (result.error) {
+          const message = result.error.message;
+          setError(message === 'DEPARTMENT_INACTIVE' ? 'Bộ phận đã ngừng hoạt động hoặc không tồn tại.'
+            : message === 'Invalid phone' ? 'Số điện thoại phải có từ 7 đến 32 ký tự.'
+            : message.startsWith('Full name is required') ? 'Họ tên phải có từ 1 đến 120 ký tự.' : message);
+          return;
+        }
+        setEmployee(draft);
+        setNotice('Đã lưu thay đổi.');
+        await load();
       }
-      setEmployee(current => current && { ...current, branch_id: branchTarget.id, branch_name: branchTarget.name, branch_code: branchTarget.branch_code });
-      setBranchTarget(undefined);
-      setSaved(true);
-    } finally {
-      setSaving(false);
-    }
-  };
-  const save = async () => {
-    if (!employee || saving) return;
-    setSaveError('');
-    setSaved(false);
-    setSaving(true);
-    const result = await updateEmployee(employee.user_id, {
-      full_name: employee.full_name ?? '',
-      phone: employee.phone,
-      employment_type: employee.employment_type,
-      start_date: employee.start_date,
-      is_active: employee.is_active,
-      department_id: employee.department_id ?? null,
-    });
-    setSaving(false);
-    if (result.error) {
-      setSaveError(result.error.message === 'DEPARTMENT_INACTIVE'
-        ? 'Bộ phận đã ngừng hoạt động hoặc không tồn tại.' : result.error.message);
-    } else {
-      setSaved(true);
-      void load();
-    }
-  };
-  const handleGeneratePassword = () => {
-    const generated = generateTemporaryPassword();
-    setNewPassword(generated);
-    setConfirmPassword(generated);
-    setShowPassword(true);
-    setResetError('');
-    setResetSuccess('');
-  };
-  const handleResetPassword = async () => {
-    if (!employee || resetting) return;
-    setResetError('');
-    setResetSuccess('');
-    const validationError = validateAdminResetPassword(newPassword, confirmPassword);
-    if (validationError) {
-      setResetError(validationError);
-      return;
-    }
-    setResetting(true);
-    try {
-      const result = await adminResetEmployeePassword(employee.user_id, newPassword);
-      if (result.error) {
-        setResetError(result.error.message);
-        return;
-      }
-      setNewPassword('');
-      setConfirmPassword('');
-      setShowPassword(false);
-      setResetSuccess('Đã đặt lại mật khẩu mới cho tài khoản này.');
-    } finally {
-      setResetting(false);
-    }
-  };
-  return <ProtectedScreen roles={['ADMIN', 'MANAGER', 'EMPLOYEE']}><ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-    {!employee ? <View style={styles.empty}>{loadError ? <Text style={styles.error}>{loadError}</Text> : <><ActivityIndicator color={theme.colors.action} /><Text style={styles.emptyText}>Đang tải hồ sơ...</Text></>}</View> : <>
-      <Text style={styles.title}>{employee.full_name || employee.email}</Text>
-      <Text style={styles.subtitle}>Email: {employee.email}</Text>
-      <View style={styles.card}><Text style={styles.detailText}>Mã nhân viên: {employee.employee_code}</Text><Text style={styles.detailText}>Vai trò: {employee.role}</Text><Text style={styles.detailText}>Loại hình: {employee.employment_type}</Text><Text style={styles.detailText}>Chi nhánh: {employee.branch_name ?? 'Chưa phân công'}</Text><Text style={styles.detailText}>Bộ phận: {employee.department_name ?? 'Chưa phân bộ phận'}</Text><Text style={employee.is_active ? styles.activeText : styles.inactiveText}>{employee.is_active ? 'ĐANG HOẠT ĐỘNG' : 'ĐÃ NGỪNG'}</Text></View>
-      {profile?.role === 'ADMIN' && <>
-        <Text style={styles.label}>Họ tên</Text>
-        <TextInput style={styles.input} value={employee.full_name ?? ''} onChangeText={(full_name) => setEmployee({ ...employee, full_name })} />
-        <Text style={styles.label}>Điện thoại</Text>
-        <TextInput style={styles.input} value={employee.phone ?? ''} onChangeText={(phone) => setEmployee({ ...employee, phone: phone || null })} keyboardType="phone-pad" />
-        <Text style={styles.label}>Ngày bắt đầu (YYYY-MM-DD)</Text>
-        <TextInput style={styles.input} value={employee.start_date} onChangeText={(start_date) => setEmployee({ ...employee, start_date })} autoCapitalize="none" />
-        <Pressable accessibilityRole="button" style={styles.optionButton} onPress={() => setEmployee({ ...employee, employment_type: employee.employment_type === 'FULL_TIME' ? 'PART_TIME' : 'FULL_TIME' })}><Text style={styles.optionText}>Loại hình: {employee.employment_type}</Text></Pressable>
-        <Choices label="Bộ phận" selected={[employee.department_id ?? '']}
-          onSelect={department_id => setEmployee({ ...employee, department_id: department_id || null,
-            department_name: departments.data?.find(item => item.id === department_id)?.name ?? null })}
-          options={[{ id: '', label: 'Chưa phân bộ phận' }, ...departmentOptions((departments.data ?? [])
-            .filter(item => item.is_active || item.id === employee.department_id))]} />
-        {!!departments.error && <Text style={styles.error}>{departments.error}</Text>}
-        <View style={styles.switchRow}><Text style={styles.detailText}>{employee.is_active ? 'Đang hoạt động' : 'Đã ngừng hoạt động'}</Text>
-        <Switch accessibilityLabel="Trạng thái làm việc" value={employee.is_active} disabled={saving}
-          onValueChange={is_active => setEmployee({ ...employee, is_active })} />
-        </View>
-        {!employee.is_active && <Text style={styles.detailText}>Lưu để ngừng hoạt động nhân viên. Không xóa dữ liệu nhân viên.</Text>}
-        <Pressable accessibilityRole="button" style={[styles.primaryButton, saving && styles.primaryButtonDisabled]} disabled={saving} onPress={() => void save()}><Text style={styles.primaryButtonText}>{saving ? 'Đang lưu...' : 'Lưu thông tin nhân viên'}</Text></Pressable>
-        <Feedback error={saveError} success={saved ? 'Đã lưu thay đổi.' : undefined} />
-        {canResetEmployeePassword(profile?.role, employee.role) && <>
-          <Text style={styles.sectionTitle}>Đặt lại mật khẩu</Text>
-          <View style={styles.card}>
-            <Text style={styles.detailText}>
-              Dùng khi nhân viên quên mật khẩu. Mật khẩu mới phải từ 8 ký tự, gồm cả chữ cái và chữ số.
-            </Text>
-            <Text style={styles.label}>Mật khẩu mới</Text>
-            <TextInput
-              style={styles.input}
-              value={newPassword}
-              onChangeText={(value) => { setNewPassword(value); setResetError(''); setResetSuccess(''); }}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!resetting}
-              placeholder="Nhập mật khẩu mới"
-            />
-            <Text style={styles.label}>Xác nhận mật khẩu mới</Text>
-            <TextInput
-              style={styles.input}
-              value={confirmPassword}
-              onChangeText={(value) => { setConfirmPassword(value); setResetError(''); setResetSuccess(''); }}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!resetting}
-              placeholder="Nhập lại mật khẩu mới"
-            />
-            <View style={[styles.choiceRow, { flexWrap: 'wrap', marginTop: 12 }]}>
-              <Action disabled={resetting} onPress={() => setShowPassword(value => !value)}>
-                {showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-              </Action>
-              <Action disabled={resetting} onPress={handleGeneratePassword}>Tạo mật khẩu ngẫu nhiên</Action>
+      close();
+    } catch { setError('Không thể lưu thay đổi. Vui lòng thử lại.'); }
+    finally { setSaving(false); }
+  }
+
+  const back = <EmployeeAction label="Quay lại" icon="arrow-back"
+    onPress={() => router.canGoBack() ? router.back() : router.navigate('/dashboard')} />;
+  if (!employee) return <SafeAreaView style={d.screen}>
+    {back}
+    <View style={styles.empty}>
+      {loadError ? <Feedback error={loadError} /> : <ActivityIndicator color={theme.colors.action} accessibilityLabel="Đang tải hồ sơ" />}
+    </View>
+  </SafeAreaView>;
+  const name = employee.full_name || employee.email;
+  const role = roleNames[employee.role];
+  const branch = [employee.branch_name, employee.branch_code].filter(Boolean).join(' · ');
+  const options: Editor[] = canReset ? ['basic', 'contact', 'job', 'password'] : ['basic', 'contact', 'job'];
+  const actions = <View style={d.row}>
+    {wide && admin && <Action onPress={() => open('transfer')}>Điều chuyển</Action>}
+    <FilterPopover label="Thao tác khác" caption="•••" minWidth={235}>
+      {dismiss => <View style={d.options}>
+        {admin && options.map(kind => <Pressable key={kind} accessibilityRole="button" style={[d.option, !wide && d.editAction]}
+          onPress={() => { dismiss(); open(kind); }}><Text style={ui.body}>{titles[kind]}</Text></Pressable>)}
+        <Pressable accessibilityRole="button" style={[d.option, !wide && d.editAction]} onPress={() => { dismiss(); router.navigate('/dashboard'); }}>
+          <Text style={ui.body}>Về tổng quan</Text>
+        </Pressable>
+      </View>}
+    </FilterPopover>
+  </View>;
+  const failure = !!error && <Text accessibilityRole="alert" style={styles.fieldError}>{error}</Text>;
+  const passwordError = editor === 'password' && !!error && !!validateAdminResetPassword(newPassword, newPassword);
+  return <SafeAreaView style={d.screen}>
+    {!wide && <View style={d.mobileHeader}>
+      {back}
+      <Text accessibilityRole="header" style={d.mobileTitle}>Chi tiết nhân viên</Text>
+      {actions}
+    </View>}
+    <ScrollView contentContainerStyle={[d.page, wide ? d.desktop : d.mobilePage, d.profilePage]} keyboardShouldPersistTaps="handled">
+      <View style={[d.profileHeader, wide && d.between]}>
+        <View style={[d.row, wide && d.fill]}>
+          {wide && back}
+          <EmployeeAvatar name={name} userId={employee.user_id} size={wide ? 64 : 54} />
+          <View style={[d.fill, { gap: 5 }]}>
+            <Text accessibilityRole="header" style={wide ? d.title : d.mobileName}>{name}</Text>
+            <View style={d.wrap}>
+              <Text style={[d.meta, { flexShrink: 1 }]}>{employee.employee_code} · {role}</Text>
+              <EmploymentStatus active={employee.is_active} />
             </View>
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.primaryButton, resetting && styles.primaryButtonDisabled]}
-              disabled={resetting}
-              onPress={() => void handleResetPassword()}
-            >
-              <Text style={styles.primaryButtonText}>{resetting ? 'Đang cập nhật mật khẩu...' : 'Đặt lại mật khẩu'}</Text>
-            </Pressable>
-            <Feedback error={resetError} success={resetSuccess || undefined} />
           </View>
-        </>}
-        <Text style={styles.sectionTitle}>Điều chuyển chi nhánh</Text>
-        {branches.filter(branch => branch.is_active || branch.id === employee.branch_id).map(branch => <Pressable accessibilityRole="button" key={branch.id}
-          accessibilityState={{ selected: employee.branch_id === branch.id }} disabled={saving || employee.branch_id === branch.id}
-          style={[styles.optionButton, employee.branch_id === branch.id && styles.optionButtonActive]}
-          onPress={() => setBranchTarget(branch)}><Text style={styles.optionText}>{branch.branch_code} — {branch.name}</Text></Pressable>)}
-        {branchTarget && <View style={styles.card}>
-          <Text style={styles.detailText}>Chuyển đến {branchTarget.name}?</Text>
-          <Action kind="primary" disabled={saving} onPress={() => void assign()}>Xác nhận điều chuyển</Action>
-          <Action disabled={saving} onPress={() => setBranchTarget(undefined)}>Hủy</Action>
-        </View>}
-      </>}
-    </>}
-  </ScrollView></ProtectedScreen>;
+        </View>
+        {wide && actions}
+      </View>
+      <Feedback error={loadError} />
+      <View style={wide ? d.profileColumns : d.stack}>
+        <Section wide={wide} title={titles.basic} update={edit('basic')} rows={[
+          ['Họ tên', employee.full_name], ['Mã nhân viên', employee.employee_code],
+          ['Email', employee.email], ['Số điện thoại', employee.phone],
+        ]} />
+        <Section wide={wide} title={titles.job} update={edit('job')} transfer={wide ? undefined : edit('transfer')} rows={[
+          ['Chi nhánh', branch], ['Bộ phận', employee.department_name], ['Vai trò', role],
+          ['Loại hình làm việc', employment[employee.employment_type]],
+          ['Ngày bắt đầu', employee.start_date == null ? undefined : formatCalendarDate(employee.start_date)],
+        ]} />
+      </View>
+      <View style={[d.security, wide ? d.between : d.mobileCard]}>
+        <View style={[d.row, wide ? d.fill : d.securityHeading]}>
+          {wide && <Icon name="shield-checkmark-outline" size={21} />}
+          <View style={[d.fill, { gap: 4 }]}>
+            <Text accessibilityRole="header" style={d.cardHeading}>Tài khoản và bảo mật</Text>
+            <Text selectable style={d.meta}>Email đăng nhập · {employee.email || '—'}</Text>
+          </View>
+        </View>
+        {canReset && (wide ? <Action onPress={() => open('password')}>Đặt lại mật khẩu</Action>
+          : <Pressable accessibilityRole="button" accessibilityLabel="Đặt lại mật khẩu" onPress={() => open('password')} style={d.mobileAction}>
+            <Icon name="key-outline" size={18} color={theme.colors.muted} />
+            <Text style={[ui.body, d.fill]}>Đặt lại mật khẩu</Text>
+            <Icon name="chevron-forward" size={16} color={theme.colors.muted} />
+          </Pressable>)}
+      </View>
+    </ScrollView>
+    {!!notice && (Platform.OS === 'web' ? <SuccessToast message={notice} result={notice} />
+      : <Text accessibilityLiveRegion="polite" style={d.toast}>{notice}</Text>)}
+    {admin && editor && draft && (editor !== 'password' || canReset) && <Modal transparent={wide} visible animationType={wide ? 'none' : 'slide'} onRequestClose={() => { if (!saving) close(); }}>
+      <SafeAreaView style={wide ? d.overlay : d.mobileEditor}>
+        <KeyboardAvoidingView style={{ flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center' }} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+          <View accessibilityViewIsModal style={wide ? d.dialog : d.mobileEditor}>
+            <View style={[d.between, d.dialogTop]}>
+              <Text accessibilityRole="header" style={d.cardHeading}>{titles[editor]}</Text>
+              <EmployeeAction label="Đóng" icon="close" disabled={saving} onPress={close} />
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={d.form}>
+              {editor === 'basic' && <>
+                <Text style={styles.label}>Họ tên</Text>
+                <TextInput accessibilityLabel="Họ tên" style={styles.input} value={draft.full_name ?? ''}
+                  editable={!saving} onChangeText={full_name => update({ full_name })} />
+                {error.startsWith('Họ tên') && failure}
+              </>}
+              {(editor === 'basic' || editor === 'contact') && <>
+                <Text style={styles.label}>Số điện thoại</Text>
+                <TextInput accessibilityLabel="Số điện thoại" keyboardType="phone-pad" style={styles.input} value={draft.phone ?? ''}
+                  editable={!saving} onChangeText={phone => update({ phone: phone || null })} />
+                {(editor === 'contact' || !error.startsWith('Họ tên')) && failure}
+                <Text style={d.meta}>Email đăng nhập · {employee.email}</Text>
+              </>}
+              {editor === 'job' && <>
+                <View style={wide ? d.columns : d.stack}>
+                  <View style={wide && d.fill}>
+                    <Text style={styles.label}>Ngày bắt đầu (YYYY-MM-DD)</Text>
+                    <TextInput accessibilityLabel="Ngày bắt đầu" style={styles.input} value={draft.start_date}
+                      editable={!saving} onChangeText={start_date => update({ start_date })} autoCapitalize="none" />
+                    {!isWorkDate(draft.start_date) && failure}
+                  </View>
+                  <View style={wide && d.fill}>
+                    <Text style={styles.label}>Loại hình làm việc</Text>
+                    <Pressable accessibilityRole="button" disabled={saving} style={styles.optionButton}
+                      onPress={() => update({ employment_type: draft.employment_type === 'FULL_TIME' ? 'PART_TIME' : 'FULL_TIME' })}>
+                      <View style={d.between}><Text style={styles.optionText}>{employment[draft.employment_type]}</Text>
+                        <Text style={d.link}>Đổi</Text></View>
+                    </Pressable>
+                  </View>
+                </View>
+                <View pointerEvents={saving ? 'none' : 'auto'}>
+                  <Choices label="Bộ phận" selected={[draft.department_id ?? '']}
+                    onSelect={department_id => update({ department_id: department_id || null,
+                      department_name: departments.data?.find(item => item.id === department_id)?.name ?? null })}
+                    options={[{ id: '', label: 'Chưa phân bộ phận' },
+                      ...departmentOptions((departments.data ?? []).filter(item => item.is_active || item.id === employee.department_id))]} />
+                </View>
+                <Feedback error={departments.error} />
+                {isWorkDate(draft.start_date) && failure}
+                <View style={d.between}>
+                  <Text style={ui.body}>{draft.is_active ? 'Đang làm việc' : 'Đã ngừng hoạt động'}</Text>
+                  <Switch accessibilityLabel="Trạng thái làm việc" value={draft.is_active} disabled={saving}
+                    onValueChange={is_active => update({ is_active })} />
+                </View>
+                {!draft.is_active && <Text style={styles.detailText}>Lưu để ngừng hoạt động nhân viên. Không xóa dữ liệu nhân viên.</Text>}
+              </>}
+              {editor === 'transfer' && <>
+                <Text style={ui.body}>Chi nhánh hiện tại · {employee.branch_name ?? 'Chưa phân công'}</Text>
+                <Feedback error={branchError} />
+                {branches.filter(item => item.is_active || item.id === employee.branch_id).map(item =>
+                  <Pressable accessibilityRole="button" key={item.id} accessibilityState={{ selected: branchTarget?.id === item.id }}
+                    disabled={saving || employee.branch_id === item.id}
+                    style={[styles.optionButton, branchTarget?.id === item.id && styles.optionButtonActive]}
+                    onPress={() => { setBranchTarget(item); setError(''); }}>
+                    <Text style={employee.branch_id === item.id ? styles.detailText : styles.optionText}>{item.branch_code} — {item.name}</Text>
+                  </Pressable>)}
+                {branchTarget && <Text style={d.name}>Chuyển đến {branchTarget.name}?</Text>}
+                {failure}
+              </>}
+              {editor === 'password' && <>
+                <Text style={styles.detailText}>Mật khẩu mới phải có từ 8 đến 128 ký tự, gồm cả chữ cái và chữ số.</Text>
+                <Text style={styles.label}>Mật khẩu mới</Text>
+                <TextInput accessibilityLabel="Mật khẩu mới" style={styles.input} secureTextEntry={!showPassword}
+                  autoCapitalize="none" autoCorrect={false} editable={!saving} value={newPassword}
+                  onChangeText={value => { setNewPassword(value); setError(''); }} />
+                {passwordError && failure}
+                <Text style={styles.label}>Xác nhận mật khẩu mới</Text>
+                <TextInput accessibilityLabel="Xác nhận mật khẩu mới" style={styles.input} secureTextEntry={!showPassword}
+                  autoCapitalize="none" autoCorrect={false} editable={!saving} value={confirmPassword}
+                  onChangeText={value => { setConfirmPassword(value); setError(''); }} />
+                {!passwordError && failure}
+                <View style={d.wrap}>
+                  <Action disabled={saving} onPress={() => setShowPassword(value => !value)}>
+                    {showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  </Action>
+                  <Action disabled={saving} onPress={generate}>Tạo mật khẩu ngẫu nhiên</Action>
+                </View>
+              </>}
+            </ScrollView>
+            <View style={d.footer}>
+              <Action disabled={saving} onPress={close}>Hủy</Action>
+              <Action kind="primary" disabled={saving || (editor === 'transfer' && !branchTarget)} onPress={() => void save()}>
+                {saving ? 'Đang lưu…' : editor === 'transfer' ? 'Xác nhận điều chuyển' : editor === 'password' ? 'Đặt lại mật khẩu' : 'Lưu thay đổi'}
+              </Action>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>}
+  </SafeAreaView>;
 }

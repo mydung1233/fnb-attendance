@@ -3,7 +3,7 @@ import { listBranches, listEmployees } from '@/src/phase2/service';
 import { addDays } from '@/src/phase3/dates';
 import { listSchedules, SchedulingError } from '@/src/phase3/service';
 import { shiftMonth } from '@/src/phase4/history';
-import { buildTimesheet, type TimesheetSession, type UnassignedCredit } from './timesheet';
+import { buildTimesheet, type LiveCredit, type TimesheetSession, type UnassignedCredit } from './timesheet';
 import type { WorkSchedule } from '@/src/phase3/types';
 import type { Option } from '@/src/components/scheduling/Workspace';
 import { shiftRequestDepartmentRequired, type RequestKind } from './requestPolicy';
@@ -242,16 +242,28 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
   type Session = Parameters<typeof buildTimesheet>[1][number];
   type Adjustment = Parameters<typeof buildTimesheet>[2][number];
   const sessions: Session[] = [];
+  const live: LiveCredit[] = [];
+  let hasCreditRpc = true;
   const approved: Adjustment[] = [];
   for (let start = 0; start < schedules.length; start += 80) {
     const ids = schedules.slice(start, start + 80).map(row => row.id);
-    const [attendance, requests] = await Promise.all([
+    const [attendance, requests, credits] = await Promise.all([
       supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,checkout_deadline_at,check_in_timing,check_out_timing').in('schedule_id', ids).returns<Session[]>(),
       supabase.from('employee_requests').select('id,schedule_id,kind,status,proposed_in,proposed_out,supplemental_type,original_in,original_out,reason,decided_by,decided_at,attachment_path')
         .or('status.eq.APPROVED,and(status.eq.PENDING,kind.eq.ADJUSTMENT)')
         .in('schedule_id', ids).returns<Adjustment[]>(),
+      hasCreditRpc ? supabase.rpc('timesheet_live_credit', { p_ids: ids }) : null,
     ]);
     if (attendance.error || requests.error) throw attendance.error ?? requests.error;
+    if (credits?.error) {
+      // Older databases have no live RPC until the reviewed migration is installed.
+      if (credits.error.code !== 'PGRST202') throw credits.error;
+      hasCreditRpc = false;
+      live.length = 0;
+    } else if (credits) {
+      if (!Array.isArray(credits.data)) throw new Error('Dữ liệu công không hợp lệ.');
+      live.push(...credits.data as LiveCredit[]);
+    }
     sessions.push(...attendance.data);
     approved.push(...requests.data);
   }
@@ -268,5 +280,5 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
     unassigned.push(...data);
     if (data.length < 100) break;
   }
-  return buildTimesheet(schedules.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved, unassigned, corrections, finalized);
+  return buildTimesheet(schedules.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved, unassigned, corrections, finalized, live);
 }

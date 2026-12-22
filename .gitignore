@@ -53,3 +53,7 @@ employee-attachments/
 
 expo-env.d.ts
 # @end expo-cli
+
+.ui-view/
+Screenshot_*.png
+ai-service/startup-log.txt

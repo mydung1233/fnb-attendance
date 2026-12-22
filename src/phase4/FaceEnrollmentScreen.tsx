@@ -5,11 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScheduleHeader } from '@/src/components/scheduling/ScheduleHeader';
 import { Action } from '@/src/components/scheduling/Workspace';
 import { useSession } from '@/src/auth/SessionProvider';
-import { supabase } from '@/src/lib/supabase';
 import { attendanceStyles as s } from '@/src/styles/attendance.styles';
 import { AttendanceAccess } from './AttendanceAccess';
 import { FaceCamera } from './FaceCamera';
-import { EnrollmentError, enrollmentEndpoint, readEnrollmentStatus, requestEnrollment, type EnrollmentStatus } from './enrollmentService';
+import { EnrollmentError, deleteMyEnrollment, enrollmentEndpoint, readEnrollmentStatus, requestEnrollment, type EnrollmentStatus } from './enrollmentService';
 
 const errors: Record<string, string> = {
   invalid_session: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
@@ -122,7 +121,7 @@ function EnrollmentPreparation() {
     setWorking(true);
     setError(undefined);
     try {
-      const { error: failure } = await supabase.rpc('delete_my_face_enrollment');
+      const { error: failure } = await deleteMyEnrollment();
       if (failure) throw failure;
       setConfirmDelete(false);
       reload();

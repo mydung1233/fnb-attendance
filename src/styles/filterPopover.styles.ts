@@ -4,10 +4,10 @@ import { theme } from './theme';
 const { colors } = theme;
 
 export const filterPopoverStyles = StyleSheet.create({
-  trigger: { minHeight: 40, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'space-between',
+  trigger: { minHeight: 44, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'space-between',
     backgroundColor: colors.white, flexDirection: 'row', gap: 8, borderWidth: 1, borderRadius: 8, borderColor: colors.border },
-  caption: { fontSize: 13, fontWeight: '700', color: colors.navy },
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlayLight },
+  caption: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: colors.navy },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   sheet: { width: '100%', maxHeight: '75%', alignSelf: 'center', padding: 10, backgroundColor: colors.white,
     borderTopLeftRadius: 14, borderTopRightRadius: 14 },

@@ -11,7 +11,7 @@ export const wifiIpStyles = StyleSheet.create({
   connectionWifi: { color: colors.success },
   connectionOther: { color: colors.warning },
   row: { flexDirection: 'row', gap: 8 },
-  input: { flex: 1, backgroundColor: colors.white, borderColor: colors.borderStrong, borderWidth: 1, borderRadius: 11, minHeight: 48, paddingHorizontal: 13, color: colors.navy, fontSize: 15 },
+  input: { flex: 1, minWidth: 0, backgroundColor: colors.white, borderColor: colors.borderStrong, borderWidth: 1, borderRadius: 11, minHeight: 48, paddingHorizontal: 13, color: colors.navy, fontSize: 15 },
   detectButton: { backgroundColor: colors.action, borderRadius: 11, minHeight: 48, minWidth: 78, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   detectButtonDisabled: { backgroundColor: colors.disabled },
   detectText: { color: colors.white, fontSize: 13, fontWeight: '700' },

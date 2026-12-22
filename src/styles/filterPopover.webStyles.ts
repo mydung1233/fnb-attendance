@@ -5,7 +5,7 @@ const { colors } = theme;
 export const filterPopoverCss = `
 .fnb-filter-trigger {
   display: inline-flex; box-sizing: border-box; align-items: center; justify-content: space-between;
-  gap: 8px; min-height: 38px; min-width: 0; max-width: 100%; padding: 0 10px; background: ${colors.white};
+  gap: 8px; min-height: 44px; min-width: 0; max-width: 100%; padding: 0 10px; background: ${colors.white};
   border: 1px solid ${colors.border}; border-radius: 8px; color: ${colors.navy}; cursor: pointer;
   font: 700 13px system-ui, sans-serif; text-align: left;
 }

@@ -18,6 +18,18 @@ export function extractAvatarUrl(user?: { user_metadata?: Record<string, unknown
   return typeof value === 'string' && value.startsWith('https://') ? value : undefined;
 }
 
+// The directory exposes the account ID, but only the owner can read Auth metadata.
+export async function readEmployeeAvatar(uid: string): Promise<string | undefined> {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(uid)) return;
+  const bucket = supabase.storage.from(avatarBucket);
+  const { data, error } = await bucket.list(uid, {
+    limit: 1, sortBy: { column: 'created_at', order: 'desc' },
+  });
+  const key = data?.[0]?.name;
+  if (error || !key || !/^[0-9a-z-]+$/.test(key)) return;
+  return bucket.getPublicUrl(uid + '/' + key).data.publicUrl;
+}
+
 export function validatePasswordChange(
   currentPassword: string,
   nextPassword: string,

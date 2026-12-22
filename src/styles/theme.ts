@@ -1,6 +1,6 @@
 export const theme = {
   colors: {
-    navy: '#0F4C46',
+    navy: '#134E4A',
     action: '#0F766E',
     actionHover: '#0D645D',
     lightBlue: '#E6F4F1',
@@ -8,15 +8,15 @@ export const theme = {
     accent: '#C24E1A',
     accentSoft: '#FFF1E6',
     accentText: '#8C360E',
-    ink: '#152422',
-    muted: '#526663',
+    ink: '#1F2937',
+    muted: '#58697D',
     placeholder: '#6F827F',
-    background: '#F5F7F6',
-    surfaceSubtle: '#EDF2F0',
+    background: '#F5F7FA',
+    surfaceSubtle: '#F1F5F9',
     white: '#FFFFFF',
-    border: '#D7E2DF',
-    borderStrong: '#B7C8C4',
-    danger: '#B91C1C',
+    border: '#E2E8F0',
+    borderStrong: '#CBD5E1',
+    danger: '#DC2626',
     dangerSoft: '#FEE2E2',
     dangerBorder: '#FCA5A5',
     dangerText: '#991B1B',
@@ -38,12 +38,11 @@ export const theme = {
     headerDivider: '#2D6E67',
     headerSubtleText: '#CFEAE5',
     headerBadgeBg: '#D5F3ED',
-    overlay: 'rgba(15, 76, 70, 0.56)',
-    overlayLight: 'rgba(15, 76, 70, 0.34)',
+    overlay: 'rgba(15, 23, 42, 0.35)',
     disabled: '#6E8380',
   },
-  radius: { small: 10, medium: 14, large: 20, pill: 999 },
-  spacing: { xs: 6, sm: 10, md: 16, lg: 22, xl: 30 },
+  radius: { small: 8, medium: 12, large: 12, pill: 999 },
+  spacing: { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 },
   shadow: {
     card: {
       shadowColor: '#0F4C46',
@@ -64,10 +63,4 @@ export const theme = {
   },
 };
 
-export const workspaceColors = {
-  ...theme.colors,
-  background: '#F4F7F6',
-  ink: '#1A2D2A',
-  muted: '#546865',
-  border: '#D9E4E1',
-};
+export const workspaceColors = theme.colors;

@@ -63,3 +63,8 @@ export function isoWeek(date: string) {
   const number = 1 + (Date.parse(monday) - Date.parse(firstMonday)) / (7 * DAY);
   return { year, number };
 }
+
+/** YYYY-MM-DD hoặc YYYY-MM, không chuyển múi giờ. */
+export function formatCalendarDate(value: string) {
+  return value.split('-').reverse().join('/');
+}

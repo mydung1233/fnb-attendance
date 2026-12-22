@@ -18,8 +18,12 @@ export const branchOption = (branch: Branch): Option => ({ id: branch.id, label:
 export function Action({ children, onPress, disabled, kind = 'secondary' }: {
   children: string; onPress: () => void; disabled?: boolean; kind?: 'primary' | 'secondary' | 'danger';
 }) {
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [s.button, kind === 'secondary' && s.secondary, kind === 'danger' && s.danger, disabled && s.disabled, pressed && !disabled && s.pressed]}>
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+    onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
+    onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onPress={onPress}
+    style={({ pressed }) => [s.button, kind === 'secondary' && s.secondary, kind === 'danger' && s.danger, hover && !disabled && s.hover, focus && s.focus, disabled && s.disabled, pressed && !disabled && s.pressed]}>
     <Text style={[s.buttonText, kind === 'secondary' && s.secondaryText]}>{children}</Text>
   </Pressable>;
 }
@@ -34,17 +38,17 @@ export function Field({ label, value, onChange, placeholder, multiline }: {
 }
 
 export function Choices({ label, options, selected, onSelect, searchable = false, multiple = false, emptyText = 'Chưa có lựa chọn',
-  compact = false, anchored = false }: {
+  compact = false, anchored = false, prefix = false }: {
   label: string; options: Option[]; selected: string[]; onSelect: (id: string) => void;
-  searchable?: boolean; multiple?: boolean; emptyText?: string; compact?: boolean; anchored?: boolean;
+  searchable?: boolean; multiple?: boolean; emptyText?: string; compact?: boolean; anchored?: boolean; prefix?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const chosen = options.find(({ id }) => id === selected[0])?.label;
   const visible = options.filter(({ label }) => label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   if (anchored && Platform.OS === 'web' && !multiple) return <View style={s.field}>
-    {!compact && <Text style={s.strong}>{label}</Text>}
-    <FilterSelect label={label} options={options} value={selected[0]} searchable={searchable} emptyText={emptyText} onChange={onSelect} />
+    {!compact && !prefix && <Text style={s.strong}>{label}</Text>}
+    <FilterSelect prefix={prefix} label={label} options={options} value={selected[0]} searchable={searchable} emptyText={emptyText} onChange={onSelect} />
   </View>;
   return <View style={s.field}>
     {!compact && <Text style={s.strong}>{label}</Text>}
@@ -76,7 +80,7 @@ export function Feedback({ error, success, loading }: { error?: string; success?
 }
 
 type Scope = { branches: Branch[]; branch: Branch; isAdmin: boolean; reloadScope: () => Promise<boolean>; selectBranch: (id: string) => void };
-function BranchWorkspace({ title, compact, initialBranch, children }: { title: string; compact: boolean; initialBranch?: string; children: (scope: Scope) => ReactNode }) {
+function BranchWorkspace({ title, compact, initialBranch, catalog, children }: { catalog?: boolean; title: string; compact: boolean; initialBranch?: string; children: (scope: Scope) => ReactNode }) {
   const { profile } = useSession();
   const role = profile?.role ?? 'EMPLOYEE';
   const load = useCallback(() => managementBranches(role), [role]);
@@ -84,10 +88,13 @@ function BranchWorkspace({ title, compact, initialBranch, children }: { title: s
   const [selection, setSelection] = useState(initialBranch ?? '');
   const allowed = data ?? [];
   const branch = allowed.find(({ id }) => id === scopedBranchId(role, allowed.map((item) => item.id), selection));
+  if (catalog && branch) return <>
+    {children({ branch, branches: allowed, isAdmin: role === 'ADMIN', reloadScope: refresh, selectBranch: setSelection })}
+  </>;
   return <SafeAreaView style={s.safe}>
     <KeyboardAvoidingView style={s.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, compact && s.mobileContent]}>
-        {compact ? (!branch && <ScheduleHeader title={title} />) : <>
+        {catalog ? null : compact ? (!branch && <ScheduleHeader title={title} />) : title === 'Lịch làm việc' && branch ? null : <>
           <View style={s.row}>
             <Link href="/dashboard" style={s.strong}>Tổng quan</Link>
             {title !== 'Quản lý ca làm' && <Link href="./shifts" style={s.strong}>Quản lý ca làm</Link>}
@@ -97,7 +104,7 @@ function BranchWorkspace({ title, compact, initialBranch, children }: { title: s
         </>}
         <Feedback error={error} loading={loading && !data} />
         {branch ? <>
-          {!compact && (role === 'ADMIN' ? <Choices anchored label="Chi nhánh" options={allowed.map(branchOption)} selected={[branch.id]} onSelect={setSelection} /> :
+          {!compact && title !== 'Lịch làm việc' && (role === 'ADMIN' ? <Choices anchored label="Chi nhánh" options={allowed.map(branchOption)} selected={[branch.id]} onSelect={setSelection} /> :
             <Text style={s.subtitle}>{branch.name}</Text>)}
           {children({ branch, branches: allowed, isAdmin: role === 'ADMIN', reloadScope: refresh, selectBranch: setSelection })}
         </> : !loading && <>
@@ -109,9 +116,9 @@ function BranchWorkspace({ title, compact, initialBranch, children }: { title: s
   </SafeAreaView>;
 }
 
-export function SchedulingWorkspace({ title, compact = false, initialBranch, children }: { title: string; compact?: boolean; initialBranch?: string; children: (scope: Scope) => ReactNode }) {
+export function SchedulingWorkspace({ title, compact = false, initialBranch, catalog, children }: { catalog?: boolean; title: string; compact?: boolean; initialBranch?: string; children: (scope: Scope) => ReactNode }) {
   const { session, profile } = useSession();
   return <ProtectedScreen roles={['ADMIN', 'MANAGER']}>
-    {session && profile?.id === session.user.id && <BranchWorkspace key={session.user.id + profile.role} title={title} compact={compact} initialBranch={initialBranch}>{children}</BranchWorkspace>}
+    {session && profile?.id === session.user.id && <BranchWorkspace key={session.user.id + profile.role} title={title} compact={compact} catalog={catalog} initialBranch={initialBranch}>{children}</BranchWorkspace>}
   </ProtectedScreen>;
 }

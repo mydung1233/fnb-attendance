@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
+import { Icon } from '@/src/hrm/UI';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Feedback } from '@/src/components/scheduling/Workspace';
@@ -6,6 +7,7 @@ import { businessDate, formatClock, formatInstant } from '@/src/phase3/dates';
 import { useScheduleClock, useSchedulingData } from '@/src/phase3/hooks';
 import { attendanceWeekStyles as week } from '@/src/styles/attendanceWeek.styles';
 import { shiftRequestStyles as form } from '@/src/styles/shiftRequest.styles';
+import { shiftDetailsStyles as detail } from '@/src/styles/shiftDetails.styles';
 import { correctionStyles as s } from '@/src/styles/attendanceCorrection.styles';
 import { applyAttendanceCorrection, correctionRevision, listAttendanceCorrections, newCorrectionId,
   revokeAttendanceCorrection, type AttendanceCorrection } from './attendanceCorrections';
@@ -16,7 +18,7 @@ import { uploadRequestImage, type RequestImage } from './requestAttachments';
 import { inputInstant } from './requestPolicy';
 import { supplementalLabels, supplementalTypes, type SupplementalType } from './supplementalAttendance';
 import { PeriodField } from './SupplementalAttendanceScreen';
-import { correctionSource, periodCreditMinutes, type TimesheetRow } from './timesheet';
+import { correctionSource, previewCorrection, type TimesheetRow } from './timesheet';
 
 const instant = (value?: string | null) => value ? formatInstant(value) : 'Chưa ghi nhận';
 const period = (start?: string | null, end?: string | null) => `${instant(start)} → ${instant(end)}`;
@@ -65,8 +67,7 @@ export function AttendanceCorrectionForm({ context, uid, close, saved }: {
     Date.parse(end) <= now && (!!schedule || fromDate === date);
   const current = row?.minutes ?? 0;
   const currentOvertime = row?.overtimeMinutes ?? 0;
-  const credited = valid && start && end ? periodCreditMinutes(start, end,
-    overtime ? 0 : schedule?.break_minutes_snapshot ?? 0, row?.temporary) : 0;
+  const credited = valid && start && end ? previewCorrection(row, start, end, overtime) : 0;
   const total = overtime ? current + credited : currentOvertime + credited;
   const change = (update: () => void) => { update(); setConfirm(false); setError(''); setOperation(newCorrectionId()); };
 
@@ -157,9 +158,32 @@ export type PriorAttendance = { id: string; title: string; source: string; start
   previousStart?: string | null; previousEnd?: string | null; previousMinutes?: number; minutes?: number;
   at?: string | null; reason?: string; actor?: string | null; attachment?: string | null; replaced?: boolean };
 
-export function AttendanceCorrectionHistory({ scheduleId, correctionId, canRevoke, refresh, prior = [], onEdit }: {
-  scheduleId?: string; correctionId?: string; canRevoke: boolean; refresh: () => Promise<unknown>;
-  prior?: PriorAttendance[]; onEdit?: (revision: string | null) => void;
+function HistoryHeading({ title, status }: { title: string; status: keyof typeof statuses }) {
+  return <View style={detail.inline}>
+    <Text style={[detail.value, { flexGrow: 1, flexBasis: 150 }]}>{title}</Text>
+    <Text style={[detail.pill, status === 'EFFECTIVE' && detail.active, status === 'REVOKED' && detail.rejected]}>{statuses[status]}</Text>
+  </View>;
+}
+
+function Reference({ id, label }: { id: string; label: string }) {
+  const [expanded, setExpanded] = useState(false);
+  return <View>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={detail.compact}>
+      <Text style={[detail.emphasis, { paddingVertical: 6 }]}>{expanded ? 'Ẩn mã tham chiếu' : 'Xem mã tham chiếu'}</Text>
+    </Pressable>
+    {expanded && <Text selectable style={s.muted}>{label} · {id}</Text>}
+  </View>;
+}
+
+export type CorrectionHistoryView = {
+  content: ReactNode;
+  revision: string | null;
+  blockedReason: string;
+};
+
+export function AttendanceCorrectionHistory({ timeline = false, scheduleId, correctionId, canRevoke, refresh, prior = [], children }: {
+  timeline?: boolean; scheduleId?: string; correctionId?: string; canRevoke: boolean; refresh: () => Promise<unknown>;
+  prior?: PriorAttendance[]; children?: (view: CorrectionHistoryView) => ReactNode;
 }) {
   const load = useCallback(() => scheduleId || correctionId ? listAttendanceCorrections({ scheduleId, id: scheduleId ? undefined : correctionId }) : Promise.resolve([]),
     [scheduleId, correctionId]);
@@ -182,28 +206,35 @@ export function AttendanceCorrectionHistory({ scheduleId, correctionId, canRevok
       setError(failure instanceof Error ? failure.message : 'Không thể thu hồi bổ sung công.');
     } finally { setPending(false); }
   }
+  const timestamp = (value?: string | null) => timeline && value
+    ? formatClock(value) + ' · ' + displayRequestDate(businessDate(new Date(value))) : instant(value);
+  const interval = (from?: string | null, to?: string | null) => timestamp(from) + ' → ' + timestamp(to);
   const entries = [
     ...rows.map(row => ({ at: row.created_at, id: row.id, row, item: undefined })),
     ...prior.map(item => ({ at: item.at ?? '', id: item.id, item, row: undefined })),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  return <View style={s.section}>
-    <Text accessibilityRole="header" style={s.title}>Lịch sử điều chỉnh công</Text>
-    {onEdit && <Action label="Bổ sung công" disabled={history.loading || !!history.error || pending}
-      onPress={() => onEdit(correctionRevision(rows))} />}
+  const content = <View style={s.section}>
+    {timeline ? <View style={detail.heroPair}>
+      <Icon name="time-outline" size={20} />
+      <Text accessibilityRole="header" style={[detail.title, detail.grow]}>Lịch sử điều chỉnh công</Text>
+    </View> : <Text accessibilityRole="header" style={s.title}>Lịch sử điều chỉnh công</Text>}
     <Feedback error={history.error || error} loading={history.loading || pending} />
     {!!history.error && <Action label="Tải lại lịch sử" onPress={() => void history.refresh()} />}
-    {!history.loading && !entries.length && <Text style={s.muted}>Chưa có điều chỉnh công.</Text>}
-    {entries.map(({ row, item, id }) => row ? <View key={id} style={s.card}>
-      <Text style={s.title}>{supplementalLabels[row.correction_type]} · {statuses[row.status]}</Text>
-      <Text style={s.text}>{correctionSource(row.actor_role)} · {row.actor_name ?? row.actor_id} ({row.actor_role})</Text>
-      <Text style={s.muted}>{instant(row.created_at)}</Text>
-      <Text style={s.text}>Trước · {period(row.previous_in, row.previous_out)} · {hours(row.previous_minutes)}</Text>
-      <Text style={s.text}>{row.correction_type === 'OVERTIME' ? 'Khoảng làm thêm' : 'Sau'} · {period(row.proposed_in, row.proposed_out)} · {hours(row.approved_minutes)} tổng giờ công</Text>
+    {!history.loading && !history.error && !entries.length && <Text style={s.muted}>Chưa có điều chỉnh công.</Text>}
+    {entries.map(({ row, item, id }) => row ? <View key={id} style={timeline ? detail.history : s.card}>
+      {timeline ? <HistoryHeading title={supplementalLabels[row.correction_type]} status={row.status} /> :
+        <Text style={s.title}>{supplementalLabels[row.correction_type]} · {statuses[row.status]}</Text>}
+      <Text style={s.text}>{correctionSource(row.actor_role)} · {row.actor_name ?? (timeline ? 'Chưa có tên' : row.actor_id)} ({row.actor_role})</Text>
+      <Text style={s.muted}>{timestamp(row.created_at)}</Text>
+      <Text style={s.text}>Trước · {interval(row.previous_in, row.previous_out)} · {hours(row.previous_minutes)}</Text>
+      <Text style={timeline ? detail.value : s.text}>{row.correction_type === 'OVERTIME' ? 'Khoảng làm thêm' : 'Sau'} · {interval(row.proposed_in, row.proposed_out)} · {hours(row.approved_minutes)} tổng giờ công</Text>
       <Text style={s.text}>Lý do · {row.reason}</Text>
       {!!row.attachment_path && <RequestImagePreview path={row.attachment_path} />}
       {row.revoked_at && <Text style={s.text}>
-        Thu hồi bởi {row.revoked_by_name ?? row.revoked_by} · {instant(row.revoked_at)} · {row.revocation_reason} · {hours(row.revoked_previous_minutes ?? 0)} → {hours(row.revoked_result_minutes ?? 0)}
+        Thu hồi bởi {row.revoked_by_name ?? (timeline ? 'Chưa có tên' : row.revoked_by)} · {timestamp(row.revoked_at)} · {row.revocation_reason} · {hours(row.revoked_previous_minutes ?? 0)} → {hours(row.revoked_result_minutes ?? 0)}
       </Text>}
+      {timeline && !row.actor_name && <Reference label="Người thực hiện" id={row.actor_id} />}
+      {timeline && row.revoked_by && !row.revoked_by_name && <Reference label="Người thu hồi" id={row.revoked_by} />}
       {canRevoke && row.status === 'EFFECTIVE' && (target === id ? <>
         <TextInput accessibilityLabel="Lý do thu hồi" style={[form.field, form.fieldText]} placeholder="Lý do thu hồi"
           value={reason} multiline maxLength={500} editable={!pending} onChangeText={value => { setReason(value); setStage(false); }} />
@@ -211,18 +242,25 @@ export function AttendanceCorrectionHistory({ scheduleId, correctionId, canRevok
         <Action label={stage ? 'Xác nhận thu hồi' : 'Tiếp tục thu hồi'} disabled={pending || !reason.trim()} onPress={() => void revoke(id)} />
         <Action label="Hủy thu hồi" disabled={pending} onPress={() => setTarget(undefined)} />
       </> : <Action label="Thu hồi bổ sung công" disabled={pending} onPress={() => { setTarget(id); setReason(''); setStage(false); }} />)}
-    </View> : item && <View key={id} style={s.card}>
-      <Text style={s.title}>{item.title} · {item.replaced ? statuses.SUPERSEDED : statuses.EFFECTIVE}</Text>
-      <Text style={s.text}>{item.source}{item.actor ? ` · ${item.actor}` : ''}</Text>
-      {!!item.at && <Text style={s.muted}>{instant(item.at)}</Text>}
+    </View> : item && <View key={id} style={timeline ? detail.history : s.card}>
+      {timeline ? <HistoryHeading title={item.title} status={item.replaced ? 'SUPERSEDED' : 'EFFECTIVE'} /> :
+        <Text style={s.title}>{item.title} · {item.replaced ? statuses.SUPERSEDED : statuses.EFFECTIVE}</Text>}
+      <Text style={s.text}>{item.source}{!timeline && item.actor ? ` · ${item.actor}` : ''}</Text>
+      {!!item.at && <Text style={s.muted}>{timestamp(item.at)}</Text>}
       {(item.previousStart || item.previousEnd) && <Text style={s.text}>
-        Trước · {period(item.previousStart, item.previousEnd)}{item.previousMinutes === undefined ? '' : ` · ${hours(item.previousMinutes)}`}
+        Trước · {interval(item.previousStart, item.previousEnd)}{item.previousMinutes === undefined ? '' : ` · ${hours(item.previousMinutes)}`}
       </Text>}
-      <Text style={s.text}>{period(item.start, item.end)}{item.minutes === undefined ? '' : ` · ${hours(item.minutes)}`}</Text>
+      <Text style={timeline ? detail.value : s.text}>{interval(item.start, item.end)}{item.minutes === undefined ? '' : ` · ${hours(item.minutes)}`}</Text>
       {!!item.reason && <Text style={s.text}>Lý do · {item.reason}</Text>}
+      {timeline && !!item.actor && <Reference label="Người duyệt" id={item.actor} />}
       {!!item.attachment && <RequestImagePreview path={item.attachment} />}
     </View>)}
   </View>;
+  if (!children) return content;
+  const blockedReason = history.loading ? 'Đang tải lịch sử điều chỉnh công.'
+    : history.error ? 'Hãy tải lại lịch sử điều chỉnh công trước khi bổ sung.'
+      : pending ? 'Đang thu hồi điều chỉnh công.' : '';
+  return children({ content, revision: correctionRevision(rows), blockedReason });
 }
 
 export function correctionAuditHeading(row: AttendanceCorrection) {

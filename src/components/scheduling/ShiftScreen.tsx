@@ -1,3 +1,4 @@
+import { sortShiftTimes } from '@/src/phase3/grouping';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { departmentOptions, listDepartments } from '@/src/phase2/departments';
@@ -8,10 +9,12 @@ import { createShift, listShifts, setShiftActive, updateShift } from '@/src/phas
 import type { Shift, ShiftCreateInput } from '@/src/phase3/types';
 import { validateShift } from '@/src/phase3/validation';
 import { schedulingStyles as s } from '@/src/styles/scheduling.styles';
-import { Action, Choices, Feedback, Field, SchedulingWorkspace } from './Workspace';
+import { Action, branchOption, Choices, Field, SchedulingWorkspace } from './Workspace';
+import { Catalog, CatalogDialog } from '@/src/hrm/Catalog';
+import { FilterSelect } from './FilterSelect';
 
-function ShiftEditor({ branch, original, pending, blocked, departments, onSave, onClose }: {
-  branch: Branch; original: Shift | null; pending: boolean; blocked: boolean;
+function ShiftEditor({ branch, original, pending, blocked, failure, departments, onSave, onClose }: {
+  branch: Branch; original: Shift | null; pending: boolean; blocked: boolean; failure: string;
   departments: Department[];
   onSave: (draft: ShiftCreateInput) => void;
   onClose: () => void;
@@ -32,13 +35,18 @@ function ShiftEditor({ branch, original, pending, blocked, departments, onSave, 
     setError('');
     onSave(input);
   };
-  return <View style={s.card}>
-    <Text style={s.subtitle}>{original ? 'Chỉnh sửa ca làm' : 'Thêm ca làm'}</Text>
+  return <CatalogDialog title={original ? 'Chỉnh sửa mẫu ca' : 'Thêm mẫu ca'} width={620} close={onClose}
+    pending={pending} error={error || failure}
+    footer={<Action kind="primary" disabled={pending || blocked} onPress={save}>Lưu</Action>}>
     <Text style={s.body}>Chi nhánh · {branch.name}</Text>
-    <Field label="Mã ca" value={code} onChange={setCode} />
-    <Field label="Tên ca" value={name} onChange={setName} />
-    <Field label="Giờ bắt đầu" value={start} onChange={setStart} placeholder="HH:mm" />
-    <Field label="Giờ kết thúc" value={end} onChange={setEnd} placeholder="HH:mm" />
+    <View style={s.row}>
+      <View style={{ flex: 1 }}><Field label="Mã ca" value={code} onChange={setCode} /></View>
+      <View style={{ flex: 2 }}><Field label="Tên ca" value={name} onChange={setName} /></View>
+    </View>
+    <View style={s.row}>
+      <View style={{ flex: 1 }}><Field label="Giờ bắt đầu" value={start} onChange={setStart} placeholder="HH:mm" /></View>
+      <View style={{ flex: 1 }}><Field label="Giờ kết thúc" value={end} onChange={setEnd} placeholder="HH:mm" /></View>
+    </View>
     <Field label="Thời gian nghỉ (phút)" value={pause} onChange={setPause} />
     {!!minutes && <Text style={s.body}>
       {end < start ? 'Ca qua đêm · ' : ''}Tổng {minutes} phút
@@ -48,79 +56,58 @@ function ShiftEditor({ branch, original, pending, blocked, departments, onSave, 
       options={departmentOptions(departments.filter(item => item.is_active || departmentIds.includes(item.id)))}
       onSelect={id => setDepartmentIds(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id])} />
     <Text style={s.muted}>Để trống để mọi bộ phận đủ điều kiện theo quy tắc chi nhánh.</Text>
-    <Feedback error={error} />
-    <View style={s.row}>
-      <Action kind="primary" disabled={pending || blocked} onPress={save}>Lưu ca làm</Action>
-      <Action disabled={pending} onPress={onClose}>Quay lại</Action>
-    </View>
-  </View>;
+  </CatalogDialog>;
 }
 
-function ShiftList({ branch, reloadScope }: { branch: Branch; reloadScope: () => Promise<boolean> }) {
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
+function ShiftList({ branch, reloadScope, scope }: { branch: Branch; reloadScope: () => Promise<boolean>; scope: React.ReactNode }) {
   const [editor, setEditor] = useState<Shift | null | undefined>();
   const [confirmation, setConfirmation] = useState<Shift>();
-  const load = useCallback(() => listShifts(branch.id), [branch.id]);
+  const load = useCallback(async () => sortShiftTimes(await listShifts(branch.id)), [branch.id]);
   const { data, error, refresh, loading } = useSchedulingData(load);
   const departments = useSchedulingData(listDepartments);
   const mutation = useSchedulingMutation(refresh);
-  const matches = data?.filter((shift) =>
-    (status === 'all' || shift.is_active === (status === 'active')) &&
-    (shift.code + ' ' + shift.name).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const open = (shift: Shift | null) => { setEditor(shift); mutation.clear(); };
   async function changeActive(shift: Shift) {
     if (await mutation.submit(() => setShiftActive(shift.id, !shift.is_active), shift.is_active ? 'Đã ngừng hoạt động ca làm.' : 'Đã kích hoạt ca làm.'))
       setConfirmation(undefined);
   }
-  return <>
-    <Feedback error={mutation.error || error || departments.error} success={mutation.success} loading={loading || mutation.pending} />
-    {!!error && <Action disabled={loading || mutation.pending} onPress={() => { void refresh(); void reloadScope(); }}>Th? t?i l?i</Action>}
-    {editor !== undefined ? <ShiftEditor branch={branch} original={editor} pending={mutation.pending} blocked={loading || !data || !departments.data} departments={departments.data ?? []}
+  return <Catalog title="Mẫu ca" scope={scope} columns={['Tên ca', 'Giờ bắt đầu', 'Giờ kết thúc', 'Thời lượng']}
+    weights={[2.1, 1.24, 1.4, 1.2]} loading={loading} pending={mutation.pending}
+    error={error || departments.error || (!confirmation && editor === undefined ? mutation.error : '')}
+    success={mutation.success} add={() => open(null)} addDisabled={!branch.is_active || loading || !data}
+    refresh={() => { void refresh(); void reloadScope(); void departments.refresh(); }}
+    rows={(data ?? []).map(shift => {
+      const start = shift.start_time.slice(0, 5), end = shift.end_time.slice(0, 5);
+      const finish = end + (end < start ? ' +1 ngày' : '');
+      const duration = (shiftDuration(start, end) - shift.break_minutes) + ' phút';
+      return {
+        id: shift.id, name: shift.name, active: shift.is_active, searchText: shift.code + ' ' + shift.name,
+        detail: shift.code + ' · ' + start + '–' + finish + ' · ' + duration,
+        cells: [shift.name, start, finish, duration], edit: () => open(shift),
+        toggle: () => {
+          mutation.clear();
+          if (shift.is_active) setConfirmation(shift);
+          else void changeActive(shift);
+        },
+      };
+    })}>
+    {editor !== undefined && <ShiftEditor failure={mutation.error || departments.error} branch={branch} original={editor} pending={mutation.pending} blocked={loading || !data || !departments.data} departments={departments.data ?? []}
       onClose={() => { setEditor(undefined); mutation.clear(); }}
       onSave={async (input) => {
         if (await mutation.submit(() => editor ? updateShift({ ...input, id: editor.id }) : createShift(input), 'Đã lưu ca làm.')) setEditor(undefined);
-      }} /> : <>
-      <View style={s.row}>
-        <Action kind="primary" disabled={!branch.is_active || loading || !data} onPress={() => open(null)}>Thêm ca làm</Action>
-        <Action disabled={loading || mutation.pending} onPress={() => { void refresh(); void reloadScope(); }}>Làm mới</Action>
-      </View>
-      <Field label="Tìm theo mã hoặc tên ca" value={search} onChange={setSearch} />
-      <Choices label="Trạng thái ca" selected={[status]} onSelect={setStatus} options={[
-        { id: 'all', label: 'Tất cả' }, { id: 'active', label: 'Đang hoạt động' }, { id: 'inactive', label: 'Ngừng hoạt động' },
-      ]} />
-      {!loading && matches?.length === 0 && <Text style={s.muted}>Không tìm thấy ca làm.</Text>}
-      {confirmation && <View style={s.card}>
-        <Text style={s.subtitle}>Ngừng hoạt động ca {confirmation.code}?</Text>
-        <Text style={s.body}>Các lịch đã phân giữ nguyên thông tin ca.</Text>
-        <View style={s.row}><Action kind="danger" disabled={mutation.pending || loading || !data} onPress={() => void changeActive(confirmation)}>Xác nhận ngừng hoạt động</Action>
-          <Action disabled={mutation.pending} onPress={() => setConfirmation(undefined)}>Quay lại</Action></View>
-      </View>}
-      {matches?.map((shift) => {
-        const start = shift.start_time.slice(0, 5), end = shift.end_time.slice(0, 5);
-        const duration = shiftDuration(start, end);
-        return <View key={shift.id} style={s.card}>
-          <Text style={s.subtitle}>{shift.code} · {shift.name}</Text>
-          <Text style={s.body}>{start}–{end}{end < start ? ' · Ca qua đêm' : ''} · Nghỉ {shift.break_minutes} phút</Text>
-          {!!shift.department_ids?.length && <Text style={s.muted}>Bộ phận · {shift.department_ids.map(id =>
-            departments.data?.find(item => item.id === id)?.name ?? 'Không xác định').join(', ')}</Text>}
-          <Text style={s.muted}>Thời lượng làm việc {duration - shift.break_minutes} phút · {shift.is_active ? 'Đang hoạt động' : 'Ngừng hoạt động'}</Text>
-          <View style={s.row}>
-            <Action disabled={mutation.pending || loading || !!confirmation} onPress={() => open(shift)}>Chỉnh sửa ca làm</Action>
-            <Action disabled={mutation.pending || loading || !!confirmation} onPress={() => {
-              mutation.clear();
-              if (shift.is_active) setConfirmation(shift);
-              else void changeActive(shift);
-            }}>{shift.is_active ? 'Ngừng hoạt động' : 'Kích hoạt'}</Action>
-          </View>
-        </View>;
-      })}
-    </>}
-  </>;
+      }} />}
+    {confirmation && <CatalogDialog title={'Ngừng hoạt động ca ' + confirmation.code + '?'}
+      close={() => { setConfirmation(undefined); mutation.clear(); }} pending={mutation.pending} error={mutation.error}
+      footer={<Action kind="danger" disabled={mutation.pending || loading || !data} onPress={() => void changeActive(confirmation)}>Xác nhận ngừng</Action>}>
+      <Text style={s.body}>Các lịch đã phân giữ nguyên thông tin ca.</Text>
+    </CatalogDialog>}
+  </Catalog>;
 }
 
 export function ShiftScreen() {
-  return <SchedulingWorkspace title="Quản lý ca làm">
-    {({ branch, reloadScope }) => <ShiftList key={branch.id} branch={branch} reloadScope={reloadScope} />}
+  return <SchedulingWorkspace title="Mẫu ca" catalog>
+    {({ branch, branches, isAdmin, selectBranch, reloadScope }) => <ShiftList key={branch.id} branch={branch} reloadScope={reloadScope}
+      scope={isAdmin ? <FilterSelect label="Chi nhánh" options={branches.map(branchOption)} value={branch.id} onChange={selectBranch} />
+        : <Text style={s.body}>{branch.name}</Text>} />}
   </SchedulingWorkspace>;
 }

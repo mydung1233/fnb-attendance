@@ -7,7 +7,7 @@ import { Action, Feedback } from '@/src/components/scheduling/Workspace';
 import { formatInstant } from '@/src/phase3/dates';
 import { useFocusedScheduleData, useSchedulingData } from '@/src/phase3/hooks';
 import { newsStyles as s } from '@/src/styles/newsfeed.styles';
-import { AuthorLine, NewsBadges, NewsImage, NewsPage } from './NewsLayout';
+import { AuthorLine, NewsMeta, Pinned, NewsImage, NewsPage } from './NewsLayout';
 import { markNewsRead, newsStatuses, readNews, readNewsHistory, readNewsReaders, readerPageSize, type NewsItem } from './service';
 
 const historyLabels = { CREATE: 'Tạo bản nháp', EDIT: 'Chỉnh sửa', PUBLISH: 'Đăng bài', ARCHIVE: 'Gỡ bài', PIN: 'Ghim', UNPIN: 'Bỏ ghim' };
@@ -20,7 +20,7 @@ function NewsManagementDetails({ item }: { item: NewsItem }) {
   const count = readers.data?.[0]?.eligible_count ?? 0;
   const read = readers.data?.[0]?.read_count ?? 0;
   return <>
-    <View style={s.card}>
+    <View style={s.divider}>
       <Text accessibilityRole="header" style={s.heading}>Lượt đọc</Text>
       <Feedback error={readers.error} loading={readers.loading} />
       {!!readers.error && <Action onPress={() => void readers.refresh()}>Thử lại lượt đọc</Action>}
@@ -35,7 +35,7 @@ function NewsManagementDetails({ item }: { item: NewsItem }) {
         </View>
       </>}
     </View>
-    <View style={s.card}>
+    <View style={s.divider}>
       <Text accessibilityRole="header" style={s.heading}>Lịch sử bài viết</Text>
       <Feedback error={history.error} loading={history.loading} />
       {!!history.error && <Action onPress={() => void history.refresh()}>Thử lại lịch sử</Action>}
@@ -72,13 +72,14 @@ function Details({ id, manage }: { id: string; manage: boolean }) {
       <Text style={s.text}>Bài viết không khả dụng.</Text>
     </View>}
     {item && <>
-      <View style={s.card}>
-        <NewsBadges item={item} />
+      <View style={[s.card, s.article]}>
+        {item.pinned && <Pinned />}
         <Text accessibilityRole="header" style={s.title}>{item.title}</Text>
         <AuthorLine item={item} />
+        <NewsMeta item={item} />
         <Text style={s.muted}>{item.audience_label || 'Toàn hệ thống'}{manage ? ` · ${newsStatuses[item.status]}` : ''}</Text>
         {manage && <Text style={s.muted}>Cập nhật {formatInstant(item.updated_at)}</Text>}
-        {item.content.split(/\n\s*\n/).map((paragraph, index) => <Text key={index} style={s.text}>{paragraph}</Text>)}
+        {item.content.split(/\n\s*\n/).map((paragraph, index) => <Text key={index} style={s.paragraph} selectable>{paragraph}</Text>)}
         {!!item.image_path && <NewsImage key={item.image_path} path={item.image_path} expandable />}
         {readError && <Action onPress={() => setRetryRead(retryRead + 1)}>Thử ghi nhận đã đọc</Action>}
       </View>

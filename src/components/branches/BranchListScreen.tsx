@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { Platform, Text } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import { ProtectedScreen } from '@/src/phase2/access';
 import { listBranches, updateBranch } from '@/src/phase2/service';
 import type { Branch } from '@/src/phase2/types';
 import { useSession } from '@/src/auth/SessionProvider';
-import { BranchShell } from '@/src/components/branches/BranchShell';
-import { branchStyles as styles } from '@/src/styles/branches/branchShared.styles';
-import { theme } from '@/src/styles/theme';
+import { Catalog, CatalogDialog } from '@/src/hrm/Catalog';
+import { Action } from '@/src/components/scheduling/Workspace';
+import { NewBranchForm } from './NewBranchScreen';
+import { BranchDetailForm } from './BranchDetailScreen';
 
 export default function BranchListScreen() {
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -34,35 +35,52 @@ export default function BranchListScreen() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load]);
 
-  const toggleActive = (branch: Branch) => {
-    const nextActive = !branch.is_active;
-    Alert.alert(nextActive ? 'Kích hoạt chi nhánh?' : 'Ngừng hoạt động chi nhánh?', 'Dữ liệu chi nhánh sẽ được giữ nguyên.', [
-      { text: 'Hủy', style: 'cancel' },
-      { text: 'Xác nhận', onPress: () => void (async () => {
-        const result = await updateBranch(branch.id, { is_active: nextActive });
-        if (result.error) Alert.alert('Không thể cập nhật', result.error.message);
-        else { Alert.alert(nextActive ? 'Đã kích hoạt chi nhánh.' : 'Đã ngừng hoạt động chi nhánh.'); void load(); }
-      })() },
-    ]);
-  };
+  const { saved } = useLocalSearchParams<{ saved?: string }>();
+  const [success, setSuccess] = useState(saved === 'new' ? 'Đã tạo chi nhánh.' : saved === 'edit' ? 'Đã lưu thay đổi.' : '');
+  const [editor, setEditor] = useState<Branch | 'new'>();
+  const [target, setTarget] = useState<Branch>();
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState('');
+  const admin = profile?.role === 'ADMIN';
+  const close = () => { setEditor(undefined); setTarget(undefined); setFailure(''); };
+  const done = (notice: string) => { close(); setSuccess(notice); void load(); };
+  async function toggleActive(branch: Branch) {
+    if (pending) return;
+    setPending(true);
+    try {
+      const result = await updateBranch(branch.id, { is_active: !branch.is_active });
+      if (result.error) setFailure(result.error.message);
+      else done(branch.is_active ? 'Đã ngừng hoạt động chi nhánh.' : 'Đã kích hoạt chi nhánh.');
+    } catch (failure) {
+      setFailure(failure instanceof Error ? failure.message : 'Không thể cập nhật chi nhánh.');
+    } finally { setPending(false); }
+  }
 
   return <ProtectedScreen roles={['ADMIN', 'MANAGER']}>
-    <BranchShell><View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} />}>
-        <View style={styles.header}>
-          <View><Text style={styles.eyebrow}>F&B ATTENDANCE</Text><Text style={styles.title}>Chi nhánh</Text><Text style={styles.subtitle}>Cấu hình địa điểm và bán kính chấm công</Text></View>
-          {profile?.role === 'ADMIN' && <Pressable accessibilityRole="button" style={styles.addButton} onPress={() => router.push('/branches/new')}><Text style={styles.addButtonText}>+ Thêm</Text></Pressable>}
-        </View>
-        {!!error && <Text style={styles.error}>{error}</Text>}
-        {loading && branches.length === 0 ? <View style={styles.empty}><ActivityIndicator color={theme.colors.action} /><Text style={styles.emptyText}>Đang tải chi nhánh...</Text></View> : branches.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Chưa có chi nhánh</Text><Text style={styles.emptyText}>Tạo chi nhánh đầu tiên để bắt đầu quản lý địa điểm.</Text></View> : branches.map((branch) => <View key={branch.id} style={styles.card}>
-          <Pressable accessibilityRole="button" onPress={() => router.push(`/branches/${branch.id}`)}>
-            <View style={styles.cardHeader}><View style={styles.cardTitle}><Text style={styles.cardName}>{branch.name}</Text><Text style={styles.code}>{branch.branch_code}</Text></View><View style={[styles.status, branch.is_active ? styles.activeStatus : styles.inactiveStatus]}><Text style={[styles.statusText, branch.is_active ? styles.activeText : styles.inactiveText]}>{branch.is_active ? 'ĐANG HOẠT ĐỘNG' : 'ĐÃ NGỪNG'}</Text></View></View>
-            <Text style={styles.address}>{branch.address}</Text>
-            <View style={styles.metaRow}><View style={styles.meta}><Text style={styles.metaLabel}>GPS</Text><Text style={styles.metaValue}>{branch.latitude.toFixed(5)}, {branch.longitude.toFixed(5)}</Text></View><View style={styles.meta}><Text style={styles.metaLabel}>Bán kính</Text><Text style={styles.metaValue}>{branch.attendance_radius_m} m</Text></View></View>
-          </Pressable>
-          <View style={styles.actionRow}><Pressable accessibilityRole="button" style={styles.actionButton} onPress={() => router.push(`/branches/${branch.id}`)}><Text style={styles.actionText}>Sửa chi nhánh</Text></Pressable>{profile?.role === 'ADMIN' && <Pressable accessibilityRole="button" style={[styles.actionButton, styles.actionButtonDanger]} onPress={() => toggleActive(branch)}><Text style={[styles.actionText, styles.dangerText]}>{branch.is_active ? 'Ngừng hoạt động' : 'Kích hoạt lại'}</Text></Pressable>}</View>
-        </View>)}
-      </ScrollView>
-    </View></BranchShell>
+    <Catalog title="Chi nhánh" numbered columns={['Mã chi nhánh', 'Tên chi nhánh', 'Địa chỉ']} weights={[1.35, 2, 2.7]}
+      refresh={load} loading={loading} error={error} success={success} pending={pending}
+      add={admin ? () => {
+        setSuccess('');
+        if (Platform.OS === 'web') setEditor('new');
+        else router.push('/branches/new');
+      } : undefined}
+      rows={branches.map(branch => ({
+        id: branch.id, name: branch.name, detail: [branch.branch_code, branch.address].filter(Boolean).join(' · '),
+        cells: [branch.branch_code, branch.name, branch.address || '—'], active: branch.is_active, readOnly: !admin,
+        edit: () => {
+          setSuccess('');
+          if (Platform.OS === 'web') setEditor(branch);
+          else router.push(`/branches/${branch.id}`);
+        },
+        toggle: admin ? () => { setSuccess(''); setTarget(branch); } : undefined,
+      }))}>
+      {editor === 'new' ? <NewBranchForm close={close} done={done} /> :
+        editor && <BranchDetailForm id={editor.id} close={close} done={done} />}
+      {target && admin && <CatalogDialog title={target.is_active ? 'Ngừng hoạt động chi nhánh?' : 'Kích hoạt chi nhánh?'}
+        close={close} pending={pending} error={failure}
+        footer={<Action kind={target.is_active ? 'danger' : 'primary'} disabled={pending} onPress={() => void toggleActive(target)}>Xác nhận</Action>}>
+        <Text>{target.name} · Dữ liệu chi nhánh sẽ được giữ nguyên.</Text>
+      </CatalogDialog>}
+    </Catalog>
   </ProtectedScreen>;
 }

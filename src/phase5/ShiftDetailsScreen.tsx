@@ -1,37 +1,94 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useWindowDimensions, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
 import { ProtectedScreen } from '@/src/phase2/access';
 import { ScheduleHeader } from '@/src/components/scheduling/ScheduleHeader';
 import { Action, Feedback, Field } from '@/src/components/scheduling/Workspace';
-import { displayDay, formatInstant } from '@/src/phase3/dates';
+import { isDesktopWeb, sidebarWidth } from '@/src/styles/workspace.styles';
+import { formatCalendarDate, businessDate, formatClock } from '@/src/phase3/dates';
 import { useFocusedScheduleData, useScheduleClock, useSchedulingMutation } from '@/src/phase3/hooks';
 import { scheduleStatus } from '@/src/phase3/personal';
 import type { WorkSchedule } from '@/src/phase3/types';
 import { stateLabels } from '@/src/phase4/history';
+import { theme } from '@/src/styles/theme';
 import { shiftDetailsStyles as s } from '@/src/styles/shiftDetails.styles';
 import { canRequest, requestKinds, requestLabels, requestStatusLabel, type RequestKind } from './requestPolicy';
 import { decideRequest, loadTimesheetRange, readCorrectionShift, readShiftDetails, readSupplementalShift, saveShiftTask, type ShiftTask } from './service';
 import { RequestImagePreview } from './RequestImagePreview';
 import { Icon, type IconName } from '@/src/hrm/UI';
-import { periodCreditMinutes } from './timesheet';
+import { periodCreditMinutes, type TimesheetRow } from './timesheet';
 import { AttendanceCorrectionHistory, correctionAuditHeading } from './AttendanceCorrectionPanel';
 import { supplementalLabels } from './supplementalAttendance';
 
-type Panel = RequestKind | 'TASKS';
-const menu: Panel[] = ['TASKS', ...requestKinds];
-const icons: Record<Panel, IconName> = {
-  TASKS: 'checkbox-outline', LEAVE: 'calendar-clear-outline', EXCHANGE: 'swap-horizontal-outline',
+const icons: Record<RequestKind, IconName> = {
+  LEAVE: 'calendar-clear-outline', EXCHANGE: 'swap-horizontal-outline',
   REPLACEMENT: 'people-outline', RESCHEDULE: 'repeat-outline', LATE: 'log-in-outline', EARLY: 'log-out-outline',
   TEMPORARY_LEAVE: 'walk-outline', ADJUSTMENT: 'create-outline',
 };
-const labels = { TASKS: 'Công việc của ca', ...requestLabels };
-const formatTime = (value?: string | null) => value ? formatInstant(value) : 'Chưa ghi nhận';
+const formatTime = (value?: string | null) => value ? instant(value) : 'Chưa ghi nhận';
 const sourceLabels: Partial<Record<RequestKind, string>> = {
   EXCHANGE: 'Đổi ca đã duyệt', REPLACEMENT: 'Làm thay theo yêu cầu đã duyệt', LEAVE: 'Làm thay theo yêu cầu nghỉ ca đã duyệt', RESCHEDULE: 'Xoay ca đã duyệt',
 };
+
+function ShiftHeading() {
+  const { width } = useWindowDimensions();
+  if (!isDesktopWeb(width)) return <ScheduleHeader title="Chi tiết ca làm" />;
+  return <View style={s.pageIntro}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={() => router.canGoBack() ? router.back() : router.navigate('/dashboard')}
+      style={[s.inline, s.compact, { minHeight: 32 }]}>
+      <Icon name="arrow-back" size={18} /><Text style={s.emphasis}>Quay lại</Text>
+    </Pressable>
+    <Text accessibilityRole="header" style={s.heading}>Chi tiết ca làm</Text>
+    <Text style={s.label}>Theo dõi thông tin ca làm, chấm công và các yêu cầu liên quan.</Text>
+  </View>;
+}
+
+const duration = (minutes?: number) => minutes == null ? '—' : Math.floor(minutes / 60) + ' giờ ' + minutes % 60 + ' phút';
+const instant = (time: string) => formatClock(time) + ' · ' + formatCalendarDate(businessDate(new Date(time)));
+
+function BannerItem({ icon, value }: { icon: IconName; value: string }) {
+  return <View style={s.heroPair}><Icon name={icon} color="#fff" size={18} />
+    <Text style={[s.heroText, { flexShrink: 1 }]}>{value}</Text>
+  </View>;
+}
+
+function CreditSummary({ row }: { row?: TimesheetRow }) {
+  if (!row) return null;
+  const regular = row.regularMinutes ?? Math.max(0, row.minutes - row.supplementalMinutes - row.overtimeMinutes);
+  const supplemental = row.supplementalMinutes + row.overtimeMinutes;
+  return <View style={s.creditSummary}>
+    <View style={[s.creditMetric, s.creditPrimary]}>
+      <Text style={s.creditLabel}>Tổng giờ công</Text>
+      <Text style={s.creditTotal}>{duration(row.minutes)}</Text>
+    </View>
+    {regular > 0 && <View style={s.creditMetric}>
+      <Text style={s.creditLabel}>Công trong ca</Text>
+      <Text style={s.creditValue}>{duration(regular)}</Text>
+    </View>}
+    {supplemental > 0 && <View style={s.creditMetric}>
+      <Text style={s.creditLabel}>Công bổ sung</Text>
+      <Text style={s.creditValue}>{duration(supplemental)}</Text>
+    </View>}
+  </View>;
+}
+
+function SectionTitle({ icon, title }: { icon: IconName; title: string }) {
+  return <View style={s.heroPair}>
+    <Icon name={icon} size={20} />
+    <Text accessibilityRole="header" style={[s.title, s.grow]}>{title}</Text>
+  </View>;
+}
+
+function AttendanceTable({ rows }: { rows: string[][] }) {
+  return <View style={s.grid}>
+    {[['Nội dung', 'Giờ vào', 'Giờ ra'], ...rows].map((line, index) =>
+      <View key={line[0]} style={[s.line, index ? s.rule : s.head, index === 3 && s.teal]}>
+        {line.map((value, col) => <Text key={col} style={[s.cell, !col && s.first, !index && s.tableLabel, value === 'Chưa ghi nhận' && s.label, index === 3 && s.emphasis]}>{value}</Text>)}
+      </View>)}
+  </View>;
+}
 
 function Metric({ title, value }: { title: string; value: string }) {
   return <View style={s.metric}><Text style={s.label}>{title}</Text><Text style={s.value}>{value}</Text></View>;
@@ -40,17 +97,27 @@ function Metric({ title, value }: { title: string; value: string }) {
 function Tasks({ shift, tasks, own, manage, now, refresh }: {
   shift: WorkSchedule; tasks: ShiftTask[]; own: boolean; manage: boolean; now: number; refresh: () => Promise<boolean>;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (tasks.length) setExpanded(true);
+  }, [tasks.length]);
   const [title, setTitle] = useState('');
   const [review, setReview] = useState<{ id: string; note: string }>();
   const mutation = useSchedulingMutation(refresh);
   const scheduled = shift.status === 'SCHEDULED';
   return <View style={s.card}>
-    <Text style={s.title}>Công việc của ca</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={s.heroPair} onPress={() => setExpanded(!expanded)}>
+      <Icon name="checkbox-outline" size={20} />
+      <Text style={[s.title, s.grow]}>Công việc của ca</Text>
+      {!!tasks.length && <Text style={[s.pill, s.teal, s.emphasis]}>{tasks.filter(task => task.completed_at).length}/{tasks.length}</Text>}
+      <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={18} />
+    </Pressable>
+    {expanded && <>
     <Feedback error={mutation.error} success={mutation.success} />
-    {!tasks.length && <Text style={s.label}>Ca này chưa có công việc.</Text>}
+    {!tasks.length && <View style={s.empty}><Icon name="list-outline" /><Text style={[s.label, s.grow]}>Ca này chưa có công việc</Text></View>}
     {tasks.map(task => <View key={task.id} style={s.subcard}>
       <Text style={s.value}>{task.title}</Text>
-      <Text style={s.label}>{task.reviewed_at ? 'Quản lý đã xác nhận' : task.completed_at ? 'Đã làm · Chờ xác nhận' : 'Chưa hoàn thành'}</Text>
+      <Text style={[s.pill, s.compact, task.reviewed_at ? s.active : task.completed_at && s.waiting]}>{task.reviewed_at ? 'Quản lý đã xác nhận' : task.completed_at ? 'Đã làm · Chờ xác nhận' : 'Chưa hoàn thành'}</Text>
       {!!task.review_note && <Text style={s.note}>Nhận xét · {task.review_note}</Text>}
       {scheduled && own && !task.completed_at && now >= Date.parse(shift.scheduled_start_at) &&
         <Action disabled={mutation.pending} onPress={() => void mutation.submit(
@@ -71,13 +138,17 @@ function Tasks({ shift, tasks, own, manage, now, refresh }: {
       <Action kind="primary" disabled={mutation.pending || !title.trim() || title.trim().length > 200} onPress={() => void mutation.submit(
         () => saveShiftTask(shift.id, 'ASSIGN', null, title), 'Đã giao công việc.').then(ok => { if (ok) setTitle(''); })}>Giao công việc</Action>
     </>}
+    </>}
   </View>;
 }
 
 function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
   id: string; uid: string; name: string | null; sent: boolean; initialTasks: boolean; canRevoke: boolean;
 }) {
-  const [panel, setPanel] = useState<'TASKS' | null | undefined>(initialTasks ? 'TASKS' : undefined);
+  const { width } = useWindowDimensions();
+  const desktop = isDesktopWeb(width);
+  const wide = width - (desktop ? sidebarWidth : 0) >= 880;
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const now = useScheduleClock();
   const load = useCallback(async () => {
     const details = await readShiftDetails(id, uid, name);
@@ -91,21 +162,25 @@ function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
   const own = shift?.employee_id === uid;
   const session = data?.session;
   const approved = data?.requests.filter(row => row.status === 'APPROVED') ?? [];
+  const visibleRequests = data?.requests.filter(row => !(row.kind === 'ADJUSTMENT' && row.status === 'APPROVED')) ?? [];
   const leave = approved.some(row => row.kind === 'LEAVE');
   const away = approved.find(row => row.kind === 'TEMPORARY_LEAVE');
   const adjustment = data?.credit?.adjustment;
+  const hasApprovedTimes = !!adjustment || (!!data?.credit?.closing &&
+    (data.credit.start !== session?.checked_in_at || data.credit.end !== session?.checked_out_at));
   const late = approved.find(row => row.kind === 'LATE');
   const early = approved.find(row => row.kind === 'EARLY');
-  const minutes = data?.credit?.minutes ?? 0;
+  const overnight = shift && businessDate(new Date(shift.scheduled_end_at)) !== shift.work_date;
+  const clock = (value?: string | null) => !value ? 'Chưa ghi nhận'
+    : !overnight && businessDate(new Date(value)) === shift?.work_date ? formatClock(value) : instant(value);
   const scheduled = shift?.status === 'SCHEDULED' && !leave;
   const checkOut = session?.state === 'OPEN' && now > Date.parse(session.checked_in_at) && now <= Date.parse(session.checkout_deadline_at);
   const start = shift ? Date.parse(shift.scheduled_start_at) : 0;
   const end = shift ? Date.parse(shift.scheduled_end_at) : 0;
   const checkIn = !session && now >= start - 15 * 60_000 && now <= start + 60 * 60_000 && now < end;
   const activeRequest = (item: RequestKind) => item !== 'ADJUSTMENT' && data?.requests.find(row => row.kind === item && row.status !== 'REJECTED');
-  const available = (item: Panel) => item === 'TASKS' || (!!shift && own && !leave && !data?.credit?.closing && canRequest(item, shift, now)
+  const available = (item: RequestKind) => (!!shift && own && !leave && !data?.credit?.closing && canRequest(item, shift, now)
     && !activeRequest(item));
-  const activePanel = panel === null ? undefined : panel ?? (!own && data?.canManage ? 'TASKS' : undefined);
   const attendanceLabel = leave ? 'Nghỉ ca đã duyệt'
     : shift?.status === 'CANCELLED' ? 'Ca đã hủy'
       : checkOut ? 'Chấm công ra'
@@ -114,41 +189,49 @@ function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
             : checkIn ? 'Chấm công vào' : 'Ngoài khung giờ chấm công';
 
   return <SafeAreaView style={s.safe}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-      <ScheduleHeader title="Chi tiết ca làm" />
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, desktop && s.desktop]}>
+      <ShiftHeading />
       <Feedback loading={loading} error={error || decision.error} success={decision.success ?? (sent ? 'Đã gửi yêu cầu.' : undefined)} />
       {!loading && !error && !data && <Text style={s.label}>Ca làm không khả dụng.</Text>}
       {!!error && <Action onPress={() => void refresh()}>Tải lại</Action>}
       {data && shift && <>
         <View style={s.hero}>
-          <Text style={s.heroText}>{data.branch ?? 'Chi nhánh không khả dụng'}</Text>
-          <Text style={s.heroTitle}>{shift.shift_name_snapshot}</Text>
-          <Text style={s.heroText}>{formatInstant(shift.scheduled_start_at)} → {formatInstant(shift.scheduled_end_at)}</Text>
-          <View style={s.badge}><Text style={s.badgeText}>{leave ? 'Nghỉ ca đã duyệt'
-            : shift.status === 'CANCELLED' ? 'Đã hủy' : session ? stateLabels[session.state] : scheduleStatus(shift, now)}</Text></View>
+          <View style={s.heroGroup}>
+            <Text style={s.branch}>{data.branch ?? 'Chi nhánh không khả dụng'}</Text>
+            <Text style={s.heroTitle}>{shift.shift_name_snapshot}</Text>
+          </View>
+          <View style={s.heroGroup}>
+            <BannerItem icon="calendar-outline" value={formatCalendarDate(shift.work_date)} />
+            <BannerItem icon="time-outline" value={clock(shift.scheduled_start_at) + ' → ' + clock(shift.scheduled_end_at)} />
+          </View>
+          <View style={s.heroGroup}>
+            <BannerItem icon="person-outline" value={data.employee ?? 'Không xem được hồ sơ'} />
+            <View style={s.badge}><Text style={s.badgeText}>{leave ? 'Nghỉ ca đã duyệt'
+              : shift.status === 'CANCELLED' ? 'Đã hủy' : session ? stateLabels[session.state] : scheduleStatus(shift, now)}</Text></View>
+          </View>
         </View>
+        <CreditSummary row={data.credit} />
+        <View style={wide ? s.columns : s.column}>
+        <View style={[s.column, wide && { flex: 3 }]}>
         <View style={s.card}>
-          <View style={s.row}>
-            <Metric title="Ngày chấm công" value={displayDay(shift.work_date) + '/' + shift.work_date.slice(0, 4)} />
-            <Metric title="Nhân viên" value={data.employee ?? 'Không xem được hồ sơ'} />
-          </View>
-          <View style={s.row}>
-            <Metric title="Giờ vào thực tế" value={formatTime(session?.checked_in_at)} />
-            <Metric title="Giờ ra thực tế" value={formatTime(session?.checked_out_at)} />
-            <Metric title="Giờ công ghi nhận" value={`${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`} />
-            {!!data.credit?.closing && <Metric title="Bảng công" value={`Đã chốt công · Phiên bản ${data.credit.closing.version}`} />}
-            {!!data.credit?.source && <Metric title="Nguồn ghi nhận" value={data.credit.source} />}
+          <SectionTitle icon="time-outline" title="Thông tin chấm công" />
+          <AttendanceTable rows={[
+            ['Theo lịch', clock(shift.scheduled_start_at), clock(shift.scheduled_end_at)],
+            ['Thực tế', clock(session?.checked_in_at), clock(session?.checked_out_at)],
+            ['Đã duyệt', hasApprovedTimes ? clock(data.credit?.start) : 'Chưa có', hasApprovedTimes ? clock(data.credit?.end) : 'Chưa có'],
+          ]} />
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }}
+            style={s.detailsToggle} onPress={() => setDetailsOpen(!detailsOpen)}>
+            <Text style={s.detailsLink}>{detailsOpen ? 'Ẩn chi tiết' : 'Xem chi tiết'}</Text>
+            <Icon name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={16} color={theme.colors.action} />
+          </Pressable>
+          {detailsOpen && <View style={s.detailList}>
+            {!!data.credit?.closing && <Metric title="Bảng công" value={`Đã chốt · Phiên bản ${data.credit.closing.version}`} />}
+            {!!data.credit?.source && <Metric title="Nguồn ghi nhận công" value={data.credit.source} />}
             {!!data.credit?.overtimeMinutes && <Metric title="Giờ làm thêm đã duyệt" value={`${data.credit.overtimeMinutes} phút`} />}
-          </View>
-          {adjustment && <View style={s.row}>
-            <Metric title="Giờ điều chỉnh đã duyệt" value={`${formatTime(adjustment.proposed_in)} → ${formatTime(adjustment.proposed_out)}`} />
-          </View>}
-          <View style={s.row}>
-            <Metric title="Được phép ra ngoài trong ca" value={away ? `${formatTime(away.proposed_in)} → ${formatTime(away.proposed_out)}` : 'Chưa có phép được duyệt'} />
+            {away && <Metric title="Được phép ra ngoài trong ca" value={`${formatTime(away.proposed_in)} → ${formatTime(away.proposed_out)}`} />}
             <Metric title="Nguồn phân ca" value={data.source ? sourceLabels[data.source] ?? 'Theo yêu cầu đã duyệt'
               : shift.created_by ? 'Phân lịch thủ công' : 'Chưa có thông tin nguồn'} />
-          </View>
-          {(late || early) && <View style={s.row}>
             {late && <Metric title="Xin đi muộn đã duyệt" value={formatTime(late.proposed_in)} />}
             {early && <Metric title="Xin về sớm đã duyệt" value={formatTime(early.proposed_out)} />}
           </View>}
@@ -158,12 +241,44 @@ function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
             pathname: '/attendance', params: { scheduleId: id },
           })}>{attendanceLabel}</Action>}
         </View>
+        </View>
+        <View style={[s.column, wide && { flex: 2 }]}>
+        <Tasks key={initialTasks ? 'tasks' : 'shift'} shift={shift} tasks={data.tasks} own={own} manage={data.canManage} now={now} refresh={refresh} />
         <View style={s.card}>
-          <AttendanceCorrectionHistory scheduleId={id} canRevoke={canRevoke && !data.credit?.closing} refresh={refresh} prior={[
+          <SectionTitle icon="documents-outline" title="Yêu cầu & lịch sử điều chỉnh" />
+          {!visibleRequests.length && <View style={s.empty}><Icon name="document-text-outline" /><Text style={[s.label, s.grow]}>Chưa có yêu cầu đang xử lý hoặc bị từ chối</Text></View>}
+          {visibleRequests.map(item => <View key={item.id} style={s.requestItem}>
+            <View style={s.inline}>
+              <Text style={[s.value, { flexGrow: 1, flexBasis: 140 }]}>{item.supplemental_type ? supplementalLabels[item.supplemental_type] : requestLabels[item.kind]}</Text>
+              <Text style={[s.pill, item.status === 'PENDING' ? s.waiting : item.status === 'APPROVED' ? s.active : item.status === 'REJECTED' && s.rejected]}>{requestStatusLabel(item)}</Text>
+            </View>
+            {!!item.counterpart_name && <Text style={s.label}>Nhân viên liên quan · {item.counterpart_name}</Text>}
+            {!!item.counterpart_label && <Text style={s.label}>Ca đổi · {item.counterpart_label}</Text>}
+            {!!item.proposed_shift_label && <Text style={s.label}>Ca đề xuất · {item.proposed_shift_label}</Text>}
+            {!!(item.proposed_in || item.proposed_out) && <Text style={s.emphasis}>
+              {item.proposed_in && !item.proposed_out ? 'Giờ vào · ' : item.proposed_out && !item.proposed_in ? 'Giờ ra · ' : ''}
+              {[item.proposed_in, item.proposed_out].filter((t): t is string => !!t).map(instant).join(' → ')}
+            </Text>}
+            {!!item.reason && <Text style={s.note}>Lý do · {item.reason}</Text>}
+            {!!item.attachment_path && <RequestImagePreview path={item.attachment_path} />}
+            {!!item.decided_at && <Text style={s.note}>Cập nhật · {instant(item.decided_at)}</Text>}
+            {!!item.decision_note && <Text style={s.note}>Phản hồi · {item.decision_note}</Text>}
+            {!item.decided_at && !!item.created_at && <Text style={s.note}>Đã gửi · {instant(item.created_at)}</Text>}
+            <View style={s.compact}><Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: item.id } })}>
+              Chi tiết yêu cầu
+            </Action></View>
+            {!item.supplemental_type && data.canManage && !own && item.counterpart_id !== uid && item.status === 'PENDING' && <View style={s.row}>
+              <Action kind="primary" disabled={decision.pending || (!!item.counterpart_id && item.counterpart_accepted !== true)}
+                onPress={() => void decision.submit(() => decideRequest(item.id, true), 'Đã duyệt yêu cầu.')}>Duyệt</Action>
+              <Action kind="danger" disabled={decision.pending}
+                onPress={() => void decision.submit(() => decideRequest(item.id, false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
+            </View>}
+          </View>)}
+          <AttendanceCorrectionHistory timeline scheduleId={id} canRevoke={canRevoke && !data.credit?.closing} refresh={refresh} prior={[
             ...(session ? [{ id: 'original', title: 'Chấm công gốc', source: 'Chấm công trực tiếp',
               start: session.checked_in_at, end: session.checked_out_at, at: session.checked_out_at ?? session.checked_in_at,
               replaced: !!adjustment,
-              minutes: session.checked_out_at ? periodCreditMinutes(session.checked_in_at, session.checked_out_at, shift.break_minutes_snapshot) : 0 }] : []),
+              minutes: session.checked_out_at ? periodCreditMinutes(session.checked_in_at, session.checked_out_at, shift.break_minutes_snapshot, data.credit?.temporary, shift) : 0 }] : []),
             ...approved.filter(item => item.kind === 'ADJUSTMENT').map(item => ({
               id: item.id, title: item.supplemental_type ? supplementalLabels[item.supplemental_type] : 'Điều chỉnh giờ chấm công',
               source: 'Yêu cầu bổ sung được duyệt', start: item.proposed_in, end: item.proposed_out,
@@ -174,55 +289,28 @@ function ShiftDetails({ id, uid, name, sent, initialTasks, canRevoke }: {
             })),
           ]} />
         </View>
-        <View style={s.card}>
-          <Text style={s.title}>{own ? 'Thao tác cho ca này' : 'Công việc của ca'}</Text>
-          {(own ? menu : ['TASKS'] as Panel[]).map(item => {
-            const existing = item === 'TASKS' ? undefined : activeRequest(item);
+        {own && <View style={s.card}>
+          <SectionTitle icon="grid-outline" title="Thao tác cho ca này" />
+          {requestKinds.map(item => {
+            const existing = activeRequest(item);
             const isAvailable = available(item);
-            const isSelected = activePanel === item;
             return <Pressable key={item} accessibilityRole="button"
-              accessibilityState={{ disabled: !isAvailable, selected: isSelected }}
+              accessibilityState={{ disabled: !isAvailable }}
               style={[s.menu, !isAvailable && s.menuDisabled]} disabled={!isAvailable}
               onPress={() => {
-                if (item === 'TASKS') setPanel(isSelected ? null : item);
-                else if (item === 'ADJUSTMENT') router.push({ pathname: '/supplemental-attendance', params: { scheduleId: id, date: shift.work_date } });
+                if (item === 'ADJUSTMENT') router.push({ pathname: '/supplemental-attendance', params: { scheduleId: id, date: shift.work_date } });
                 else router.push({ pathname: '/shift-request/[id]/[kind]', params: { id, kind: item } });
               }}>
               <View style={s.menuIcon}><Icon name={icons[item]} size={20} /></View>
-              <Text style={s.menuLabel}>{labels[item]}</Text>
+              <Text style={s.menuLabel}>{requestLabels[item]}</Text>
               <Text style={existing ? s.menuMeta : s.value}>
-                {existing ? requestStatusLabel(existing) : isSelected ? '⌃' : '›'}
+                {existing ? requestStatusLabel(existing) : '›'}
               </Text>
             </Pressable>;
           })}
-        </View>
-        {activePanel === 'TASKS' ? <Tasks shift={shift} tasks={data.tasks} own={own} manage={data.canManage} now={now} refresh={refresh} />
-          : null}
-        {!!data.requests.length && <View style={s.card}>
-          <Text style={s.title}>Yêu cầu của ca</Text>
-          {data.requests.map(item => <View key={item.id} style={s.subcard}>
-            <Text style={s.value}>{item.supplemental_type ? supplementalLabels[item.supplemental_type] : requestLabels[item.kind]} · {requestStatusLabel(item)}</Text>
-            {!!item.counterpart_name && <Text style={s.label}>Nhân viên liên quan · {item.counterpart_name}</Text>}
-            {!!item.counterpart_label && <Text style={s.label}>Ca đổi · {item.counterpart_label}</Text>}
-            {!!item.proposed_shift_label && <Text style={s.label}>Ca đề xuất · {item.proposed_shift_label}</Text>}
-            {!!(item.proposed_in || item.proposed_out) && <Text style={s.label}>
-              {[item.proposed_in, item.proposed_out].filter((t): t is string => !!t).map(formatInstant).join(' → ')}
-            </Text>}
-            {!!item.reason && <Text style={s.note}>{item.reason}</Text>}
-            {!!item.attachment_path && <RequestImagePreview path={item.attachment_path} />}
-            {!!item.decided_at && <Text style={s.note}>Cập nhật {formatInstant(item.decided_at)}</Text>}
-            {!!item.decision_note && <Text style={s.note}>{item.decision_note}</Text>}
-            {!!item.supplemental_type && <Action onPress={() => router.push({ pathname: '/request-details/[id]', params: { id: item.id } })}>
-              Chi tiết yêu cầu
-            </Action>}
-            {!item.supplemental_type && data.canManage && !own && item.counterpart_id !== uid && item.status === 'PENDING' && <View style={s.row}>
-              <Action kind="primary" disabled={decision.pending || (!!item.counterpart_id && item.counterpart_accepted !== true)}
-                onPress={() => void decision.submit(() => decideRequest(item.id, true), 'Đã duyệt yêu cầu.')}>Duyệt</Action>
-              <Action kind="danger" disabled={decision.pending}
-                onPress={() => void decision.submit(() => decideRequest(item.id, false), 'Đã từ chối yêu cầu.')}>Từ chối</Action>
-            </View>}
-          </View>)}
         </View>}
+        </View>
+        </View>
       </>}
     </ScrollView>
   </SafeAreaView>;
@@ -233,12 +321,12 @@ function SupplementalDetails({ id }: { id: string }) {
   const { data, loading, error } = useFocusedScheduleData(load);
   return <SafeAreaView style={s.safe}>
     <ScrollView contentContainerStyle={s.content}>
-      <ScheduleHeader title="Chi tiết ca làm việc" />
+      <ShiftHeading />
       <Feedback loading={loading} error={error || (data === null ? 'Không tìm thấy ca làm việc.' : undefined)} />
       {data && <View style={s.card}>
         <Text style={s.title}>{data.schedule.shift_name_snapshot}</Text>
         <Metric title="Trạng thái" value={data.status} />
-        <Metric title="Ngày làm việc" value={data.schedule.work_date} />
+        <Metric title="Ngày làm việc" value={formatCalendarDate(data.schedule.work_date)} />
         <Metric title="Giờ bắt đầu" value={formatTime(data.start)} />
         <Metric title="Giờ kết thúc" value={formatTime(data.end)} />
         <Metric title="Thời gian được ghi nhận" value={`${data.minutes} phút`} />
@@ -261,7 +349,7 @@ function CorrectionDetails({ id, canRevoke }: { id: string; canRevoke: boolean }
         <Metric title="Giờ Check-in gốc" value={formatTime(data.correction.original_in)} />
         <Metric title="Giờ Check-out gốc" value={formatTime(data.correction.original_out)} />
         {!!data.row?.source && <Metric title="Nguồn ghi nhận" value={data.row.source} />}
-        <AttendanceCorrectionHistory scheduleId={data.correction.schedule_id ?? undefined} correctionId={id}
+        <AttendanceCorrectionHistory timeline scheduleId={data.correction.schedule_id ?? undefined} correctionId={id}
           canRevoke={canRevoke && !data.row?.closing} refresh={refresh} />
       </View>}
     </ScrollView>

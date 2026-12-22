@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { addDays, displayDay, isoWeek, weekStart } from '@/src/phase3/dates';
+import { formatCalendarDate, addDays, displayDay, isoWeek, weekStart } from '@/src/phase3/dates';
 import { shiftMonth } from '@/src/phase4/history';
 import { filterPopoverStyles as s } from '@/src/styles/filterPopover.styles';
 import { FilterPopover } from './FilterPopover';
@@ -21,7 +21,7 @@ function WeekCalendar({ monday, today, select }: { monday: string; today: string
     {Array.from({ length: 6 }, (_, row) => addDays(first, row * 7)).map(start =>
       <View key={start} style={s.calendarRow}>
         {Array.from({ length: 7 }, (_, col) => addDays(start, col)).map(day =>
-          <Pressable key={day} accessibilityRole="button" accessibilityLabel={day.split('-').reverse().join('/')}
+          <Pressable key={day} accessibilityRole="button" accessibilityLabel={formatCalendarDate(day)}
             accessibilityState={{ selected: start === monday }} onPress={() => select(start)}
             style={({ hovered, pressed }) => [s.day, start === monday && s.active,
               (hovered || pressed) && s.focus, !day.startsWith(month) && s.outsideMonth]}>

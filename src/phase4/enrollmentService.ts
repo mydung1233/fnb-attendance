@@ -16,6 +16,10 @@ export class EnrollmentError extends Error {
   }
 }
 
+export function deleteMyEnrollment() {
+  return supabase.rpc('delete_my_face_enrollment');
+}
+
 export async function readEnrollmentStatus(signal: AbortSignal): Promise<EnrollmentStatus> {
   let result;
   try {

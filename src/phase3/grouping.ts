@@ -1,6 +1,25 @@
 import { shiftInterval } from './dates';
 import type { Shift, WorkSchedule } from './types';
 
+type TimeRange = { start: number; end: number; key: string };
+
+function compareRanges(a: TimeRange, b: TimeRange) {
+  return a.start - b.start || (a.end - a.start) - (b.end - b.start) || a.key.localeCompare(b.key, 'vi');
+}
+
+function clockSeconds(value: string) {
+  const [hours, minutes, seconds = 0] = value.split(':').map(Number);
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+export function sortShiftTimes<T extends { id: string; start_time: string; end_time: string }>(items: readonly T[]): T[] {
+  return items.map(item => {
+    const start = clockSeconds(item.start_time);
+    const end = clockSeconds(item.end_time);
+    return { item, start, end: end < start ? end + 86400 : end, key: item.id };
+  }).sort(compareRanges).map(entry => entry.item);
+}
+
 function shiftGroupKey(branch: string, date: string, id: string, code: string, name: string, breakMinutes: number, start: number, end: number) {
   return JSON.stringify([branch, date, id, code, name, breakMinutes, start, end]);
 }
@@ -46,7 +65,7 @@ export function groupDailyShifts(rows: WorkSchedule[], shifts: Shift[], branchId
     const { startAt, endAt } = shiftInterval(date, template.start_time, template.end_time);
     groups.set(key, { key, name: template.name, code: template.code, breakMinutes: template.break_minutes, start: startAt, end: endAt, rows: [], template, changed: false });
   }
-  return [...groups.values()].sort((a, b) => a.start - b.start || a.code.localeCompare(b.code, 'vi'));
+  return [...groups.values()].sort(compareRanges);
 }
 
 export function activeEmployeeCount(rows: WorkSchedule[]) {
@@ -61,6 +80,15 @@ export function groupSchedulesByEmployee(rows: WorkSchedule[]) {
     schedules.push(row);
     days.set(row.work_date, schedules);
     employees.set(row.employee_id, days);
+  }
+  for (const days of employees.values()) {
+    for (const [day, schedules] of days) {
+      const ordered = schedules.map(item => ({
+        item, start: Date.parse(item.scheduled_start_at), end: Date.parse(item.scheduled_end_at),
+        key: item.shift_id + ':' + item.id,
+      })).sort(compareRanges);
+      days.set(day, ordered.map(entry => entry.item));
+    }
   }
   return employees;
 }

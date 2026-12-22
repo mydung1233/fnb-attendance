@@ -1,14 +1,15 @@
 import { useCallback, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Modal, ScrollView, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Action, Feedback } from '@/src/components/scheduling/Workspace';
 import { Icon } from '@/src/hrm/UI';
-import { formatInstant } from '@/src/phase3/dates';
-import { useFocusedScheduleData } from '@/src/phase3/hooks';
+import { formatCalendarDate, formatInstant } from '@/src/phase3/dates';
+import { useFocusedScheduleData, useScheduleClock } from '@/src/phase3/hooks';
 import { timesheetClosingStyles as s } from '@/src/styles/timesheetClosing.styles';
 import { confirmZeroCredit, readClosingReview, setTimesheetClosed, type ClosingEvent, type ClosingIssue } from './timesheetClosing';
-import type { TimesheetRow } from './timesheet';
+import { hours as hourLabel } from './TimesheetDashboard';
+import { summarizeTimesheet, type TimesheetRow } from './timesheet';
 
 const labels = {
   OPEN: 'Ca chấm công đang mở',
@@ -17,7 +18,6 @@ const labels = {
   PENDING: 'Yêu cầu đang chờ xử lý',
   OVERLAP: 'Khoảng giờ công bị trùng',
 };
-const hourLabel = (minutes: number) => `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`;
 
 function openIssue(issue: ClosingIssue) {
   if (issue.kind === 'PENDING' || issue.target === 'REQUEST') {
@@ -43,10 +43,9 @@ export function TimesheetClosingToolbar({ month, branch, branchName, admin, rows
   const period = review.data?.period;
   const issues = review.data?.issues ?? [];
   const closed = !!period?.closed;
-  const totals = rows.reduce((sum, row) => ({
-    scheduled: sum.scheduled + row.scheduledMinutes, credited: sum.credited + row.minutes,
-    supplemental: sum.supplemental + row.supplementalMinutes, overtime: sum.overtime + row.overtimeMinutes,
-  }), { scheduled: 0, credited: 0, supplemental: 0, overtime: 0 });
+  const now = useScheduleClock();
+  const { assigned, credited, supplemental, overtime } = summarizeTimesheet(rows, now);
+  const totals = { scheduled: assigned, credited, supplemental, overtime };
   const employees = new Set(rows.map(row => row.schedule.employee_id)).size;
   function show(next: typeof dialog) { setNote(''); setError(''); setDialog(next); }
   async function confirm() {
@@ -68,34 +67,35 @@ export function TimesheetClosingToolbar({ month, branch, branchName, admin, rows
   const title = dialog === 'history' ? 'Lịch sử chốt công' : dialog === 'close' ? 'Chốt bảng công'
     : dialog === 'unlock' ? 'Mở khóa bảng công' : 'Xác nhận không tính công';
   return <View style={s.panel}>
-    <View style={s.row}>
-      <Icon name={closed ? 'lock-closed-outline' : 'lock-open-outline'} size={18} />
-      <Text style={s.heading}>{branchName}</Text>
-      <Text style={[s.badge, closed && s.closed]}>{review.loading ? 'Đang tải' :
-        review.error || !review.data ? 'Chưa có trạng thái chốt' : closed ? `Đã chốt công · Phiên bản ${period?.version}` : 'Chưa chốt công'}</Text>
-    </View>
-    <View style={s.row}>
-      <Text style={s.text}>{employees} nhân viên</Text>
-      <Text style={s.text}>Theo lịch {hourLabel(totals.scheduled)}</Text>
-      <Text style={s.text}>Tính công {hourLabel(totals.credited)}</Text>
-      <Text style={s.text}>Bổ sung {hourLabel(totals.supplemental)}</Text>
-      <Text style={s.text}>Làm thêm {hourLabel(totals.overtime)}</Text>
+    <View style={s.summary}>
+      <View style={s.info}>
+        <View style={s.row}>
+          <Icon name={closed ? 'lock-closed-outline' : 'lock-open-outline'} size={18} />
+          <Text style={s.heading}>{branchName}</Text>
+          <Text style={[s.badge, closed && s.closed]}>{review.loading ? 'Đang tải' :
+            review.error || !review.data ? 'Chưa có trạng thái chốt' : closed ? `Đã chốt công · Phiên bản ${period?.version}` : 'Chưa chốt công'}</Text>
+          <Text style={s.meta}>{employees} nhân viên</Text>
+          {!!issues.length && <Text style={s.warning}>{issues.length} vướng mắc</Text>}
+        </View>
+      </View>
+      <View style={s.row}>
+        {admin && !!review.data && <Action kind="primary"
+          disabled={!ready || review.loading || busy || (!closed && (!canCloseMonth || issues.length > 0))}
+          onPress={() => show(closed ? 'unlock' : 'close')}>{closed ? 'Mở khóa bảng công' : 'Chốt bảng công'}</Action>}
+        {!!issues.length && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showIssues }}
+          onPress={() => setShowIssues(!showIssues)}><Text style={s.link}>{showIssues ? 'Ẩn vướng mắc' : 'Xem vướng mắc'}</Text></Pressable>}
+        <Pressable accessibilityRole="button" onPress={() => show('history')}><Text style={s.link}>Lịch sử chốt công</Text></Pressable>
+      </View>
     </View>
     <Feedback loading={review.loading} error={review.error} />
-    {!!review.data && !closed && <View style={s.row}>
-      {Object.entries(labels).map(([kind, label]) => <Text key={kind} style={s.text}>
-        {label} · {issues.filter(issue => issue.kind === kind).length}
-      </Text>)}
+    {showIssues && !!issues.length && <View style={s.row}>
+      {Object.entries(labels).map(([kind, label]) => {
+        const count = issues.filter(issue => issue.kind === kind).length;
+        return count ? <Text key={kind} style={s.warning}>{label} · {count}</Text> : null;
+      })}
     </View>}
-    <View style={s.row}>
-      {admin && !!review.data && <Action kind="primary"
-        disabled={!ready || review.loading || busy || (!closed && (!canCloseMonth || issues.length > 0))}
-        onPress={() => show(closed ? 'unlock' : 'close')}>{closed ? 'Mở khóa bảng công' : 'Chốt bảng công'}</Action>}
-      <Action onPress={() => show('history')}>Lịch sử chốt công</Action>
-      {!!issues.length && <Action onPress={() => setShowIssues(!showIssues)}>{showIssues ? 'Ẩn vướng mắc' : 'Xem vướng mắc'}</Action>}
-    </View>
     {showIssues && issues.slice(0, issueLimit).map(issue => <View key={issue.kind + issue.record_id} style={s.issue}>
-      <Text style={s.text}>{issue.work_date} · {labels[issue.kind]}</Text>
+      <Text style={s.text}>{formatCalendarDate(issue.work_date)} · {labels[issue.kind]}</Text>
       <View style={s.row}>
         <Action onPress={() => openIssue(issue)}>Xem chi tiết</Action>
         {admin && issue.kind === 'MISSING' && <Action onPress={() => show(issue)}>Xác nhận không tính công</Action>}
@@ -106,7 +106,7 @@ export function TimesheetClosingToolbar({ month, branch, branchName, admin, rows
       <SafeAreaView style={s.overlay}>
         <ScrollView style={s.dialog} contentContainerStyle={s.dialogContent} keyboardShouldPersistTaps="handled">
           <Text accessibilityRole="header" style={s.heading}>{title}</Text>
-          <Text style={s.text}>{month} · {branchName}</Text>
+          <Text style={s.text}>{formatCalendarDate(month)} · {branchName}</Text>
           {dialog === 'history' ? <>
             {events.length === 0 && <Text style={s.text}>Chưa có lịch sử chốt công.</Text>}
             {events.map(event => <View key={event.version + event.action} style={s.issue}>
@@ -121,7 +121,7 @@ export function TimesheetClosingToolbar({ month, branch, branchName, admin, rows
               <Text style={s.text}>Bổ sung {hourLabel(totals.supplemental)} · Làm thêm {hourLabel(totals.overtime)}</Text>
               <Text style={s.text}>Sau khi chốt, mọi thay đổi ảnh hưởng tới giờ công kỳ này sẽ bị khóa.</Text>
             </> : typeof dialog === 'object' ? <Text style={s.text}>
-              Xác nhận ca ngày {dialog.work_date} không được tính công thường. Giờ làm thêm đã duyệt vẫn được giữ.
+              Xác nhận ca ngày {formatCalendarDate(dialog.work_date)} không được tính công thường. Giờ làm thêm đã duyệt vẫn được giữ.
             </Text> : <Text style={s.text}>Mở khóa để cập nhật giờ công. Phiên bản {period?.version} vẫn được lưu trong lịch sử.</Text>}
             <Text style={s.text}>{dialog === 'close' ? 'Ghi chú chốt (không bắt buộc)' : 'Lý do (bắt buộc)'}</Text>
             <TextInput accessibilityLabel={dialog === 'close' ? 'Ghi chú chốt' : 'Lý do'} editable={!busy}

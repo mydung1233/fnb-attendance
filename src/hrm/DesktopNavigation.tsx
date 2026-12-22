@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, type Href } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { AppRole } from '@/src/auth/rbac';
 import { workspaceColors as c } from '@/src/styles/theme';
 import { workspace as s } from '@/src/styles/workspace.styles';
@@ -18,12 +18,13 @@ function NavigationLink({ href, label, icon, active, unread }: {
 }) {
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
+  const compact = useWindowDimensions().height < 900;
   return <Link href={href} asChild>
     <Pressable accessibilityRole="link" accessibilityState={{ selected: active }} aria-current={active ? 'page' : undefined}
       accessibilityLabel={label + (unread ? ', ' + unread + ' chưa đọc' : '')}
       onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
       onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
-      style={StyleSheet.flatten([s.navLink, hover && s.navHover, active && s.navActive, focus && s.focus])}>
+      style={StyleSheet.flatten([s.navLink, compact && s.shortLink, hover && s.navHover, active && s.navActive, focus && s.focus])}>
       <Icon name={icon} size={17} color={active ? c.action : c.muted} />
       <Text style={[s.navText, active && s.navActiveText]}>{label}</Text>
       {!!unread && <Text style={s.count}>{unread > 99 ? '99+' : unread}</Text>}
@@ -38,9 +39,10 @@ function NavigationGroup({ group, path, role }: {
   const containsActive = group.tasks.some(task => activeTask(path, task, role));
   const expanded = !choice || choice.expanded || (containsActive && choice.path !== path);
   const [focus, setFocus] = useState(false);
-  return <View style={s.navGroup}>
+  const compact = useWindowDimensions().height < 900;
+  return <View style={[s.navGroup, compact && s.shortGroup]}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded} style={({ pressed }) => [
-      s.navGroupButton, pressed && s.navHover, focus && s.focus,
+      s.navGroupButton, compact && s.shortGroupButton, pressed && s.navHover, focus && s.focus,
     ]} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onPress={() => setChoice({ expanded: !expanded, path })}>
       <Text style={s.navGroupText}>{group.title}</Text>
       <Icon name={expanded ? 'chevron-down' : 'chevron-forward'} size={13} color={c.muted} />

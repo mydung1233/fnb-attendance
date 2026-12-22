@@ -9,6 +9,7 @@ import { listDepartments } from '@/src/phase2/departments';
 import type { Branch, Department } from '@/src/phase2/types';
 import { useSchedulingData } from '@/src/phase3/hooks';
 import { managementBranches } from '@/src/phase3/service';
+import { useContentWidth } from '@/src/hrm/DashboardUI';
 import { RequestField } from '@/src/phase5/RequestFields';
 import { RequestImageField } from '@/src/phase5/RequestImageField';
 import type { RequestImage } from '@/src/phase5/requestAttachments';
@@ -28,6 +29,7 @@ function Toggle({ label, value, change, disabled }: { label: string; value: bool
 function Form({ uid, admin, item, branches, departments }: {
   uid: string; admin: boolean; item: NewsItem | null; branches: Branch[]; departments: Department[];
 }) {
+  const wide = useContentWidth() >= 700;
   const [title, setTitle] = useState(item?.title ?? '');
   const [content, setContent] = useState(item?.content ?? '');
   const [category, setCategory] = useState<Category>(item?.category ?? 'NOTICE');
@@ -67,20 +69,27 @@ function Form({ uid, admin, item, branches, departments }: {
     } finally { setPending(false); running.current = false; }
   }
   return <>
-    <View style={s.card}>
+    <View style={[s.card, wide && s.roomy, { gap: 16 }]}>
       <RequestField label="Tiêu đề" required>
-        <TextInput accessibilityLabel="Tiêu đề" style={s.field} value={title} onChangeText={setTitle} maxLength={160} editable={!pending} />
+        <TextInput accessibilityLabel="Tiêu đề" style={s.field} placeholder="Nhập tiêu đề bài viết" placeholderTextColor={theme.colors.placeholder} value={title} onChangeText={setTitle} maxLength={160} editable={!pending} />
       </RequestField>
-      <RequestField label="Danh mục" required><FilterSelect label="Danh mục" value={category}
-        options={options} disabled={pending} onChange={value => setCategory(value as Category)} /></RequestField>
       <RequestField label="Nội dung" required>
-        <TextInput accessibilityLabel="Nội dung" style={[s.field, s.textarea]} multiline value={content}
+        <TextInput accessibilityLabel="Nội dung" style={[s.field, s.textarea]} multiline placeholder="Nhập nội dung bài viết" placeholderTextColor={theme.colors.placeholder} value={content}
           onChangeText={setContent} maxLength={12000} editable={!pending} />
       </RequestField>
-      {published ? <Text style={s.muted}>Đối tượng nhận · {item.audience_label || 'Toàn hệ thống'}</Text> : <>
-        <RequestField label="Đối tượng nhận" required><FilterSelect label="Đối tượng nhận" value={audience}
-          options={Object.entries(audiences).filter(([id]) => admin || id !== 'SYSTEM').map(([id, label]) => ({ id, label }))}
-          disabled={pending} onChange={value => setAudience(value as Audience)} /></RequestField>
+      <View style={wide ? s.inline : s.stack}>
+        <View style={wide && s.fill}>
+          <RequestField label="Danh mục" required><FilterSelect label="Danh mục" value={category}
+            options={options} disabled={pending} onChange={value => setCategory(value as Category)} /></RequestField>
+        </View>
+        <View style={wide && s.fill}>
+          {published ? <Text style={s.muted}>Đối tượng nhận · {item.audience_label || 'Toàn hệ thống'}</Text> :
+            <RequestField label="Đối tượng nhận" required><FilterSelect label="Đối tượng nhận" value={audience}
+              options={Object.entries(audiences).filter(([id]) => admin || id !== 'SYSTEM').map(([id, label]) => ({ id, label }))}
+              disabled={pending} onChange={value => setAudience(value as Audience)} /></RequestField>}
+        </View>
+      </View>
+      {!published && <>
         {audience !== 'SYSTEM' && <RequestField label="Chi nhánh" required><FilterSelect label="Chi nhánh" value={branch}
           options={branches.filter(option => option.is_active || option.id === item?.branch_id).map(option => ({ id: option.id, label: option.name }))}
           disabled={pending} onChange={setBranch} /></RequestField>}
@@ -92,13 +101,15 @@ function Form({ uid, admin, item, branches, departments }: {
         <Action disabled={pending} onPress={() => setSavedImage(null)}>Gỡ ảnh đã lưu</Action>
       </View>}
       <RequestImageField value={image} onChange={setImage} disabled={pending} />
-      <Toggle label="Ghim bài viết" value={pinned} change={setPinned} disabled={pending} />
-      <Toggle label="Đánh dấu quan trọng" value={important} change={setImportant} disabled={pending} />
-      {!published && <Toggle label="Gửi thông báo đến nhân viên" value={notify} change={setNotify} disabled={pending} />}
+      <View style={s.divider}>
+        <Toggle label="Ghim bài viết" value={pinned} change={setPinned} disabled={pending} />
+        <Toggle label="Đánh dấu quan trọng" value={important} change={setImportant} disabled={pending} />
+        {!published && <Toggle label="Gửi thông báo đến nhân viên" value={notify} change={setNotify} disabled={pending} />}
+      </View>
       <Feedback error={error} loading={pending} />
-      <View style={s.row}>
+      <View style={s.footer}>
         <Action disabled={pending} onPress={() => router.canGoBack() ? router.back() : router.replace('/newsfeed')}>Hủy</Action>
-        {!published && <Action disabled={pending || !draftReady} onPress={() => void save(false)}>Lưu bản nháp</Action>}
+        {!published && <Action disabled={pending || !draftReady} onPress={() => void save(false)}>{wide ? 'Lưu bản nháp' : 'Lưu nháp'}</Action>}
         <Action kind="primary" disabled={pending || !publishReady}
           onPress={() => published ? void save(true) : setConfirm(true)}>{published ? 'Lưu chỉnh sửa' : 'Đăng bài'}</Action>
       </View>

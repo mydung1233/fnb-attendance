@@ -13,6 +13,7 @@ jest.mock('@/src/phase2/access', () => ({ ProtectedScreen: jest.fn() }));
 jest.mock('@/src/phase3/hooks', () => ({ useFocusedScheduleData: jest.fn() }));
 jest.mock('@/src/phase4/historyService', () => ({ listAttendanceHistory: jest.fn() }));
 jest.mock('@/src/components/scheduling/ScheduleHeader', () => ({ ScheduleHeader: jest.fn() }));
+jest.mock('@/src/hrm/UI', () => ({ Icon: () => null }));
 jest.mock('@/src/components/scheduling/Workspace', () => ({
   Choices: ({ label }: { label: string }) => jest.requireActual('react').createElement('button', null, label),
 }));

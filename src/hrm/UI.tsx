@@ -11,12 +11,12 @@ export type IconName = ComponentProps<typeof Ionicons>['name'];
 export function Icon({ name, size = 22, color = theme.colors.action }: { name: IconName; size?: number; color?: string }) {
   return <Ionicons name={name} size={size} color={color} />;
 }
-export function Avatar({ name, uri }: { name: string; uri?: string }) {
+export function Avatar({ name, uri, size }: { name: string; uri?: string; size?: number }) {
   const [failedUri, setFailedUri] = useState<string>();
   const initials = name.trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toLocaleUpperCase();
-  return <View style={s.avatar}>{uri && uri !== failedUri
-    ? <Image source={{ uri }} style={s.avatarImage} onError={() => setFailedUri(uri)} />
-    : <Text style={s.avatarText}>{initials}</Text>}</View>;
+  return <View style={[s.avatar, { overflow: 'hidden', flexShrink: 0 }, size !== undefined && { width: size, height: size }]}>{uri && uri !== failedUri
+    ? <Image key={uri} resizeMode="cover" source={{ uri }} style={s.avatarImage} onError={() => setFailedUri(uri)} />
+    : <Text style={[s.avatarText, size !== undefined && { fontSize: Math.round(size * 0.35) }]}>{initials}</Text>}</View>;
 }
 export function HrmPage({ title, children, root = false }: { title?: string; children: ReactNode; root?: boolean }) {
   return <SafeAreaView style={s.shell} edges={root ? ['top'] : ['top', 'bottom']}>

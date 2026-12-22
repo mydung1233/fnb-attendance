@@ -1,3 +1,4 @@
+import { EmployeeAvatar } from '@/src/hrm/EmployeeAvatar';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import type { EmployeeDirectoryRow } from '@/src/phase2/types';
@@ -65,7 +66,7 @@ export function DailyShiftCards({ groups, date, now, status, searching, allowedE
           const warning = warningById.get(row.id);
           return <Pressable accessibilityRole="button" accessibilityLabel={`Xem chi tiết lịch của ${label}`}
             key={row.id} style={s.person} onPress={() => inspect(row.id)}>
-            <View style={s.avatar}><Text style={s.accent}>{employee ? label.trim().charAt(0).toLocaleUpperCase() : '•'}</Text></View>
+            <EmployeeAvatar name={employee ? label : "•"} userId={row.employee_id} size={34} />
             <View style={s.grow}>
               <Text style={s.strong}>{label}</Text>
               {employee && <Text style={s.muted}>{employee.employee_code} · {employee.employment_type === 'FULL_TIME' ? 'Toàn thời gian' : 'Bán thời gian'}</Text>}

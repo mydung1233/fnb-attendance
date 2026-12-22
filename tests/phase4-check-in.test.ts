@@ -1,3 +1,4 @@
+import { dashboardShifts } from '@/src/hrm/dashboardShifts';
 import { advanceDemo, demoShift, initialDemo, recordDemo } from '@/src/phase4/attendanceDemo';
 import {
   attendanceAction, attendanceAvailability, attendanceQueryWindow, buildShiftChoices, gpsPreview, isOvernight,
@@ -81,6 +82,43 @@ describe('dashboard attendance selection', () => {
     scheduled_start_at: '2027-01-01T08:00:00+07:00', scheduled_end_at: '2027-01-01T12:00:00+07:00',
   };
   const scope = { ...active, assignments: [{ branch_id: branch.id, assigned_at: '2026-12-31' }] };
+
+  it('keeps tomorrow separate, avoids duplicate next shifts and recognizes a finished day', () => {
+    const choices = buildShiftChoices([day], [], [branch]);
+    const before = dashboardShifts(choices, scope, Date.parse(night.scheduled_start_at), new Map());
+    expect(before.main).toBeUndefined();
+    expect(before.next?.id).toBe(day.id);
+    const morning = dashboardShifts(choices, scope, Date.parse(day.scheduled_start_at) - 3600000, new Map());
+    expect(morning.main?.upcoming).toBe(true);
+    expect(morning.next).toBeUndefined();
+    const finished = dashboardShifts(choices, scope, Date.parse(day.scheduled_end_at),
+      new Map([[day.id, { start: day.scheduled_start_at, end: day.scheduled_end_at }]]));
+    expect(finished.allComplete).toBe(true);
+    expect(finished.main).toMatchObject({ complete: true, working: false, checkin: false, checkout: false });
+  });
+
+  it('keeps an open overnight session primary until expiry, then shows its warning once', () => {
+    const choices = buildShiftChoices([night, day], [open], [branch]);
+    const atStart = dashboardShifts(choices, scope, Date.parse(open.checked_in_at), new Map());
+    expect(atStart.main).toMatchObject({ working: true, checkout: false, checkin: false });
+    const morning = dashboardShifts(choices, scope, Date.parse(day.scheduled_start_at), new Map());
+    expect(morning.main).toMatchObject({ id: night.id, working: true, checkout: true });
+    const expired = dashboardShifts(choices, scope, Date.parse(open.checkout_deadline_at) + 1, new Map());
+    expect(expired.main).toMatchObject({ id: day.id, checkin: true });
+    expect(expired.warnings).toMatchObject([{ id: night.id, type: 'MISSING_OUT' }]);
+    expect(expired.others).toHaveLength(0);
+  });
+
+  it('keeps missing-in and pending cases distinct from completed and approved leave', () => {
+    const choices = buildShiftChoices([day], [], [branch]);
+    const now = Date.parse(day.scheduled_end_at);
+    const result = dashboardShifts(choices, scope, now, new Map([[day.id, { end: day.scheduled_end_at, pending: true }]]));
+    expect(result.main?.warning).toMatchObject({ type: 'MISSING_IN', pending: true });
+    expect(result.warnings).toHaveLength(0);
+    expect(result.allComplete).toBe(false);
+    expect(dashboardShifts(choices, scope, now, new Map([[day.id, { leave: true }]])).main)
+      .toMatchObject({ leave: true, checkin: false, checkout: false, warning: undefined });
+  });
 
   it('prioritizes the next eligible shift over an expired overnight session', () => {
     const choices = buildShiftChoices([day, night], [open], [branch]);

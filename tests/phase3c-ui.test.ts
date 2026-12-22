@@ -4,6 +4,7 @@ import AssignmentScreen from '@/src/hrm/AssignmentScreen';
 import AttendanceOverview from '@/src/hrm/AttendanceOverview';
 import { buildTimesheet } from '@/src/phase5/timesheet';
 import Dashboard from '@/app/dashboard';
+import { Avatar } from '@/src/hrm/UI';
 import { DashboardAttendanceCard } from '@/src/hrm/DashboardAttendanceCard';
 import { buildShiftChoices } from '@/src/phase4/checkIn';
 import { refreshReminders } from '@/src/notifications/signals';
@@ -15,17 +16,19 @@ import type { AppRole } from '@/src/auth/rbac';
 import type { Branch, EmployeeDirectoryRow } from '@/src/phase2/types';
 import type { PersonalSchedule, Shift, WorkSchedule } from '@/src/phase3/types';
 
-jest.mock('@/src/hrm/ManagementScheduleSummary', () => ({ ManagementScheduleSummary: () => null }));
+jest.mock('@/src/phase5/RequestPicker', () => jest.requireActual('@/src/phase5/RequestPicker.web'));
 jest.mock('@/src/phase5/RequestImageField', () => ({ RequestImageField: () => null }));
 jest.mock('@/src/phase5/requestAttachments', () => ({ uploadRequestImage: async () => undefined }));
 jest.mock('@/src/phase5/attendanceCorrections', () => ({
-  listAttendanceCorrections: async () => [], listCorrectionBranchAssignments: (...args: unknown[]) => mockCorrectionAssignments(...args),
+  listAttendanceCorrections: (...args: unknown[]) => mockHistory(...args), listCorrectionBranchAssignments: (...args: unknown[]) => mockCorrectionAssignments(...args),
   correctionRevision: () => null,
   newCorrectionId: () => 'test-correction', applyAttendanceCorrection: (...args: unknown[]) => mockApplyCorrection(...args),
 }));
 
 const mockPersonalWeek = jest.fn();
-const mockPersonalSummary = jest.fn();
+const mockFeed = jest.fn();
+const mockMonth = jest.fn();
+const mockRequests = jest.fn();
 const mockBranches = jest.fn();
 const mockDirectory = jest.fn();
 const mockListSchedules = jest.fn();
@@ -34,6 +37,7 @@ const mockSaveScheduleCell = jest.fn();
 const mockCreateSchedule = jest.fn();
 const mockReadCreatedSchedule = jest.fn();
 const mockWeeklyAttendance = jest.fn();
+const mockHistory = jest.fn();
 const mockApplyCorrection = jest.fn();
 const mockCorrectionAssignments = jest.fn();
 const mockFocus = { current: true };
@@ -44,7 +48,15 @@ const mockAuth = { current: {} as ReturnType<typeof auth> };
 jest.mock('@/src/phase2/departments', () => ({
   ...jest.requireActual('@/src/phase2/departments'), listDepartments: async () => [],
 }));
-jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@/src/lib/supabase', () => ({
+  supabase: {
+    rpc: async (name: string, filters: unknown) => ({ data: name === 'news_feed' ? await mockFeed(filters) : 0 }),
+    from: () => ({
+      select() { return this; }, in() { return this; }, is() { return this; }, order() { return this; },
+      limit: async () => ({ data: [] }), range: () => ({ returns: async () => ({ data: [] }) }),
+    }),
+  },
+}));
 jest.mock('@/src/phase4/checkInService', () => ({
   readDashboardAttendance: (...args: unknown[]) => mockDashboardAttendance(...args),
 }));
@@ -53,6 +65,8 @@ jest.mock('@/src/phase2/service', () => ({ listEmployees: async () => ({ data: [
 jest.mock('@/src/phase5/BusinessScreen', () => ({ Timesheet: () => null }));
 jest.mock('@/src/phase5/export', () => ({ exportWorkbook: async () => {} }));
 jest.mock('@/src/phase5/service', () => ({
+  listRequests: () => mockRequests(),
+  loadTimesheet: (...args: unknown[]) => mockMonth(...args),
   loadTimesheetRange: (...args: unknown[]) => mockWeeklyAttendance(...args),
   loadLabels: async () => ({ employees: new Map(), branches: new Map() }),
 }));
@@ -60,7 +74,6 @@ jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('@/src/auth/SessionProvider', () => ({ useSession: () => mockAuth.current }));
 jest.mock('@/src/phase3/service', () => ({
   listPersonalWeek: (...args: unknown[]) => mockPersonalWeek(...args),
-  listPersonalSummary: (...args: unknown[]) => mockPersonalSummary(...args),
   managementBranches: (...args: unknown[]) => mockBranches(...args),
   schedulingEmployees: (...args: unknown[]) => mockDirectory(...args),
   listSchedules: (...args: unknown[]) => mockListSchedules(...args),
@@ -163,12 +176,15 @@ beforeEach(() => {
     date, choices: [], scope: { employee: null, assignments: [] }, decisions: new Map(),
   }));
   mockPersonalWeek.mockResolvedValue([card]);
-  mockPersonalSummary.mockResolvedValue([card]);
+  mockFeed.mockResolvedValue([]);
+  mockMonth.mockResolvedValue([]);
+  mockRequests.mockResolvedValue([]);
   mockBranches.mockResolvedValue([branch]);
   mockDirectory.mockResolvedValue({ employees: [employee], eligible: [employee] });
   mockListSchedules.mockResolvedValue([row]);
   mockListShifts.mockResolvedValue([shift]);
   mockWeeklyAttendance.mockResolvedValue([]);
+  mockHistory.mockResolvedValue([]);
   mockCorrectionAssignments.mockResolvedValue([]);
 });
 
@@ -248,13 +264,18 @@ test('renders a scoped weekly attendance grid and opens the details modal on com
   click('Ảnh chụp ca cũ, 21:00 – 06:00 (+1), Chưa đến giờ');
   expect(document.body.textContent).toContain('Thông tin lịch làm việc');
   expect(document.body.textContent).toContain('Giờ Check-out gốc');
-  expect(document.body.textContent).not.toContain('Bổ sung công');
+  expect(document.body.textContent).toContain('Chỉ có thể bổ sung công sau khi ca kết thúc.');
+  const disabled = document.body.querySelector<HTMLElement>('[aria-label="Bổ sung công"]');
+  expect(disabled?.getAttribute('aria-disabled')).toBe('true');
+  act(() => disabled?.click());
+  expect(document.body.textContent).not.toContain('Bổ sung công cho nhân viên');
   mockWidth.current = 1440;
   act(() => root.render(createElement(AttendanceOverview)));
   expect(document.body.textContent).toContain('Thông tin lịch làm việc');
 });
 
-test('opens the administrative form with its schedule, confirms and refreshes the weekly grid', async () => {
+test.each([360, 390, 430, 1366])('opens the correct schedule from the two-button footer and refreshes at %ipx', async width => {
+  mockWidth.current = width;
   jest.setSystemTime(new Date('2026-12-05T08:00:00Z'));
   mockAuth.current = auth('ADMIN', 'administrator');
   mockWeeklyAttendance.mockResolvedValue(buildTimesheet([row], [], []));
@@ -267,8 +288,16 @@ test('opens the administrative form with its schedule, confirms and refreshes th
   act(() => root.render(createElement(AttendanceOverview)));
   await flush();
   await flush();
-  click('Ảnh chụp ca cũ, 21:00 – 06:00 (+1), Thiếu Check-in');
+  click('Ảnh chụp ca cũ, 21:00 – 06:00 (+1), Thiếu Check-in và Check-out');
+  expect(document.body.textContent).toContain('Đang tải lịch sử điều chỉnh công.');
   await flush();
+  expect(document.body.textContent).toContain('Chưa có điều chỉnh công.');
+  expect(document.body.textContent).not.toContain('Đến phần bổ sung công');
+  const buttons = document.body.querySelectorAll<HTMLElement>('[aria-label="Bổ sung công"]');
+  expect(buttons).toHaveLength(1);
+  const footer = buttons[0].parentElement!;
+  expect([...footer.querySelectorAll('[role="button"],button')].map(button => button.getAttribute('aria-label')))
+    .toEqual(['Đóng', 'Bổ sung công']);
   click('Bổ sung công');
   expect(document.body.textContent).toContain('Bổ sung công cho nhân viên');
   expect(document.body.textContent).toContain('Ảnh chụp ca cũ');
@@ -287,6 +316,41 @@ test('opens the administrative form with its schedule, confirms and refreshes th
   }));
   expect(mockWeeklyAttendance).toHaveBeenCalledTimes(2);
   expect(document.body.textContent).toContain('Điều chỉnh đã duyệt');
+});
+
+test('prevents edits until the selected schedule history has successfully reloaded', async () => {
+  jest.setSystemTime(new Date('2026-12-05T08:00:00Z'));
+  mockAuth.current = auth('ADMIN', 'administrator');
+  mockWeeklyAttendance.mockResolvedValue(buildTimesheet([row], [], []));
+  act(() => root.render(createElement(AttendanceOverview)));
+  await flush();
+  await flush();
+  mockHistory.mockRejectedValueOnce(new Error('offline'));
+  click('Ảnh chụp ca cũ, 21:00 – 06:00 (+1), Thiếu Check-in và Check-out');
+  await flush();
+  expect(mockHistory).toHaveBeenCalledWith(expect.objectContaining({ scheduleId: row.id }));
+  expect(document.body.textContent).toContain('Hãy tải lại lịch sử điều chỉnh công trước khi bổ sung.');
+  expect(document.body.textContent).not.toContain('Chưa có điều chỉnh công.');
+  click('Bổ sung công');
+  expect(document.body.textContent).not.toContain('Bổ sung công cho nhân viên');
+  click('Tải lại lịch sử');
+  await flush();
+  click('Bổ sung công');
+  expect(document.body.textContent).toContain('Bổ sung công cho nhân viên');
+});
+
+test('keeps the manager’s own shift on the personal supplemental request route', async () => {
+  jest.setSystemTime(new Date('2026-12-05T08:00:00Z'));
+  mockAuth.current = auth('MANAGER');
+  mockWeeklyAttendance.mockResolvedValue(buildTimesheet([row], [], []));
+  act(() => root.render(createElement(AttendanceOverview)));
+  await flush();
+  await flush();
+  click('Ảnh chụp ca cũ, 21:00 – 06:00 (+1), Thiếu Check-in và Check-out');
+  await flush();
+  click('Bổ sung công');
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/supplemental-attendance', params: { scheduleId: row.id, date } });
+  expect(document.body.textContent).not.toContain('Bổ sung công cho nhân viên');
 });
 
 test('offers distinct scheduling and supplemental work actions in an unassigned daily cell', async () => {
@@ -355,12 +419,13 @@ test('denies EMPLOYEE management and ADMIN personal access, and keeps role-aware
   mockAuth.current = auth('MANAGER');
   act(() => root.render(createElement(Dashboard)));
   await flush();
-  expect(host.textContent).toContain('Hôm nay không có ca làm');
-  expect(host.textContent).toContain('Lịch làm việc');
-  expect(mockPersonalSummary).toHaveBeenCalledWith(employee.user_id, date);
+  expect(host.textContent).toContain('Hôm nay bạn không có ca làm');
+  expect(host.textContent).toContain('Lịch làm');
+  expect(mockMonth).toHaveBeenCalledWith(date.slice(0, 7), employee.user_id, true);
+  expect(mockDashboardAttendance).toHaveBeenCalledWith(employee.user_id, date);
 });
 
-test('expires Check-in on the dashboard with a local timer and opens the contextual missing attendance request', async () => {
+test('renders the whole check-in banner as the attendance action and opens missing attendance requests on expiry', async () => {
   const now = Date.now();
   const schedule = { ...row, scheduled_start_at: new Date(now - 3_599_990).toISOString(),
     scheduled_end_at: new Date(now + 20).toISOString() };
@@ -370,13 +435,25 @@ test('expires Check-in on the dashboard with a local timer and opens the context
   mockDashboardAttendance.mockResolvedValue(data);
   act(() => root.render(createElement(DashboardAttendanceCard, { uid: employee.user_id, date, now })));
   await flush();
-  expect(host.textContent).toContain('Check-in');
+  expect(host.textContent).toContain('Chấm công vào');
+  expect(host.querySelector('[aria-label="Check-in"]')).toBeNull();
+  const banner = host.querySelector<HTMLElement>('[aria-label="Chấm công vào"]');
+  expect(banner?.textContent).toContain(schedule.shift_name_snapshot);
+  expect(banner?.textContent).toMatch(/\d{2}:\d{2} – \d{2}:\d{2}/);
+  expect(banner?.textContent).not.toContain('Chi nhánh');
+  expect(banner?.textContent).not.toContain('Hôm nay');
+  expect(window.getComputedStyle(banner!).backgroundImage).toContain('linear-gradient');
+  const checkInGradient = window.getComputedStyle(banner!).backgroundImage;
+  act(() => banner?.click());
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/attendance', params: { scheduleId: schedule.id, action: 'CHECK_IN' } });
   await act(async () => { jest.advanceTimersByTime(10); });
-  expect(host.textContent).toContain('Không còn ca cần chấm công');
+  expect(host.textContent).toContain('Ngoài khung giờ chấm công vào.');
   expect(host.textContent).not.toContain('Check-in');
   await act(async () => { jest.advanceTimersByTime(10); });
-  expect(host.textContent).toContain('Bạn có ca thiếu chấm công');
-  click('Yêu cầu bổ sung chấm công');
+  expect(host.textContent).toContain('Thiếu Check-in và Check-out');
+  const warningBanner = host.querySelector<HTMLElement>('[aria-label="Thiếu Check-in và Check-out"]');
+  expect(window.getComputedStyle(warningBanner!).backgroundImage).not.toBe(checkInGradient);
+  click('Yêu cầu bổ sung công');
   expect(router.push).toHaveBeenLastCalledWith({ pathname: '/supplemental-attendance',
     params: { scheduleId: schedule.id, missing: 'MISSING_BOTH' } });
   expect(mockDashboardAttendance).toHaveBeenCalledTimes(1);
@@ -384,14 +461,18 @@ test('expires Check-in on the dashboard with a local timer and opens the context
   act(() => refreshReminders());
   await act(async () => { jest.advanceTimersByTime(150); });
   expect(host.textContent).toContain('Đang chờ phê duyệt');
-  expect(host.textContent).not.toContain('Yêu cầu bổ sung chấm công');
+  expect(host.textContent).not.toContain('Yêu cầu bổ sung công');
   mockDashboardAttendance.mockResolvedValue({ ...data, decisions: new Map([[schedule.id, {
     start: schedule.scheduled_start_at, end: schedule.scheduled_end_at,
   }]]) });
   act(() => refreshReminders());
   await act(async () => { jest.advanceTimersByTime(150); });
   expect(host.textContent).toContain('Đã hoàn thành ca');
-  expect(host.textContent).not.toContain('Bạn có ca thiếu chấm công');
+  const completeBanner = host.querySelector<HTMLElement>('[aria-label="Đã hoàn thành ca"]');
+  expect(window.getComputedStyle(completeBanner!).backgroundImage).not.toBe(checkInGradient);
+  expect(host.textContent).not.toContain('Chi tiết ca');
+  expect(host.textContent).not.toContain('Xem kết quả chấm công');
+  expect(host.textContent).not.toContain('Thiếu Check-in và Check-out');
 });
 
 test('ignores an old account response after switching and clears results on logout', async () => {
@@ -487,4 +568,134 @@ test('adds only eligible new assignments and keeps employees already on the shif
   click('Cập nhật');
   await flush();
   expect(mockSaveScheduleCell).toHaveBeenCalledWith(branch.id, shift, date, [row], [second.user_id], []);
+});
+
+test.each([['ADMIN', 1366], ['MANAGER', 1440], ['MANAGER', 390]] as const)(
+  'shows scoped shifts and actionable approvals for %s at %ipx', async (role, width) => {
+    mockAuth.current = auth(role, 'reviewer');
+    mockWidth.current = width;
+    mockWeeklyAttendance.mockResolvedValue(buildTimesheet([row], [], []));
+    mockRequests.mockResolvedValue([
+      { kind: 'LEAVE', status: 'PENDING', employee_id: employee.user_id, branch_id: branch.id },
+      { status: 'PENDING', employee_id: 'reviewer', branch_id: branch.id },
+      { status: 'PENDING', employee_id: 'other', branch_id: 'outside' },
+      { status: 'PENDING', employee_id: employee.user_id, branch_id: branch.id, counterpart_id: 'peer', counterpart_accepted: false },
+    ]);
+    act(() => root.render(createElement(Dashboard)));
+    await flush();
+    await flush();
+    expect(mockWeeklyAttendance).toHaveBeenCalledWith(date, date, { branchId: branch.id });
+    expect(host.textContent).toContain(width < 720 ? 'Có lịch làm1' : 'Nhân viên có lịch làm1');
+    expect(host.textContent).toContain('Xin nghỉ ca1');
+    expect(host.textContent).toContain('21:00 – 06:00 (+1)');
+    expect(host.textContent).toContain('Thiếu chấm công0');
+    click('Phân ca ' + row.shift_name_snapshot);
+    expect(host.textContent).toContain(employee.employee_code);
+    if (role === 'ADMIN') expect(mockDashboardAttendance).not.toHaveBeenCalled();
+    else expect(mockDashboardAttendance).toHaveBeenCalledWith('reviewer', date);
+    click('Xem lịch làm việc');
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/schedules', params: { branch: branch.id, date } });
+    mockWeeklyAttendance.mockResolvedValue([]);
+    click('Tuần sau');
+    await flush();
+    expect(mockWeeklyAttendance).toHaveBeenLastCalledWith('2026-12-10', '2026-12-10', { branchId: branch.id });
+    expect(host.textContent).toContain('Không có ca làm trong ngày đã chọn.');
+    mockRequests.mockResolvedValue([]);
+    click('Làm mới');
+    await flush();
+    await flush();
+    expect(host.textContent).toContain('Không có yêu cầu chờ duyệt.');
+  },
+);
+
+test.each([360, 390, 430, 768, 1366])('prioritizes the open shift and keeps other shift links distinct at %ipx', async width => {
+  mockWidth.current = width;
+  const current = { ...row, id: 'active', shift_name_snapshot: 'Ca chiều',
+    scheduled_start_at: '2026-12-03T07:00:00Z', scheduled_end_at: '2026-12-03T11:00:00Z' };
+  const earlier = { ...row, id: 'early', shift_name_snapshot: 'Ca sáng',
+    scheduled_start_at: '2026-12-03T00:00:00Z', scheduled_end_at: '2026-12-03T04:00:00Z' };
+  const session = { schedule_id: current.id, branch_id: branch.id, state: 'OPEN' as const, checked_in_at: current.scheduled_start_at,
+    checked_out_at: null, checkout_deadline_at: '2026-12-03T13:00:00Z' };
+  mockDashboardAttendance.mockResolvedValue({
+    date, choices: buildShiftChoices([row, current, earlier], [session], [branch]), decisions: new Map(),
+    scope: { employee, assignments: [{ branch_id: branch.id, assigned_at: date }] },
+  });
+  act(() => root.render(createElement(Dashboard)));
+  expect(host.querySelector('[aria-label="Đang tải thông tin chấm công"]')).toBeTruthy();
+  await flush();
+  expect(mockBranches).not.toHaveBeenCalled();
+  expect(mockRequests).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('Chấm công ra');
+  expect(host.textContent).toContain('1 ca thiếu chấm công');
+  expect(host.textContent?.split(row.shift_name_snapshot)).toHaveLength(2);
+  click('Chấm công ra');
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/attendance', params: { scheduleId: current.id, action: 'CHECK_OUT' } });
+  click('Yêu cầu bổ sung công');
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/supplemental-attendance', params: { scheduleId: earlier.id, missing: 'MISSING_BOTH' } });
+  click('Chi tiết');
+  expect(router.push).toHaveBeenLastCalledWith('/timesheet');
+});
+
+test('uses employee initials when no photo is available and switches to an image when provided', () => {
+  act(() => root.render(createElement(Avatar, { name: employee.full_name!, size: 34 })));
+  expect(host.textContent).toBe('TN');
+  act(() => root.render(createElement(Avatar, { name: employee.full_name!, size: 34, uri: 'https://example.test/avatar' })));
+  expect(host.querySelector('img')).toBeTruthy();
+  expect(host.textContent).not.toContain('TN');
+});
+
+test('retries a failed attendance load without claiming the employee has an empty day', async () => {
+  mockDashboardAttendance.mockRejectedValueOnce(new Error('offline'));
+  act(() => root.render(createElement(Dashboard)));
+  await flush();
+  expect(host.textContent).toContain('Không tải được thông tin chấm công');
+  expect(host.textContent).not.toContain('Hôm nay bạn không có ca làm');
+  click('Thử tải lại');
+  await flush();
+  expect(host.textContent).toContain('Hôm nay bạn không có ca làm');
+  click('Xem lịch cá nhân');
+  expect(router.push).toHaveBeenLastCalledWith('/my-schedule');
+});
+
+test.each([
+  [4, 'Chào buổi tối'], [5, 'Chào buổi sáng'], [11, 'Chào buổi sáng'],
+  [12, 'Chào buổi trưa'], [13, 'Chào buổi trưa'], [14, 'Chào buổi chiều'],
+  [17, 'Chào buổi chiều'], [18, 'Chào buổi tối'],
+] as const)('greets the user at %i:00 in Vietnam', async (hour, greeting) => {
+  jest.setSystemTime(new Date(date + 'T' + String(hour).padStart(2, '0') + ':00:00+07:00'));
+  mockWidth.current = hour % 2 ? 360 : 1366;
+  mockAuth.current = auth('MANAGER', 'manager');
+  act(() => root.render(createElement(Dashboard)));
+  await flush();
+  expect(host.textContent).toContain(greeting);
+  expect(host.textContent).toContain('Tài khoản thử nghiệm');
+  expect(host.textContent).toContain('Quản lý');
+});
+
+test('shows the latest visible publication beyond pinned pages and caps the progress bar', async () => {
+  const pinned = { item: { pinned: true, title: 'Tin ghim', category: 'NOTICE', published_at: '2026-12-01T08:00:00Z' } };
+  mockFeed.mockResolvedValueOnce(Array(25).fill(pinned)).mockResolvedValueOnce([
+    { item: { id: 'post', pinned: false, title: 'Tin mới', category: 'EVENT', published_at: '2026-12-02T20:00:00Z' } },
+  ]);
+  mockMonth.mockResolvedValue([{ ...buildTimesheet([row], [], [])[0], minutes: 600, scheduledMinutes: 480, start: row.scheduled_start_at, end: row.scheduled_end_at }]);
+  act(() => root.render(createElement(Dashboard)));
+  await flush();
+  expect(mockFeed).toHaveBeenLastCalledWith(expect.objectContaining({ p_manage: false, p_offset: 25 }));
+  expect(host.textContent).toContain('Tin mớiSự kiện · 03/12/2026');
+  expect(host.textContent).not.toContain('Tin ghim');
+  expect(host.textContent).toContain('125%');
+  expect(host.textContent).toContain('1 ca hoàn tất');
+  click('Tin mớiSự kiện · 03/12/2026');
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: '/newsfeed/[id]', params: { id: 'post' } });
+});
+
+test('shows empty news and shift states without dividing by zero', async () => {
+  act(() => root.render(createElement(Dashboard)));
+  await flush();
+  expect(host.textContent).toContain('Chưa có giờ theo lịch');
+  expect(host.textContent).not.toMatch(/NaN|Infinity/);
+  expect(host.textContent).toContain('Chưa có ca tiếp theo.');
+  expect(host.textContent).toContain('Chưa có bài viết.');
+  click('Xem lịch');
+  expect(router.push).toHaveBeenLastCalledWith('/my-schedule');
 });

@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/src/auth/SessionProvider';
 import { BranchMap } from '@/src/components/branches/BranchMap';
 import { Icon, type IconName } from '@/src/hrm/UI';
-import { businessDate, formatClock } from '@/src/phase3/dates';
+import { formatCalendarDate, businessDate, formatClock } from '@/src/phase3/dates';
 import { useFocusedScheduleData, useScheduleClock } from '@/src/phase3/hooks';
 import { attendanceCameraStyles as s } from '@/src/styles/attendanceCamera.styles';
 import { theme } from '@/src/styles/theme';
@@ -29,13 +29,13 @@ function shiftSummary(choice: ShiftChoice) {
   const branch = choice.branch?.name ?? 'Chi nhánh không khả dụng';
   if (!schedule) return branch;
   const start = schedule.scheduled_start_at;
-  const date = businessDate(new Date(start)).split('-').reverse().join('/');
+  const date = formatCalendarDate(businessDate(new Date(start)));
   return `${formatClock(start)} – ${formatClock(schedule.scheduled_end_at)}${isOvernight(schedule) ? ' (+1 ngày)' : ''} · ${date} · ${branch}`;
 }
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return <View style={s.infoRow}>
-    <Icon name={icon} size={18} /><Text style={s.infoLabel}>{label}</Text><Text style={s.infoValue}>{value}</Text>
+    <Icon name={icon} size={17} /><Text style={s.infoLabel}>{label}</Text><Text style={s.infoValue}>{value}</Text>
   </View>;
 }
 
@@ -83,6 +83,7 @@ type PanelProps = {
 function AttendancePanel({ uid, selected, options, select, pin, action, intendedAction, mapAllowed, loading, error, missingSelection, refresh }: PanelProps) {
   const { width, height } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 850;
+  const mobileCameraHeight = Math.round(Math.min(Math.max(240, height * 0.39), 380));
   const [submittedShift, setSubmittedShift] = useState<ShiftChoice>();
   const flow = useAttendanceCapture(uid, submittedShift?.schedule?.id ?? selected?.schedule?.id, refresh, selected?.branch);
   const [ready, setReady] = useState(false);
@@ -94,6 +95,11 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
   const branch = selected?.branch;
   const busy = flow.busy;
   const enabled = !!action?.enabled && ready && !busy && !loading && flow.available;
+
+  const outsideGps = flow.gpsStatus.startsWith('Ngoài phạm vi') || flow.gpsStatus.includes('giả lập');
+  const weakGps = flow.gpsStatus.includes('quá yếu');
+  const insideGps = flow.gpsStatus.startsWith('Trong phạm vi');
+  const gpsColor = outsideGps ? theme.colors.danger : weakGps ? theme.colors.warning : insideGps ? theme.colors.success : theme.colors.action;
 
   function confirm() {
     if (!selected || !action || !enabled) return;
@@ -109,7 +115,7 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
     const time = flow.receipt.recordedAt ?? (out ? record?.checked_out_at : record?.checked_in_at);
     return <ScrollView contentContainerStyle={s.successLayout}>
       <View style={s.successCard}>
-        <Icon name="checkmark-circle" size={72} color={theme.colors.success} />
+        <Icon name="checkmark-circle" size={64} color={theme.colors.success} />
         <Text accessibilityRole="header" style={s.title}>Chấm công thành công</Text>
         <Text style={s.recordedTime}>{time ? formatAttendanceTime(time) : flow.progress ? 'Đang tải giờ ghi nhận…' : 'Xem giờ ghi nhận trong lịch sử'}</Text>
         <Text style={s.shiftName}>{submittedShift?.schedule?.shift_name_snapshot ?? shiftName}</Text>
@@ -126,7 +132,7 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
   }
 
   return <ScrollView contentContainerStyle={[s.page, desktop && s.desktopPage]} keyboardShouldPersistTaps="handled">
-    <View style={[s.camera, desktop ? s.desktopCamera : { height: Math.max(280, height * 0.47) }]}>
+    <View style={[s.camera, desktop ? s.desktopCamera : { height: mobileCameraHeight }]}>
       {!map && <FaceCamera attendance={{ onReady: setReady, captureEnabled: !!flow.pose, autoCapture: true, autoCaptureDelayMs: 250, overlay: <>
         <View pointerEvents="none" style={s.frameLayout}>
           <View style={s.frame}>
@@ -142,23 +148,25 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
         </View>
       </> }} onCancel={flow.cancel} onFrame={(uri) => void flow.capture(uri)} />}
       <Pressable accessibilityRole="button" accessibilityLabel="Đóng chấm công" style={s.close} onPress={close}>
-        <Icon name="close" size={25} color={white} />
+        <Icon name="close" size={23} color={white} />
       </Pressable>
     </View>
 
     <View style={[s.panel, desktop && s.desktopPanel]}>
-      <Text accessibilityRole="header" style={s.title}>{checkout ? 'Chấm công ra ca' : 'Chấm công vào ca'}</Text>
+      <View style={s.headerRow}>
+        <Text accessibilityRole="header" style={s.title}>{checkout ? 'Chấm công ra ca' : 'Chấm công vào ca'}</Text>
+      </View>
+
       <View style={s.field}>
-        <Text style={s.fieldLabel}>Ca làm việc</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={selected ? shiftName + ' · ' + shiftSummary(selected) : 'Chọn ca làm việc'}
           accessibilityState={{ expanded: dropdown, disabled: !options.length || busy }}
           disabled={!options.length || busy} style={s.select} onPress={() => setDropdown(!dropdown)}>
-          <Icon name="calendar-outline" />
+          <Icon name="calendar-outline" size={18} color={theme.colors.action} />
           <View style={s.flex}>
-            <Text style={s.shiftName}>{selected ? shiftName : 'Chọn ca làm việc'}</Text>
-            {selected && <Text style={s.muted}>{shiftSummary(selected)}</Text>}
+            <Text numberOfLines={1} style={s.shiftName}>{selected ? shiftName : 'Chọn ca làm việc'}</Text>
+            {selected && <Text numberOfLines={2} style={s.muted}>{shiftSummary(selected)}</Text>}
           </View>
-          <Icon name={dropdown ? 'chevron-up' : 'chevron-down'} size={18} />
+          {options.length > 1 && <Icon name={dropdown ? 'chevron-up' : 'chevron-down'} size={17} color={theme.colors.muted} />}
         </Pressable>
         {dropdown && <View style={s.options}>
           {options.map(option => <Pressable key={option.id} accessibilityRole="button"
@@ -170,21 +178,28 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
               select(option.id);
             }}>
             <View style={s.flex}>
-              <Text style={s.shiftName}>{option.schedule?.shift_name_snapshot ?? 'Phiên chấm công'}</Text>
-              <Text style={s.muted}>{shiftSummary(option)}</Text>
+              <Text numberOfLines={1} style={s.shiftName}>{option.schedule?.shift_name_snapshot ?? 'Phiên chấm công'}</Text>
+              <Text numberOfLines={2} style={s.muted}>{shiftSummary(option)}</Text>
             </View>
-            {selected?.id === option.id && <Icon name="checkmark" size={19} />}
+            {selected?.id === option.id && <Icon name="checkmark" size={18} color={theme.colors.action} />}
           </Pressable>)}
         </View>}
       </View>
 
-      <View style={s.info}>
-        <Text style={s.fieldLabel}>Vị trí chấm công</Text>
-        <InfoRow icon="location-outline" label="Vị trí GPS" value={flow.gpsStatus} />
-        {!!branch && Number.isFinite(branch.latitude) && Number.isFinite(branch.longitude) &&
-          <Pressable accessibilityRole="button" disabled={busy} style={s.mapLink} onPress={() => setMap(true)}>
-            <Icon name="map-outline" size={18} /><Text style={s.link}>Xem trên bản đồ</Text>
-          </Pressable>}
+      <View style={[s.gpsCard, outsideGps && s.gpsCardDanger, weakGps && s.gpsCardWarning]}>
+        <View style={s.gpsRow}>
+          <Icon name="location-outline" size={18} color={gpsColor} />
+          <View style={s.gpsTextWrap}>
+            <Text style={s.gpsLabel}>Vị trí GPS</Text>
+            <Text style={[s.gpsValue, insideGps && s.gpsValueOk, outsideGps && s.gpsValueBad]}>{flow.gpsStatus}</Text>
+          </View>
+          {!!branch && Number.isFinite(branch.latitude) && Number.isFinite(branch.longitude) && (
+            <Pressable accessibilityRole="button" disabled={busy} style={s.mapChip} onPress={() => setMap(true)}>
+              <Icon name="map-outline" size={14} color={theme.colors.action} />
+              <Text style={s.mapChipText}>Bản đồ</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
 
       <View style={s.footer}>
@@ -199,7 +214,7 @@ function AttendancePanel({ uid, selected, options, select, pin, action, intended
           <Text style={s.muted}>Trạng thái ca đã thay đổi. Hãy kiểm tra thao tác hiện tại trước khi xác nhận.</Text>}
         {!flow.available && <Text style={s.error}>Dịch vụ chấm công chưa sẵn sàng.</Text>}
         {!!flow.error && <Text accessibilityRole="alert" style={s.error}>{flow.error}</Text>}
-        <Text accessibilityLiveRegion="polite" style={s.muted}>
+        <Text accessibilityLiveRegion="polite" style={s.consent}>
           {flow.progress ? 'Vui lòng giữ màn hình mở.' : flow.pose ? 'Giữ khuôn mặt trong khung — hệ thống đang tự động chụp và xác minh.'
             : 'Khi đồng ý, bạn cho phép chụp ảnh khuôn mặt và kiểm tra vị trí GPS để xác minh lần chấm công này.'}
         </Text>
@@ -226,7 +241,7 @@ function Attendance({ uid, initialScheduleId, intendedAction }: { uid: string; i
   const selected = selectedId ? choices.find(choice => choice.id === selectedId)
     : result && selectDashboardAttendance(choices, result.scope, now);
   const action = result && selected ? attendanceAction(selected, choices, result.scope, now) : undefined;
-  return <SafeAreaView style={s.safe}>
+  return <SafeAreaView edges={['top', 'bottom']} style={s.safe}>
     <AttendancePanel uid={uid} selected={selected} options={choices} pin={select} select={select}
       action={action} intendedAction={selectedId === initialScheduleId ? intendedAction : undefined}
       loading={loading} error={error} missingSelection={!!selectedId} refresh={refresh}

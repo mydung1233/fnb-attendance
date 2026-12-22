@@ -1,4 +1,6 @@
 import { act, createElement, type ReactNode } from 'react';
+import { InboxContext, useInbox } from '@/src/notifications/inbox';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import type { AppRole } from '@/src/auth/rbac';
 import type { WorkSchedule } from '@/src/phase3/types';
@@ -7,6 +9,8 @@ import { canRequest, requestLabels, requestStatusLabel, validateRequestTimes } f
 import { ShiftRequestScreen } from '@/src/phase5/ShiftRequestScreen';
 import { ShiftDetailsScreen } from '@/src/phase5/ShiftDetailsScreen';
 import { SupplementalAttendanceScreen } from '@/src/phase5/SupplementalAttendanceScreen';
+import { TimesheetEntry } from '@/src/phase5/TimesheetDashboard';
+import { buildTimesheet } from '@/src/phase5/timesheet';
 
 const mockReadShiftDetails = jest.fn();
 const mockShiftRequestOptions = jest.fn();
@@ -37,6 +41,9 @@ jest.mock('@/src/phase2/departments', () => ({
   ...jest.requireActual('@/src/phase2/departments'), listDepartments: async () => [],
 }));
 jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined),
+}));
 jest.mock('@/src/notifications/service', () => ({
   listShiftNotifications: (...args: unknown[]) => mockListNotifications(...args),
   markShiftNotificationsRead: (...args: unknown[]) => mockMarkNotificationsRead(...args),
@@ -93,7 +100,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('react-native', () => {
   const { JSDOM } = jest.requireActual<{ JSDOM: new (html: string, options: { pretendToBeVisual: boolean }) => { window: Window & typeof globalThis } }>('jsdom');
   const { window } = new JSDOM('', { pretendToBeVisual: true });
-  Object.assign(globalThis, { window, document: window.document, ShadowRoot: window.ShadowRoot });
+  Object.assign(globalThis, { window, document: window.document, ShadowRoot: window.ShadowRoot, Node: window.Node });
   const web = jest.requireActual('react-native-web');
   return web;
 });
@@ -277,6 +284,7 @@ describe('Phase 5 ShiftDetailsScreen', () => {
     expect(host.textContent).toContain('08/12/2026');
     expect(host.textContent).toContain('Nguyễn Văn A');
     expect(host.textContent).toContain('Ca sáng');
+    click('Xem chi tiết');
     expect(host.textContent).toContain('Đổi ca đã duyệt');
     expect(host.textContent).toContain('Công việc của ca');
     for (const label of Object.values(requestLabels)) {
@@ -285,6 +293,75 @@ describe('Phase 5 ShiftDetailsScreen', () => {
 
     click('Chấm công vào');
     expect(router.push).toHaveBeenCalledWith({ pathname: '/attendance', params: { scheduleId: 'sched-1' } });
+  });
+
+  it('keeps the shift timeline to three rows, formats overnight dates, and collapses secondary metrics', async () => {
+    const overnight = {
+      ...baseShift,
+      work_date: '2026-12-01',
+      scheduled_start_at: '2026-12-01T23:00:00+07:00',
+      scheduled_end_at: '2026-12-02T05:00:00+07:00',
+    };
+    mockReadShiftDetails.mockResolvedValue({
+      row: overnight,
+      branch: 'Chi nhánh Trung tâm',
+      employee: 'Nguyễn Văn A',
+      session: { schedule_id: 'sched-1', state: 'COMPLETED', checked_in_at: '2026-12-01T23:10:00+07:00',
+        checked_out_at: '2026-12-02T04:50:00+07:00', checkout_deadline_at: '2026-12-02T23:10:00+07:00' },
+      requests: [],
+      tasks: [],
+      canManage: false,
+      source: 'EXCHANGE',
+    });
+
+    act(() => root.render(createElement(ShiftDetailsScreen)));
+    await flush();
+
+    expect(host.textContent).toContain('23:00 · 01/12/2026');
+    expect(host.textContent).toContain('05:00 · 02/12/2026');
+    expect(host.textContent).toContain('23:10 · 01/12/2026');
+    expect(host.textContent).toContain('04:50 · 02/12/2026');
+    expect(host.textContent).toContain('Đã duyệt');
+    expect(host.textContent).not.toContain('Nguồn phân ca');
+    expect(host.textContent).not.toContain('Ca này chưa có công việc');
+
+    click('Xem chi tiết');
+    expect(host.textContent).toContain('Nguồn phân ca');
+    click('Công việc của ca');
+    expect(host.textContent).toContain('Ca này chưa có công việc');
+  });
+
+  it('shows compact work credits and three timestamp rows in the timesheet detail modal', () => {
+    const [row] = buildTimesheet([baseShift], [{
+      schedule_id: 'sched-1',
+      state: 'COMPLETED',
+      checked_in_at: '2026-12-08T08:00:00+07:00',
+      checked_out_at: '2026-12-08T14:00:00+07:00',
+    }], [{
+      schedule_id: 'sched-1', kind: 'ADJUSTMENT', status: 'APPROVED', supplemental_type: 'OVERTIME',
+      proposed_in: '2026-12-08T14:00:00+07:00', proposed_out: '2026-12-08T15:00:00+07:00',
+    }]);
+    act(() => root.render(createElement(TimesheetEntry, {
+      row, now: mockNow.current, employee: 'Nguyễn Văn A', department: 'Bếp', table: false, personal: true,
+    })));
+
+    click('08/12 · Ca sáng');
+    expect(document.body.textContent).toContain('Tổng giờ công');
+    expect(document.body.textContent).toContain('6h 30p');
+    expect(document.body.textContent).toContain('Công trong ca');
+    expect(document.body.textContent).toContain('5h 30p');
+    expect(document.body.textContent).toContain('Công bổ sung');
+    expect(document.body.textContent).toContain('1h');
+    for (const label of ['Theo lịch', 'Thực tế', 'Đã duyệt']) {
+      expect(document.body.textContent?.split(label)).toHaveLength(2);
+    }
+    expect(document.body.textContent).not.toContain('Bộ phận');
+
+    const detailsButton = [...document.body.querySelectorAll<HTMLElement>('button, [role="button"]')]
+      .find(item => (item.getAttribute('aria-label') ?? item.textContent)?.includes('Xem chi tiết'));
+    expect(detailsButton).toBeDefined();
+    act(() => detailsButton?.click());
+    expect(document.body.textContent).toContain('Bộ phận');
   });
 
   it('submits shift-specific requests with the selected shift populated', async () => {
@@ -437,16 +514,99 @@ describe('Phase 5 ShiftDetailsScreen', () => {
   });
 });
 
+function TestInbox() {
+  const { id, role } = mockAuth.current.profile;
+  const inbox = useInbox(id, role, true);
+  return createElement(InboxContext.Provider, { value: inbox },
+    createElement('output', null, inbox.unread), createElement(BusinessScreen, { screen: 'notifications' }));
+}
+
 describe('Phase 5 notifications and approvals', () => {
+  it.each(['EMPLOYEE', 'MANAGER', 'ADMIN'] as const)(
+    'renders the standalone request center for %s without loading the notification inbox',
+    async role => {
+      mockAuth.current.profile.role = role;
+      mockListRequests.mockResolvedValue([]);
+
+      act(() => root.render(createElement(BusinessScreen, { screen: 'requests' })));
+      await flush();
+
+      expect(mockListRequests).toHaveBeenCalledWith(undefined, undefined);
+      expect(host.textContent).toContain('Chưa có yêu cầu phù hợp.');
+      expect(mockListNotifications).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['SHIFT_CHANGE', '/shift-details/[id]', { id: 'sched-1' }],
+    ['SHIFT_REMINDER', '/shift-details/[id]', { id: 'sched-1' }],
+    ['CHECKOUT_END', '/shift-details/[id]', { id: 'sched-1' }],
+    ['CHECKOUT_DEADLINE', '/shift-details/[id]', { id: 'sched-1' }],
+    ['CHECKOUT_MISSING', '/supplemental-attendance', { scheduleId: 'sched-1', checkout: '1' }],
+    ['ATTENDANCE_CORRECTION', '/shift-details/[id]', { id: 'fix', correction: '1' }],
+  ] as const)('marks %s read and opens its destination', async (type, pathname, params) => {
+    mockListRequests.mockResolvedValue([]);
+    mockListNotifications.mockResolvedValue([{ type, id: 'event', title: 'Thông báo ca', scheduleId: 'sched-1',
+      body: 'Nội dung', at: mockNow.current, correctionId: 'fix', read: false }]);
+    act(() => root.render(createElement(TestInbox)));
+    await flush();
+    expect(host.querySelector('output')?.textContent).toBe('1');
+    click('Thông báo ca');
+    await flush();
+    expect(mockMarkNotificationsRead).toHaveBeenCalledWith('emp-1', ['event']);
+    expect(host.querySelector('output')?.textContent).toBe('0');
+    expect(router.push).toHaveBeenCalledWith({ pathname, params });
+  });
+
+  it('groups by local day and marks the entire admin inbox across tabs and types', async () => {
+    mockAuth.current.profile.role = 'ADMIN';
+    mockListRequests.mockResolvedValue([{ id: 'a', status: 'REJECTED', kind: 'LEAVE', employee_id: 'other',
+      created_at: '2026-12-06T17:01:00Z', counterpart_id: null, reason: 'Thông tin riêng' }]);
+    mockListNotifications.mockResolvedValue([
+      { id: 'old', type: 'SHIFT_CHANGE', title: 'Tin cũ', body: 'Đã xem', at: mockNow.current - 172800000, read: true },
+      { id: 'new', type: 'SHIFT_CHANGE', title: 'Tin mới', body: 'Chưa xem', at: mockNow.current, read: false },
+    ]);
+    act(() => root.render(createElement(TestInbox)));
+    await flush();
+    expect(host.textContent).toMatch(/Hôm nay.*Tin mới.*Hôm qua.*Đã từ chối.*06\/12\/2026.*Tin cũ/);
+    expect(host.textContent).not.toContain('Thông tin riêng');
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    expect(host.querySelector('output')?.textContent).toBe('2');
+    act(() => host.querySelectorAll<HTMLElement>('[role="tab"]')[1].click());
+    expect(host.textContent).not.toContain('Tin cũ');
+    click('Đánh dấu tất cả đã đọc');
+    await flush();
+    expect(mockMarkNotificationsRead).toHaveBeenCalledWith('emp-1', ['new']);
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith('hrm-notifications-seen:emp-1', '["a:REJECTED::"]');
+    expect(host.querySelector('output')?.textContent).toBe('0');
+    expect(host.textContent).toContain('Không có thông báo chưa đọc.');
+  });
+
+  it('retries failed loads and keeps unread items when read persistence fails', async () => {
+    mockListRequests.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([]);
+    mockListNotifications.mockResolvedValue([{ type: 'SHIFT_CHANGE', id: 'a', title: 'Lịch mới', body: 'Ca', at: mockNow.current }]);
+    mockMarkNotificationsRead.mockRejectedValueOnce(new Error('storage'));
+    act(() => root.render(createElement(TestInbox)));
+    await flush();
+    expect(host.textContent).toContain('Không tải được thông báo');
+    click('Làm mới');
+    await flush();
+    click('Lịch mới');
+    await flush();
+    expect(host.textContent).toContain('Không lưu được');
+    expect(host.querySelector('output')?.textContent).toBe('1');
+  });
+
   it('opens the specific announcement from the notification center', async () => {
     mockListRequests.mockResolvedValue([]);
     mockListNotifications.mockResolvedValue([{
       id: 'announcement:news-1', announcementId: 'news-1', type: 'INTERNAL_ANNOUNCEMENT',
       title: 'Bảng tin nội bộ mới', body: 'Hướng dẫn cuối ca', at: mockNow.current, read: false,
     }]);
-    act(() => root.render(createElement(BusinessScreen, { screen: 'notifications' })));
+    act(() => root.render(createElement(TestInbox)));
     await flush();
     click('Bảng tin nội bộ mới');
+    await flush();
     expect(mockMarkNotificationsRead).toHaveBeenCalledWith('emp-1', ['announcement:news-1']);
     expect(router.push).toHaveBeenCalledWith({ pathname: '/newsfeed/[id]', params: { id: 'news-1' } });
   });
@@ -494,7 +654,7 @@ describe('Phase 5 notifications and approvals', () => {
     expect(host.textContent).toContain('Giờ gốc');
     expect(host.textContent).toContain('Giờ đề xuất');
     setInput('Ghi chú xử lý', 'Đã đối chiếu lịch');
-    click('Duyệt');
+    click('Phê duyệt');
     await flush();
     expect(mockDecideRequest).toHaveBeenCalledWith('supp-1', true, 'Đã đối chiếu lịch');
   });
@@ -516,10 +676,10 @@ describe('Phase 5 notifications and approvals', () => {
     }]);
     act(() => root.render(createElement(BusinessScreen, { screen: 'requests', detailId: 'supp-2' })));
     await flush();
-    expect(findButton('Duyệt')?.getAttribute('aria-disabled')).toBe('true');
+    expect(findButton('Phê duyệt')?.getAttribute('aria-disabled')).toBe('true');
     click('Ca xác nhận khi duyệt');
     click('Ca sau');
-    click('Duyệt');
+    click('Phê duyệt');
     await flush();
     expect(mockDecideRequest).toHaveBeenCalledWith('supp-2', true, '', 'late');
   });
@@ -555,9 +715,15 @@ describe('Phase 5 notifications and approvals', () => {
     mockListRequests.mockResolvedValue([pendingCounterpart]);
     mockRespondToRequest.mockResolvedValue(undefined);
 
-    act(() => root.render(createElement(BusinessScreen, { screen: 'notifications' })));
+    act(() => root.render(createElement(TestInbox)));
     await flush();
     expect(host.textContent).toContain('Chờ nhân viên đồng ý');
+    expect(host.textContent).not.toContain(pendingCounterpart.reason);
+    click('Chờ nhân viên đồng ý');
+    await flush();
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/request-details/[id]', params: { id: 'req-ex' } });
+    act(() => root.render(createElement(BusinessScreen, { screen: 'requests', detailId: 'req-ex' })));
+    await flush();
     click('Đồng ý');
     await flush();
     expect(mockRespondToRequest).toHaveBeenCalledWith('req-ex', true);
@@ -570,7 +736,7 @@ describe('Phase 5 notifications and approvals', () => {
     mockManagementBranches.mockResolvedValue([{ id: 'branch-1', name: 'Chi nhánh 1', is_active: true }]);
     mockListRequests.mockResolvedValue([pendingCounterpart]);
 
-    act(() => root.render(createElement(BusinessScreen, { screen: 'notifications' })));
+    act(() => root.render(createElement(TestInbox)));
     await flush();
     expect(host.textContent).toContain('Chưa có thông báo.');
 
@@ -579,7 +745,12 @@ describe('Phase 5 notifications and approvals', () => {
     click('Làm mới');
     await flush();
     expect(host.textContent).toContain('Chờ quản lý duyệt');
-    click('Duyệt');
+    click('Chờ quản lý duyệt');
+    await flush();
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/request-details/[id]', params: { id: 'req-ex' } });
+    act(() => root.render(createElement(BusinessScreen, { screen: 'requests', detailId: 'req-ex' })));
+    await flush();
+    click('Phê duyệt');
     await flush();
     expect(mockDecideRequest).toHaveBeenCalledWith('req-ex', true);
   });

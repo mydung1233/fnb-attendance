@@ -18,7 +18,7 @@ export function ScheduleHeader({ title, onBack, disabled, children }: {
   const home = () => router.navigate('/dashboard');
   return <View style={s.pageHeader}>
     <IconAction label="Quay lại" glyph="‹" disabled={disabled} onPress={onBack ?? (() => router.canGoBack() ? router.back() : home())} />
-    <Text accessibilityRole="header" style={s.headerTitle}>{title}</Text>
+    <Text accessibilityRole="header" numberOfLines={1} style={[s.headerTitle, { minWidth: 0 }]}>{title}</Text>
     {children}
     <IconAction label="Về tổng quan" glyph="⌂" disabled={disabled} onPress={home} />
   </View>;

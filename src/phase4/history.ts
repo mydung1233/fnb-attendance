@@ -15,6 +15,7 @@ export type AttendanceRow = {
   check_in_timing: 'EARLY_IN' | 'ON_TIME' | 'LATE_IN';
   check_out_timing: 'EARLY_OUT' | 'ON_TIME' | 'LATE_OUT' | null;
   schedule: {
+    work_date?: string;
     department_id_snapshot?: string | null;
     shift_name_snapshot: string;
     scheduled_start_at: string;

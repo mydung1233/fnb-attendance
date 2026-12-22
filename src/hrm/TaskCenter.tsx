@@ -6,7 +6,7 @@ import { useSession } from '@/src/auth/SessionProvider';
 import type { AppRole } from '@/src/auth/rbac';
 import { ProtectedScreen } from '@/src/phase2/access';
 import {
-  desktopMinWidth, desktopPadding, desktopSectionPadding, mobilePadding, mobileSectionPadding,
+  isDesktopWeb, desktopPadding, desktopSectionPadding, mobilePadding, mobileSectionPadding,
   sidebarWidth, taskGap, workspace as s, workspaceMaxWidth,
 } from '@/src/styles/workspace.styles';
 import { workspaceColors as colors } from '@/src/styles/theme';
@@ -41,7 +41,7 @@ function Center({ role }: { role: AppRole }) {
   const [query, setQuery] = useState('');
   const [searchFocus, setSearchFocus] = useState(false);
   const { width } = useWindowDimensions();
-  const desktop = Platform.OS === 'web' && width >= desktopMinWidth;
+  const desktop = isDesktopWeb(width);
   const available = Math.min(workspaceMaxWidth, width - (desktop ? sidebarWidth : 0))
     - 2 * (desktop ? desktopPadding + desktopSectionPadding : mobilePadding + mobileSectionPadding) - 2;
   const columns = available >= 900 ? 4 : available >= 580 ? 3 : available >= 290 ? 2 : 1;

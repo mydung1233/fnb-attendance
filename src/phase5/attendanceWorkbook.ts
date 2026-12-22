@@ -1,9 +1,9 @@
 import type { CellValue, Worksheet } from 'exceljs';
 import { attendanceBlock, attendanceStates } from '@/src/hrm/attendanceWeek';
-import { addDays, formatInstant } from '@/src/phase3/dates';
+import { formatCalendarDate, addDays, formatInstant } from '@/src/phase3/dates';
 import type { AttendanceCorrection } from './attendanceCorrections';
 import { supplementalLabels } from './supplementalAttendance';
-import { effectiveAttendanceTiming, type Labels, type TimesheetRow } from './timesheet';
+import { summarizeTimesheet, type Labels, type TimesheetRow } from './timesheet';
 import type { ClosingEvent } from './timesheetClosing';
 
 export type AttendanceExportPeriod = { kind: 'week' | 'month'; value: string };
@@ -18,7 +18,6 @@ const hoursFormat = '0.00';
 const hours = (minutes: number) => minutes / 60;
 // Excel dates have no timezone. Store the Vietnam wall-clock time in each cell.
 const dateCell = (date?: string | null) => date ? new Date(Date.parse(date) + 7 * 3_600_000) : null;
-const dayLabel = (day: string) => day.split('-').reverse().join('/');
 const navy = 'FF15395E';
 const fill = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
 const edge = { style: 'hair' as const, color: { argb: 'FFD9E3EC' } };
@@ -123,14 +122,9 @@ const credits = (row: TimesheetRow) => [
   row.scheduledMinutes, row.originalMinutes, row.supplementalMinutes, row.adjustedMinutes, row.overtimeMinutes, row.minutes,
 ];
 const summarize = (rows: TimesheetRow[], now: number) => {
-  const totals = Array<number>(11).fill(0);
-  for (const row of rows) {
-    const timing = effectiveAttendanceTiming(row);
-    const counts = [1, Number(!!(row.start && row.end)), Number(timing.late), Number(timing.early),
-      Number(!row.leave && !(row.start && row.end) && !!row.assignment && Date.parse(row.schedule.scheduled_end_at) <= now)];
-    [...counts, ...credits(row)].forEach((value, index) => { totals[index] += value; });
-  }
-  return [...totals.slice(0, 5), ...totals.slice(5).map(hours)];
+  const t = summarizeTimesheet(rows, now);
+  return [rows.filter(row => row.assignment).length, t.complete, t.late, t.early, t.absent + t.missing + t.missingIn,
+    ...[t.assigned, t.original, t.supplemental, t.adjusted, t.overtime, t.credited].map(hours)];
 };
 
 export async function buildAttendanceWorkbook(input: {
@@ -149,8 +143,8 @@ export async function buildAttendanceWorkbook(input: {
   const departmentName = (id?: string | null) => labels.departments?.get(id ?? '') ?? 'Chưa ghi nhận';
   const branchIds = new Set(rows.map(row => row.schedule.branch_id));
   if (emptyClosing) branchIds.add(emptyClosing.branch_id);
-  const displayPeriod = period.kind === 'week' ? `${dayLabel(period.value)} – ${dayLabel(addDays(period.value, 6))}`
-    : period.value.split('-').reverse().join('/');
+  const displayPeriod = period.kind === 'week' ? `${formatCalendarDate(period.value)} – ${formatCalendarDate(addDays(period.value, 6))}`
+    : formatCalendarDate(period.value);
   const status = emptyClosing || (rows.length && rows.every(row => row.closing)) ? 'Đã chốt công'
     : rows.some(row => row.closing) ? 'Gồm số liệu đã chốt và tạm tính' : 'Tạm tính';
   const branches = [...branchIds].map(id => {

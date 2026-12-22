@@ -1,7 +1,7 @@
 import { addDays, businessDate, formatClock, weekStart } from '@/src/phase3/dates';
 import { matchesDepartment } from '@/src/phase2/departments';
 import type { EmployeeDirectoryRow } from '@/src/phase2/types';
-import { effectiveAttendanceTiming, type TimesheetRow } from '@/src/phase5/timesheet';
+import { attendanceState, effectiveAttendanceTiming, type TimesheetRow } from '@/src/phase5/timesheet';
 import { canEditSchedule } from '@/src/phase3/validation';
 import { theme } from '@/src/styles/theme';
 
@@ -35,10 +35,11 @@ export function workingPeriod(start: string | null | undefined, end: string | nu
 }
 
 export function attendanceBlock(row: TimesheetRow, now: number) {
-  const { session, schedule } = row;
-  const effective = !!row.start && !!row.end;
+  const { schedule } = row;
+  const result = attendanceState(row, now);
+  const effective = result === 'COMPLETED';
   const overtimeOnly = !effective && row.correction?.correction_type === 'OVERTIME' && row.overtimeMinutes > 0;
-  const timing = effectiveAttendanceTiming(row);
+  const timing = effectiveAttendanceTiming(row, now);
   const recordedTimings = [
     timing.late && 'Vào muộn',
     timing.early && 'Ra sớm',
@@ -46,11 +47,10 @@ export function attendanceBlock(row: TimesheetRow, now: number) {
   ].filter(Boolean).join(' · ');
   const state: keyof typeof attendanceStates = row.leave ? 'leave' : row.pendingSupplement && !row.adjustment ? 'pending'
     : effective ? (recordedTimings ? 'irregular' : 'onTime') : overtimeOnly ? 'irregular'
-    : session ? (session.state === 'MISSING_CHECKOUT' || (session.checkout_deadline_at && now > Date.parse(session.checkout_deadline_at))
-      ? 'missing' : 'working')
-    : now >= Date.parse(schedule.scheduled_end_at) ? 'missing' : 'upcoming';
+    : result === 'WORKING' ? 'working' : result === 'NOT_STARTED' ? 'upcoming' : 'missing';
   const label = row.requestId ? 'Ca làm việc bổ sung' : row.adjustment && effective ? row.status : overtimeOnly ? 'Làm thêm đã duyệt'
-    : state === 'missing' ? (session ? 'Thiếu Check-out' : 'Thiếu Check-in')
+    : state === 'missing' ? (result === 'MISSING_BOTH' ? 'Thiếu Check-in và Check-out'
+      : result === 'INVALID' ? 'Giờ không hợp lệ' : result === 'MISSING_OUT' ? 'Thiếu Check-out' : 'Thiếu Check-in')
       : state === 'irregular' ? recordedTimings : attendanceStates[state].label;
   return { state, label,
     period: effective ? workingPeriod(row.start, row.end) : overtimeOnly ? workingPeriod(row.correction?.proposed_in, row.correction?.proposed_out)

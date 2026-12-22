@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 const mockSignInWithPassword = jest.fn();
 const mockUpdateUser = jest.fn();
+const mockListAvatars = jest.fn();
 const mockUpload = jest.fn();
 const mockRemove = jest.fn();
 const mockGetPublicUrl = jest.fn();
@@ -28,6 +29,7 @@ jest.mock('@/src/lib/supabase', () => ({
     },
     storage: {
       from: () => ({
+        list: mockListAvatars,
         upload: (...args: unknown[]) => mockUpload(...args),
         remove: (...args: unknown[]) => mockRemove(...args),
         getPublicUrl: (...args: unknown[]) => mockGetPublicUrl(...args),
@@ -46,6 +48,7 @@ import {
   changeOwnPassword,
   extractAvatarUrl,
   prepareAvatarImage,
+  readEmployeeAvatar,
   removeUserAvatar,
   uploadUserAvatar,
   validatePasswordChange,
@@ -74,6 +77,25 @@ describe('accountService password & avatar', () => {
     await expect(changeOwnPassword('user@fnb.local', 'OldPass1', 'NewPass1')).resolves.toBeUndefined();
     expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'user@fnb.local', password: 'OldPass1' });
     expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'NewPass1' });
+  });
+
+  it('resolves only the newest avatar in a single employee folder and handles replacement and removal', async () => {
+    const uid = '11111111-2222-4333-8444-555555555555';
+    await expect(readEmployeeAvatar('')).resolves.toBeUndefined();
+    await expect(readEmployeeAvatar('../' + uid)).resolves.toBeUndefined();
+    expect(mockListAvatars).not.toHaveBeenCalled();
+    for (const key of ['one-a', 'two-b']) {
+      mockListAvatars.mockResolvedValueOnce({ data: [{ name: key }], error: null });
+      mockGetPublicUrl.mockReturnValueOnce({ data: { publicUrl: key } });
+      await expect(readEmployeeAvatar(uid)).resolves.toBe(key);
+      expect(mockListAvatars).toHaveBeenLastCalledWith(uid, { limit: 1, sortBy: { column: 'created_at', order: 'desc' } });
+      expect(mockGetPublicUrl).toHaveBeenLastCalledWith(uid + '/' + key);
+    }
+    mockListAvatars.mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'unavailable' } });
+    await expect(readEmployeeAvatar(uid)).resolves.toBeUndefined();
+    await expect(readEmployeeAvatar(uid)).resolves.toBeUndefined();
+    expect(mockGetPublicUrl).toHaveBeenCalledTimes(2);
   });
 
   it('validates avatar image size and magic bytes, uploads, cleans up old avatar, and handles missing bucket', async () => {
