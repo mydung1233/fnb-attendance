@@ -15,6 +15,6 @@ it('counts absence only when an unattended overnight shift ends', () => {
   const rows = buildTimesheet([shift], [], []);
   const end = Date.parse(shift.scheduled_end_at);
   expect(summarizeTimesheet(rows, end - 1)).toMatchObject({ assigned: 330, credited: 0, absent: 0 });
-  expect(summarizeTimesheet(rows, end)).toMatchObject({ assigned: 330, credited: 0, absent: 1 });
+  expect(summarizeTimesheet(rows, end)).toMatchObject({ assigned: 330, credited: 0, absent: 0, missingBoth: 1 });
   expect(summarizeTimesheet([], end)).toMatchObject({ assigned: 0, credited: 0, absent: 0 });
 });

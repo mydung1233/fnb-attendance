@@ -154,15 +154,17 @@ it('shows success only after a confirmed HTTPS multipart enrollment', async () =
   const { host, root } = browserRoot();
   const initialOrigin = process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN;
   process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN = 'https://enrollment.example.test';
-  const readStatus = jest.fn().mockResolvedValue({ data: 'NOT_ENROLLED', error: null, status: 200 });
+  const readStatus = jest.fn().mockResolvedValue({
+    data: [{ status: 'NOT_ENROLLED', rejection_reason: null }], error: null, status: 200,
+  });
   mockRpc.mockClear().mockReturnValueOnce({ abortSignal: readStatus });
   const network = jest.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ACTIVE' }), { status: 201 }));
+    .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'PENDING' }), { status: 201 }));
   const click = (label: string) => Array.from(host.querySelectorAll('button'))
     .find((button) => button.textContent === label)!.click();
   try {
     await act(async () => root.render(createElement(FaceEnrollmentScreen)));
-    expect(mockRpc).toHaveBeenCalledWith('my_face_enrollment_status');
+    expect(mockRpc).toHaveBeenCalledWith('my_face_enrollment_decision');
     expect(readStatus).toHaveBeenCalledWith(expect.any(AbortSignal));
     expect(network).not.toHaveBeenCalled();
     await act(async () => click('Tôi đồng ý đăng ký'));
@@ -174,11 +176,62 @@ it('shows success only after a confirmed HTTPS multipart enrollment', async () =
       headers: { Authorization: 'Bearer local-test-token', 'X-Face-Consent': 'face-enrollment-v1' },
       body: expect.any(FormData),
     }));
-    expect(host.textContent).toContain('Đã đăng ký khuôn mặt');
+    expect(host.textContent).toContain('Đang chờ Admin duyệt');
     expect(host.querySelector('img')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     network.mockRestore();
+    if (initialOrigin === undefined) delete process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN;
+    else process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN = initialOrigin;
+  }
+});
+
+it.each([
+  ['PENDING', null, 'Đang chờ Admin duyệt', false],
+  ['REJECTED', 'Ảnh chưa rõ', 'Ảnh chưa rõ', true],
+] as const)('shows server review state %s and gates retry correctly', async (status, reason, message, canRetry) => {
+  mockRole.current = 'EMPLOYEE';
+  const { host, root } = browserRoot();
+  const initialOrigin = process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN;
+  process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN = 'https://enrollment.example.test';
+  mockRpc.mockReturnValueOnce({
+    abortSignal: jest.fn().mockResolvedValue({
+      data: [{ status, rejection_reason: reason }], error: null, status: 200,
+    }),
+  });
+  try {
+    await act(async () => root.render(createElement(FaceEnrollmentScreen)));
+    expect(host.textContent).toContain(message);
+    expect(Array.from(host.querySelectorAll('button')).some(button =>
+      button.textContent === 'Tôi đồng ý đăng ký')).toBe(canRetry);
+  } finally {
+    await act(async () => root.unmount());
+    if (initialOrigin === undefined) delete process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN;
+    else process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN = initialOrigin;
+  }
+});
+
+it('explains that a pending face review blocks a concurrent reset', async () => {
+  mockRole.current = 'EMPLOYEE';
+  const { host, root } = browserRoot();
+  const initialOrigin = process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN;
+  process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN = 'https://enrollment.example.test';
+  mockRpc.mockReset()
+    .mockReturnValueOnce({
+      abortSignal: jest.fn().mockResolvedValue({
+        data: [{ status: 'ACTIVE', rejection_reason: null }], error: null, status: 200,
+      }),
+    })
+    .mockReturnValueOnce({ error: { code: '55000', message: 'ENROLLMENT_REVIEW_PENDING' } });
+  const click = (label: string) => Array.from(host.querySelectorAll('button'))
+    .find((button) => button.textContent === label)!.click();
+  try {
+    await act(async () => root.render(createElement(FaceEnrollmentScreen)));
+    await act(async () => click('Xóa mẫu khuôn mặt'));
+    await act(async () => click('Xác nhận xóa mẫu'));
+    expect(host.textContent).toContain('Đăng ký đang chờ Admin duyệt nên chưa thể reset khuôn mặt.');
+  } finally {
+    await act(async () => root.unmount());
     if (initialOrigin === undefined) delete process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN;
     else process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN = initialOrigin;
   }
@@ -190,7 +243,9 @@ it('keeps status and consent available when the upload tunnel returns an HTML er
   const initialOrigin = process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN;
   process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN = 'https://enrollment.example.test';
   mockRpc.mockReturnValueOnce({
-    abortSignal: jest.fn().mockResolvedValue({ data: 'NOT_ENROLLED', error: null, status: 200 }),
+    abortSignal: jest.fn().mockResolvedValue({
+      data: [{ status: 'NOT_ENROLLED', rejection_reason: null }], error: null, status: 200,
+    }),
   });
   const network = jest.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(new Response('<html>private proxy body</html>', { status: 502 }));

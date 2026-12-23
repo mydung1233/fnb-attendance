@@ -8,7 +8,7 @@ import { useSession } from '@/src/auth/SessionProvider';
 import { attendanceStyles as s } from '@/src/styles/attendance.styles';
 import { AttendanceAccess } from './AttendanceAccess';
 import { FaceCamera } from './FaceCamera';
-import { EnrollmentError, deleteMyEnrollment, enrollmentEndpoint, readEnrollmentStatus, requestEnrollment, type EnrollmentStatus } from './enrollmentService';
+import { EnrollmentError, deleteMyEnrollment, enrollmentEndpoint, readEnrollmentDecision, requestEnrollment, type EnrollmentStatus } from './enrollmentService';
 
 const errors: Record<string, string> = {
   invalid_session: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
@@ -19,6 +19,10 @@ const errors: Record<string, string> = {
   invalid_image: 'Ảnh không hợp lệ. Vui lòng chụp lại.',
   image_too_large: 'Ảnh quá lớn. Vui lòng chụp lại.',
   already_enrolled: 'Đã có mẫu đăng ký. Kiểm tra lại trạng thái trước khi tiếp tục.',
+  enrollment_pending: 'Đăng ký đang chờ Admin duyệt. Vui lòng không gửi lại.',
+  duplicate_face: 'Khuôn mặt có thể đã được đăng ký bằng tài khoản khác. Vui lòng liên hệ Admin để được hỗ trợ.',
+  reset_blocked_by_pending: 'Đăng ký đang chờ Admin duyệt nên chưa thể reset khuôn mặt.',
+  duplicate_check_unavailable: 'Chưa thể kiểm tra trùng khuôn mặt an toàn. Vui lòng thử lại sau hoặc liên hệ Admin.',
   enrollment_changed: 'Đăng ký đã thay đổi. Vui lòng kiểm tra lại trạng thái.',
   status_network: 'Không kết nối được với dịch vụ trạng thái. Vui lòng thử lại.',
   status_timeout: 'Kiểm tra trạng thái mất quá nhiều thời gian. Vui lòng thử lại.',
@@ -39,6 +43,7 @@ function EnrollmentPreparation() {
   const endpoint = enrollmentEndpoint();
   const [consent, setConsent] = useState(false);
   const [status, setStatus] = useState<EnrollmentStatus>();
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [error, setError] = useState<EnrollmentError>();
   const [revision, refresh] = useState(0);
   const [cameraKey, resetCamera] = useState(0);
@@ -48,6 +53,7 @@ function EnrollmentPreparation() {
 
   function reload() {
     setStatus(undefined);
+    setRejectionReason(null);
     setError(undefined);
     refresh((value) => value + 1);
   }
@@ -58,17 +64,20 @@ function EnrollmentPreparation() {
     const timer = setTimeout(() => {
       controller.abort();
       setStatus(undefined);
+      setRejectionReason(null);
       setConsent(false);
       setError(new EnrollmentError('status_rpc', 'status_timeout'));
     }, 15000);
-    void readEnrollmentStatus(controller.signal).then((result) => {
+    void readEnrollmentDecision(controller.signal).then((result) => {
       if (!controller.signal.aborted) {
-        setStatus(result);
+        setStatus(result.status);
+        setRejectionReason(result.rejectionReason);
         setError(undefined);
       }
     }).catch((problem: unknown) => {
       if (!controller.signal.aborted) {
         setStatus(undefined);
+        setRejectionReason(null);
         setConsent(false);
         setError(problem instanceof EnrollmentError ? problem : new EnrollmentError('status_rpc', 'status_network'));
       }
@@ -97,6 +106,7 @@ function EnrollmentPreparation() {
       const result = await requestEnrollment(endpoint, token, controller.signal, uri);
       if (!controller.signal.aborted) {
         setStatus(result);
+        setRejectionReason(null);
         setConsent(false);
       }
     } catch (problem) {
@@ -122,11 +132,16 @@ function EnrollmentPreparation() {
     setError(undefined);
     try {
       const { error: failure } = await deleteMyEnrollment();
+      if (failure?.message.includes('ENROLLMENT_REVIEW_PENDING')) {
+        throw new EnrollmentError('delete', 'reset_blocked_by_pending');
+      }
       if (failure) throw failure;
       setConfirmDelete(false);
       reload();
-    } catch {
-      setError(new EnrollmentError('delete', 'delete_failed'));
+    } catch (problem) {
+      setError(new EnrollmentError(
+        'delete', problem instanceof EnrollmentError ? problem.code : 'delete_failed',
+      ));
     } finally {
       setWorking(false);
     }
@@ -137,14 +152,22 @@ function EnrollmentPreparation() {
     if (router.canGoBack()) router.back();
     else router.navigate('/dashboard');
   };
-  const canCapture = !endpoint || status === 'NOT_ENROLLED';
+  const canCapture = !endpoint || status === 'NOT_ENROLLED' || status === 'REJECTED';
   return <SafeAreaView style={s.safe}>
     <ScrollView contentContainerStyle={s.content}>
       <ScheduleHeader title="Chuẩn bị đăng ký khuôn mặt" onBack={cancel} />
       <View style={s.notice}>
         <Text style={s.title}>{status === 'ACTIVE' ? 'Đã đăng ký khuôn mặt'
+          : status === 'PENDING' ? 'Đang chờ Admin duyệt'
+            : status === 'REJECTED' ? 'Đăng ký chưa được duyệt'
           : endpoint && !status && !error ? 'Đang kiểm tra trạng thái…' : 'Chưa hoàn tất đăng ký khuôn mặt'}</Text>
         {!endpoint && <Text style={s.body}>Kết nối bảo mật để xử lý và lưu đăng ký chưa khả dụng. Ảnh chụp ở bước này chỉ xem tạm trên thiết bị.</Text>}
+        {status === 'PENDING' && <Text style={s.body}>Mẫu khuôn mặt chưa được kích hoạt. Bạn có thể chấm công sau khi Admin phê duyệt.</Text>}
+        {status === 'PENDING' && <Action disabled={working} onPress={reload}>Kiểm tra trạng thái duyệt</Action>}
+        {status === 'REJECTED' && <>
+          <Text style={s.body}>Bạn có thể đăng ký lại. Nếu cần hỗ trợ, liên hệ Admin.</Text>
+          {!!rejectionReason && <Text style={s.warning}>Lý do: {rejectionReason}</Text>}
+        </>}
         {!!error && <>
           <Text accessibilityRole="alert" style={s.warning}>{Object.hasOwn(errors, error.code)
             ? errors[error.code] : 'Không thể xác nhận kết quả. Kiểm tra kết nối và thử tải lại trạng thái.'}</Text>
@@ -161,8 +184,8 @@ function EnrollmentPreparation() {
       </View>}
       {canCapture && <View style={s.card}>
         <Text style={s.title}>{endpoint ? 'Đồng ý đăng ký sinh trắc học' : 'Đồng ý sử dụng camera'}</Text>
-        <Text style={s.body}>Mẫu khuôn mặt dùng để đối chiếu danh tính khi chấm công. Bạn có thể xóa mẫu. Ảnh gốc không được lưu.</Text>
-        <Text style={s.body}>{endpoint ? 'Khi bấm Gửi đăng ký, ảnh sẽ được gửi qua HTTPS để kiểm tra và tạo mẫu khuôn mặt.'
+        <Text style={s.body}>Mẫu khuôn mặt dùng để đối chiếu danh tính khi chấm công. Mẫu chỉ được kích hoạt sau khi Admin phê duyệt.</Text>
+        <Text style={s.body}>{endpoint ? 'Ảnh chụp được gửi qua HTTPS để kiểm tra và lưu riêng tư trong thời gian chờ duyệt; ảnh được xóa sau khi hoàn tất xác minh.'
           : 'Đồng ý bên dưới chỉ cho phép chụp thử, chưa phải đồng ý lưu mẫu sinh trắc học.'}</Text>
         {consent
           ? <Action disabled={working} onPress={() => setConsent(false)}>{endpoint ? 'Rút lại đồng ý' : 'Rút lại đồng ý chụp thử'}</Action>

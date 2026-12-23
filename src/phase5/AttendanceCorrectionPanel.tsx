@@ -31,6 +31,7 @@ function Action({ label, disabled, onPress }: { label: string; disabled?: boolea
 }
 
 export type CorrectionContext = {
+  feedbackId?: string;
   employee: string; name: string; code: string; department: string; branch: string; branchName: string; date: string;
   row?: TimesheetRow; status?: string; revision?: string | null;
 };

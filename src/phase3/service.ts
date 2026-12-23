@@ -7,6 +7,7 @@ import type { BulkScheduleEntry, PersonalSchedule, ScheduleValidity, Shift, Shif
 
 type BackendError = { code?: string; details?: string; status?: number; message?: string };
 const messages: Record<string, string> = {
+  FN001: 'Không thể xếp ca trước ngày bắt đầu làm việc của nhân viên.',
   '55000': 'Bảng công tháng này đã chốt. Quản trị viên cần mở khóa trước khi thay đổi.',
   '23P01': 'Nhân viên đã có ca trùng giờ.',
   '23505': 'Mã ca hoặc cặp nhân viên và ngày bị trùng.',
@@ -29,12 +30,14 @@ export class SchedulingError extends Error {
     const http = status ?? error.status;
     const message = error.message === 'SHIFT_DEPARTMENT_INELIGIBLE' ? 'Bộ phận của nhân viên không đủ điều kiện cho ca này.'
       : error.message === 'DEPARTMENT_INACTIVE' ? 'Bộ phận đã ngừng hoạt động hoặc không tồn tại.'
+        : error.message === 'AVAILABILITY_PERIOD_CLOSED' ? 'Đã hết hạn đăng ký lịch rảnh. Tuần đăng ký đã được khóa.'
+          : error.message === 'Invalid or unavailable shift template' ? 'Ca đã bắt đầu, mẫu ca đã ngừng hoặc dữ liệu lịch rảnh không còn hợp lệ.'
         : messages[error.code ?? ''] ?? messages[String(http)];
     const uncertain = !message && (http === undefined || http === 0 || http >= 500);
     super(displayMessage ?? message ??
       (uncertain ? 'Lỗi kết nối hoặc máy chủ. Hãy kiểm tra dữ liệu trước khi thử lại.' : 'Không thể hoàn tất thao tác.'));
     this.uncertain = uncertain;
-    this.concurrent = error.code === '40001';
+    this.concurrent = error.code === '40001' || error.message === 'AVAILABILITY_PERIOD_CLOSED';
     try {
       const detail = JSON.parse(error.details ?? '');
       if (/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(detail?.employee_id) &&
@@ -120,18 +123,20 @@ function shiftArgs(input: ShiftUpdateInput | ShiftCreateInput) {
 
 async function saveShiftDepartments(input: ShiftCreateInput | ShiftUpdateInput, branch: string | null, id: string | null) {
   const args = shiftArgs(input);
-  return unwrap(await supabase.rpc('phase3_shift_save_with_departments', {
+  const timed = input.break_offset !== undefined;
+  return unwrap(await supabase.rpc(timed ? 'phase3_shift_save_with_break' : 'phase3_shift_save_with_departments', {
+    ...(timed ? { p_offset: input.break_offset, p_paid: !!input.break_paid } : {}),
     p_branch: branch, p_shift: id, p_code: args.requested_code, p_name: args.requested_name,
     p_start: args.requested_start_time, p_end: args.requested_end_time,
-    p_break: args.requested_break_minutes, p_departments: input.department_ids,
+    p_break: args.requested_break_minutes, p_departments: input.department_ids ?? [],
   }));
 }
 export async function createShift(input: ShiftCreateInput): Promise<string> {
-  if (input.department_ids) return saveShiftDepartments(input, input.branch_id, null);
+  if (input.department_ids || input.break_offset !== undefined) return saveShiftDepartments(input, input.branch_id, null);
   return unwrap(await supabase.rpc('phase3_shift_create', { ...shiftArgs(input), requested_branch_id: input.branch_id }));
 }
 export async function updateShift(input: ShiftUpdateInput): Promise<void> {
-  if (input.department_ids) { await saveShiftDepartments(input, null, input.id); return; }
+  if (input.department_ids || input.break_offset !== undefined) { await saveShiftDepartments(input, null, input.id); return; }
   unwrap(await supabase.rpc('phase3_shift_update', { ...shiftArgs(input), requested_shift_id: input.id }));
 }
 export async function setShiftActive(id: string, active: boolean): Promise<void> {

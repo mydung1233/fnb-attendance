@@ -14,8 +14,8 @@ import { Avatar, Icon } from './UI';
 
 // These routes render their own page heading on desktop.
 const contentHeadings = new Set([
-  '/schedules', '/employees', '/account', '/my-tasks',
-  '/timesheet', '/requests', '/notifications', '/attendance-history',
+  '/schedules', '/availability', '/availability-settings', '/attendance-settings', '/employees', '/account', '/my-tasks',
+  '/payroll', '/my-payslips', '/timesheet', '/requests', '/notifications', '/attendance-history',
 ]);
 
 const tabs = [

@@ -1,3 +1,4 @@
+import { breakLabel } from '@/src/phase3/shiftBreak';
 import { useCallback, useState } from 'react';
 import { router } from 'expo-router';
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -24,7 +25,7 @@ import { loadLabels, loadTimesheet } from '@/src/phase5/service';
 import { listAttendanceCorrections } from '@/src/phase5/attendanceCorrections';
 import { supplementalLabels as adjustmentLabels } from '@/src/phase5/supplementalAttendance';
 import { addDays, businessDate, formatCalendarDate, formatClock } from '@/src/phase3/dates';
-import { attendanceState, summarizeTimesheet, type TimesheetRow } from '@/src/phase5/timesheet';
+import { attendanceState, effectiveAttendanceTiming, summarizeTimesheet, type TimesheetRow } from '@/src/phase5/timesheet';
 
 const emptyFilters: HistoryFilters = { departmentId: '', branchId: '', employeeId: '', state: '' };
 const pageSize = 20;
@@ -64,6 +65,7 @@ export function AttendanceHistoryFilters({ role, rows, filters, supplementalLabe
 function CreditSummary({ row }: { row: TimesheetRow }) {
   return <View style={s.creditBox}>
     <Text style={s.creditText}>{row.closing ? `Đã chốt công · Phiên bản ${row.closing.version}` : 'Tạm tính'}</Text>
+    {row.schedule.break_minutes_snapshot > 0 && <Text style={s.creditText}>{breakLabel(row.schedule)}</Text>}
     <Text style={s.creditText}>Theo lịch {row.scheduledMinutes}p · Bổ sung {row.supplementalMinutes}p · Điều chỉnh {row.adjustedMinutes}p · OT {row.overtimeMinutes}p</Text>
     <Text style={s.creditText}>Tổng công ghi nhận: {row.minutes} phút · {row.source || 'Chưa ghi nhận'}</Text>
   </View>;
@@ -72,7 +74,10 @@ function CreditSummary({ row }: { row: TimesheetRow }) {
 function HistoryCard({ row, showEmployee, credit }: { row: AttendanceRecord; showEmployee: boolean; credit?: TimesheetRow }) {
   const [expanded, setExpanded] = useState(false);
   const workDate = row.schedule?.work_date ?? businessDate(new Date(row.schedule?.scheduled_start_at ?? row.checked_in_at));
-  const timings = timingLabels(row);
+  const timing = credit && effectiveAttendanceTiming(credit);
+  const timings = timing
+    ? [...(timing.late ? [timing.lateLabel] : []), ...(timing.early ? ['Ra sớm'] : [])]
+    : timingLabels(row);
   return <View style={s.card}>
     <View style={s.cardTop}>
       <View style={s.cardHeading}>
@@ -82,7 +87,7 @@ function HistoryCard({ row, showEmployee, credit }: { row: AttendanceRecord; sho
         </View>
         <Text numberOfLines={1} style={s.muted}>{row.branchName}{showEmployee ? ' · ' + row.employeeName : ''}</Text>
       </View>
-      <Text style={[s.status, s[row.state]]}>{stateLabels[row.state]}</Text>
+      <Text style={[s.status, s[row.state]]}>{credit?.zero?.resolved ? credit.status : stateLabels[row.state]}</Text>
     </View>
     <View style={s.timesRow}>
       <View style={s.timePair}>
@@ -124,6 +129,7 @@ function HistorySummary({ rows, credits, now, width }: { rows: AttendanceRecord[
     ['Ca hoàn tất', totals.complete, false],
     ['Ca có công', totals.creditedShifts, false],
     [stateLabels.OPEN, counts.OPEN, false],
+    ['Vắng không phép', totals.absent, totals.absent > 0],
     ['Thiếu ra', totals.missing, totals.missing > 0],
     ['Vào muộn', totals.late, totals.late > 0],
     ['Ra sớm', totals.early, totals.early > 0],
@@ -154,7 +160,7 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
         employeeId: role === 'EMPLOYEE' ? uid : undefined }),
     ]);
     const direct = new Set(rows.map(row => row.schedule_id));
-    const labels = credits.some(row => !direct.has(row.schedule.id) && (row.adjustment || row.approval || row.overtimeMinutes || row.closing))
+    const labels = credits.some(row => !direct.has(row.schedule.id) && (row.leave || row.zero?.resolved || Date.parse(row.schedule.scheduled_end_at) <= Date.now() || row.adjustment || row.approval || row.overtimeMinutes || row.closing))
       ? await loadLabels() : undefined;
     return { month, rows, credits, labels, audit };
   }, [month, role, uid]);
@@ -173,7 +179,7 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
     return row;
   }) : undefined;
   const directIds = new Set(result?.map(row => row.schedule_id));
-  const supplementalOnly = credits.filter(row => !directIds.has(row.schedule.id) && (row.adjustment || row.approval || row.overtimeMinutes || row.closing));
+  const supplementalOnly = credits.filter(row => !directIds.has(row.schedule.id) && (row.leave || row.zero?.resolved || attendanceState(row, now) === 'MISSING_BOTH' || row.adjustment || row.approval || row.overtimeMinutes || row.closing));
   const supplementalLabels = supplementalOnly.map(({ schedule }) => ({
     branch_id: schedule.branch_id, employee_id: schedule.employee_id,
     branchName: data?.labels?.branches.get(schedule.branch_id) ?? 'Chi nhánh · ' + schedule.branch_id.slice(0,8),
@@ -291,7 +297,7 @@ function History({ role, uid }: { role: AppRole; uid: string }) {
                 <Text numberOfLines={1} style={s.muted}>{data?.labels?.branches.get(row.schedule.branch_id) ?? 'Chi nhánh'}
                   {canFilterPeople(role) ? ' · ' + (data?.labels?.employees.get(row.schedule.employee_id) ?? 'Nhân viên') : ''}</Text>
               </View>
-              <Text style={[s.status, s.COMPLETED]}>Bổ sung</Text>
+              <Text style={[s.status, s.COMPLETED]}>{row.start && row.end ? 'Bổ sung' : row.status}</Text>
             </View>
             <Text style={s.muted}>Thực tế: {formatAttendanceTime(row.session?.checked_in_at ?? null)} → {formatAttendanceTime(row.session?.checked_out_at ?? null)}</Text>
             {!!row.start && <Text style={s.timeChip}>Đã duyệt: {shortInstant(row.start, row.schedule.work_date)} → {shortInstant(row.end, row.schedule.work_date)}</Text>}

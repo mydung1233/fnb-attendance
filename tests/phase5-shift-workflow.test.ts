@@ -13,6 +13,7 @@ import { TimesheetEntry } from '@/src/phase5/TimesheetDashboard';
 import { buildTimesheet } from '@/src/phase5/timesheet';
 
 const mockReadShiftDetails = jest.fn();
+const mockTimesheetRange = jest.fn();
 const mockShiftRequestOptions = jest.fn();
 const mockSubmitRequest = jest.fn();
 const mockSaveShiftTask = jest.fn();
@@ -40,7 +41,18 @@ const mockNow = { current: Date.parse('2026-12-08T07:00:00+07:00') };
 jest.mock('@/src/phase2/departments', () => ({
   ...jest.requireActual('@/src/phase2/departments'), listDepartments: async () => [],
 }));
-jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
+const mockEnrollmentRpc = jest.fn();
+jest.mock('@/src/lib/supabase', () => ({ supabase: {
+  rpc: (name: string) => mockEnrollmentRpc(name),
+  from: (table: string) => {
+    if (table !== 'face_enrollment_notifications') throw new Error(table);
+    return {
+      select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(),
+      order: jest.fn().mockReturnThis(), limit: jest.fn().mockReturnThis(),
+      returns: async () => ({ data: [], error: null }),
+    };
+  },
+} }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined),
 }));
@@ -76,7 +88,7 @@ jest.mock('@/src/phase5/service', () => ({
   decideRequest: (...args: unknown[]) => mockDecideRequest(...args),
   respondToRequest: (...args: unknown[]) => mockRespondToRequest(...args),
   loadTimesheet: jest.fn(),
-  loadTimesheetRange: async () => [],
+  loadTimesheetRange: () => mockTimesheetRange(),
   supplementalBranches: (...args: unknown[]) => mockSupplementalBranches(...args),
   submitSupplementalRequest: (...args: unknown[]) => mockSubmitSupplementalRequest(...args),
   supplementalCheckoutOptions: jest.fn(),
@@ -152,6 +164,8 @@ beforeEach(() => {
     profile: { id: 'emp-1', role: 'EMPLOYEE', full_name: 'Nguyễn Văn A' },
     loading: false,
   };
+  mockEnrollmentRpc.mockReset().mockResolvedValue({ data: [], error: null });
+  mockTimesheetRange.mockResolvedValue([]);
   mockListSchedules.mockResolvedValue([baseShift]);
   mockListNotifications.mockResolvedValue([]);
   mockMarkNotificationsRead.mockResolvedValue(undefined);
@@ -251,6 +265,7 @@ describe('Phase 5 requestPolicy', () => {
 
 describe('Phase 5 ShiftDetailsScreen', () => {
   it('renders Supabase shift metrics, all 9 menu items, and opens attendance with scheduleId populated', async () => {
+    mockTimesheetRange.mockResolvedValue(buildTimesheet([baseShift], [], []));
     mockNow.current = Date.parse('2026-12-08T07:50:00+07:00');
     mockReadShiftDetails.mockResolvedValue({
       row: { ...baseShift, assignment_request_id: 'req-src' },
@@ -293,6 +308,20 @@ describe('Phase 5 ShiftDetailsScreen', () => {
 
     click('Chấm công vào');
     expect(router.push).toHaveBeenCalledWith({ pathname: '/attendance', params: { scheduleId: 'sched-1' } });
+  });
+
+  it('allows check-in on shift details at the approved late boundary', async () => {
+    const proposed = '2026-12-08T09:15:00+07:00';
+    mockNow.current = Date.parse(proposed);
+    mockTimesheetRange.mockResolvedValue(buildTimesheet([baseShift], [], [{
+      kind: 'LATE', status: 'APPROVED', proposed_in: proposed, proposed_out: null,
+      employee_id: baseShift.employee_id, schedule_id: baseShift.id,
+    }]));
+    mockReadShiftDetails.mockResolvedValue({ row: baseShift, session: null, requests: [], tasks: [], canManage: false });
+    act(() => root.render(createElement(ShiftDetailsScreen)));
+    await flush();
+    click('Chấm công vào');
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/attendance', params: { scheduleId: baseShift.id } });
   });
 
   it('keeps the shift timeline to three rows, formats overnight dates, and collapses secondary metrics', async () => {
@@ -522,6 +551,21 @@ function TestInbox() {
 }
 
 describe('Phase 5 notifications and approvals', () => {
+  it('keeps the admin queue independent of cleanup and distinguishes a failed read from zero pending', async () => {
+    mockAuth.current.profile.role = 'ADMIN';
+    mockListRequests.mockResolvedValue([]);
+    mockEnrollmentRpc.mockResolvedValueOnce({ error: new Error('queue unavailable') })
+      .mockImplementation(async name => name === 'admin_face_enrollment_cleanup_queue'
+        ? { error: new Error('cleanup unavailable') } : { data: [], error: null });
+    act(() => root.render(createElement(BusinessScreen, { screen: 'requests' })));
+    await flush();
+    expect(host.textContent).toContain('Đăng ký khuôn mặtThử lại');
+    click('Đăng ký khuôn mặt');
+    await flush();
+    expect(host.textContent).toContain('Không tải được danh sách ảnh chờ dọn.');
+    expect(host.textContent).toContain('Không có đăng ký khuôn mặt đang chờ duyệt.');
+  });
+
   it.each(['EMPLOYEE', 'MANAGER', 'ADMIN'] as const)(
     'renders the standalone request center for %s without loading the notification inbox',
     async role => {
@@ -532,6 +576,13 @@ describe('Phase 5 notifications and approvals', () => {
       await flush();
 
       expect(mockListRequests).toHaveBeenCalledWith(undefined, undefined);
+      if (role === 'ADMIN') {
+        expect(mockEnrollmentRpc).toHaveBeenCalledWith('admin_face_enrollment_queue');
+        expect(host.textContent).toContain('Đăng ký khuôn mặt0 chờ duyệt');
+      } else {
+        expect(mockEnrollmentRpc).not.toHaveBeenCalled();
+        expect(findButton('Đăng ký khuôn mặt')).toBeUndefined();
+      }
       expect(host.textContent).toContain('Chưa có yêu cầu phù hợp.');
       expect(mockListNotifications).not.toHaveBeenCalled();
     },

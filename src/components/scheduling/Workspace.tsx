@@ -15,16 +15,16 @@ import { FilterSelect } from './FilterSelect';
 export type Option = { id: string; label: string };
 export const branchOption = (branch: Branch): Option => ({ id: branch.id, label: `${branch.name}${branch.is_active ? '' : ' (Ngừng hoạt động)'}` });
 
-export function Action({ children, onPress, disabled, kind = 'secondary' }: {
-  children: string; onPress: () => void; disabled?: boolean; kind?: 'primary' | 'secondary' | 'danger';
+export function Action({ children, onPress, disabled, kind = 'secondary', compact = false }: {
+  children: string; onPress: () => void; disabled?: boolean; kind?: 'primary' | 'secondary' | 'danger'; compact?: boolean;
 }) {
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
     onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
     onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onPress={onPress}
-    style={({ pressed }) => [s.button, kind === 'secondary' && s.secondary, kind === 'danger' && s.danger, hover && !disabled && s.hover, focus && s.focus, disabled && s.disabled, pressed && !disabled && s.pressed]}>
-    <Text style={[s.buttonText, kind === 'secondary' && s.secondaryText]}>{children}</Text>
+    style={({ pressed }) => [s.button, compact && s.buttonCompact, kind === 'secondary' && s.secondary, kind === 'danger' && s.danger, hover && !disabled && s.hover, focus && s.focus, disabled && s.disabled, pressed && !disabled && s.pressed]}>
+    <Text style={[s.buttonText, compact && s.buttonTextCompact, kind === 'secondary' && s.secondaryText]}>{children}</Text>
   </Pressable>;
 }
 
@@ -38,9 +38,9 @@ export function Field({ label, value, onChange, placeholder, multiline }: {
 }
 
 export function Choices({ label, options, selected, onSelect, searchable = false, multiple = false, emptyText = 'Chưa có lựa chọn',
-  compact = false, anchored = false, prefix = false }: {
+  compact = false, dense = false, anchored = false, prefix = false }: {
   label: string; options: Option[]; selected: string[]; onSelect: (id: string) => void;
-  searchable?: boolean; multiple?: boolean; emptyText?: string; compact?: boolean; anchored?: boolean; prefix?: boolean;
+  searchable?: boolean; multiple?: boolean; emptyText?: string; compact?: boolean; dense?: boolean; anchored?: boolean; prefix?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -53,7 +53,7 @@ export function Choices({ label, options, selected, onSelect, searchable = false
   return <View style={s.field}>
     {!compact && <Text style={s.strong}>{label}</Text>}
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }}
-      style={s.input} onPress={() => setOpen(!open)}>
+      style={[s.input, dense && s.inputCompact]} onPress={() => setOpen(!open)}>
       <Text style={s.body}>{multiple ? `Đã chọn ${selected.length}` : chosen ?? 'Chọn'} · {open ? '▴' : '▾'}</Text>
     </Pressable>
     {open && <View style={s.card}>

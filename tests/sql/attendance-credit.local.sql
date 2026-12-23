@@ -83,6 +83,10 @@ begin
   if exists(select from public.timesheet_live_credit(array[other_schedule])) then raise exception 'Cross-branch access'; end if;
   perform set_config('request.jwt.claim.sub',admin_id::text,true);
   perform public.timesheet_confirm_zero(missing,'No evidence');
+  perform public.sheet_dispatch(branch,month_start,'SEND');
+  perform set_config('request.jwt.claim.sub',worker::text,true);
+  perform public.sheet_reply((public.sheet_read(branch,month_start)->'reviews'->0->>'id')::uuid,1);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
   if exists(select from public.timesheet_review(branch,month_start)) then raise exception 'Unexpected blocker'; end if;
   perform public.timesheet_set_closed(branch,month_start,true,0,null,
     '{"employees":1,"scheduled":660,"credited":360,"supplemental":0,"overtime":60}'::jsonb);

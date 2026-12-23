@@ -85,6 +85,11 @@ describe('Phase 4C A0 source assertions (no database execution)', () => {
       '202612150001_phase4_optional_wifi_ip_attendance.sql',
       '202612150002_phase4_practical_gps_policy.sql',
       '202612220003_attendance_credit.sql',
+      '202612220004_shift_availability.sql',
+      '202612220005_availability_registration_period.sql',
+      '202612220006_face_enrollment_duplicate_guard.sql',
+      '202612220007_face_enrollment_admin_review.sql',
+      '202612220008_attendance_settings.sql',
     ]);
     const verification = readFileSync(migrationDir + '/' + templateRead, 'utf8').replace(/^--.*$/gm, '');
     expect(verification).not.toMatch(/\b(?:\w+\.)?attendance_\w+|\b(?:insert into|update|delete from|grant select)\b/i);

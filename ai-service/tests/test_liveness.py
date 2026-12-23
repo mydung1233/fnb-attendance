@@ -97,6 +97,21 @@ def test_endpoint_matches_then_rejects_duplicate_and_replayed_frames():
     asyncio.run(exercise())
 
 
+def test_pending_enrollment_cannot_start_attendance_challenge():
+    async def exercise():
+        begin = Mock()
+        app = create_enrollment_app(
+            identify=Mock(return_value=ACTOR), state=Mock(return_value=("PENDING", 7)),
+            eligible_schedule=Mock(return_value=True), attendance_begin=begin,
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+            response = await client.post(PATH, headers={"Authorization": "Bearer test"})
+        assert response.status_code == 409
+        assert response.json() == {"detail": {"code": "not_enrolled"}}
+        begin.assert_not_called()
+    asyncio.run(exercise())
+
+
 def test_mvp_finalizer_requires_successful_mvp_liveness_for_the_same_actor_and_action():
     async def exercise():
         models = Mock()

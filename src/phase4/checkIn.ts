@@ -1,3 +1,4 @@
+import { defaults, type Limits } from './attendanceSettings';
 import type { AppRole } from '@/src/auth/rbac';
 import { businessDate } from '@/src/phase3/dates';
 import type { WorkSchedule } from '@/src/phase3/types';
@@ -16,7 +17,7 @@ export const verificationLabels = {
 };
 
 export type AttendanceSchedule = Pick<WorkSchedule, 'id' | 'branch_id' | 'status' | 'shift_name_snapshot' |
-  'scheduled_start_at' | 'scheduled_end_at'> & { work_date?: string };
+  'scheduled_start_at' | 'scheduled_end_at'> & { work_date?: string; limits?: Limits; approvedLateUntil?: string };
 export type AttendanceBranch = Coordinates & {
   id: string; name: string; is_active: boolean; attendance_radius_m: number;
 };
@@ -35,15 +36,13 @@ export type AttendanceScope = {
 };
 
 const MINUTE = 60_000;
-const MAX_CHECKOUT_DELAY = 120 * MINUTE;
-const EARLY_CHECK_IN = 15 * MINUTE;
 
-export function attendanceQueryWindow(date: string, nextDate: string) {
+export function attendanceQueryWindow(date: string, nextDate: string, limits = defaults) {
   const midnight = Date.parse(date + 'T00:00:00+07:00');
   const nextMidnight = Date.parse(nextDate + 'T00:00:00+07:00');
   return {
-    start: new Date(midnight - MAX_CHECKOUT_DELAY).toISOString(),
-    end: new Date(nextMidnight + EARLY_CHECK_IN).toISOString(),
+    start: new Date(midnight - limits.checkout_minutes * MINUTE).toISOString(),
+    end: new Date(nextMidnight + limits.early_in_minutes * MINUTE).toISOString(),
   };
 }
 
@@ -88,9 +87,13 @@ export function selectDashboardAttendance(choices: ShiftChoice[], scope: Attenda
       (session.state === 'OPEN' && now <= Date.parse(session.checkout_deadline_at))), '', now);
 }
 
-export function checkInWindow(schedule: AttendanceSchedule) {
+export function checkInWindow(schedule: Pick<AttendanceSchedule, 'scheduled_start_at' | 'scheduled_end_at' | 'limits' | 'approvedLateUntil'>) {
   const start = Date.parse(schedule.scheduled_start_at);
-  return { opens: start - EARLY_CHECK_IN, last: start + 60 * MINUTE, end: Date.parse(schedule.scheduled_end_at) };
+  const limits = schedule.limits ?? defaults;
+  const normalLast = start + limits.last_in_minutes * MINUTE;
+  const approved = Date.parse(schedule.approvedLateUntil ?? '');
+  const last = approved > normalLast ? approved : normalLast;
+  return { opens: start - limits.early_in_minutes * MINUTE, last, end: Date.parse(schedule.scheduled_end_at) };
 }
 
 const canCheckIn = 'Đang trong khung giờ chấm công vào.';

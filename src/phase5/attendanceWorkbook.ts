@@ -123,8 +123,8 @@ const credits = (row: TimesheetRow) => [
 ];
 const summarize = (rows: TimesheetRow[], now: number) => {
   const t = summarizeTimesheet(rows, now);
-  return [rows.filter(row => row.assignment).length, t.complete, t.late, t.early, t.absent + t.missing + t.missingIn,
-    ...[t.assigned, t.original, t.supplemental, t.adjusted, t.overtime, t.credited].map(hours)];
+  return [rows.filter(row => row.assignment).length, t.complete, t.late, t.early, t.missingBoth + t.missing + t.missingIn,
+    ...[t.assigned, t.original, t.supplemental, t.adjusted, t.overtime, t.credited].map(hours), t.absent, t.leave];
 };
 
 export async function buildAttendanceWorkbook(input: {
@@ -158,7 +158,7 @@ export async function buildAttendanceWorkbook(input: {
   const summaryColumns: Column[] = [
     ['STT', 10], ['Mã nhân viên', 16, '@'], ['Họ và tên', 21], ['Chi nhánh', 17], ['Bộ phận', 16],
     ['Số ca làm việc', 13], ['Số ca hoàn thành', 14], ['Số lần đi muộn', 13], ['Số lần về sớm', 13],
-    ['Số ca thiếu chấm công', 16], ...creditColumns,
+    ['Số ca thiếu chấm công', 16], ...creditColumns, ['Vắng không phép', 18], ['Nghỉ có phép', 16],
   ];
   sheetHeader(summary, 'Tổng hợp công', metadata, summaryColumns);
   const groups = new Map<string, TimesheetRow[]>();

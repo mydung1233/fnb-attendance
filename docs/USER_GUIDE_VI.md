@@ -33,7 +33,7 @@
 ### EMPLOYEE (Nhân viên)
 
 - **Lịch làm việc & Công việc ca (`/my-schedule`, `/my-tasks`):** Xem lịch theo tuần (giờ Việt Nam `Asia/Ho_Chi_Minh`), xem chi tiết ca, ca lịch sử/đã hủy và đánh dấu hoàn thành công việc được giao trong ca.
-- **Đăng ký khuôn mặt (`/face-enrollment`):** Đồng ý thu thập dữ liệu, chụp ảnh khuôn mặt chính diện trong khung hình để lưu mẫu sinh trắc (cần dịch vụ `ai-service` đang chạy).
+- **Đăng ký khuôn mặt (`/face-enrollment`):** Đồng ý thu thập dữ liệu, chụp ảnh khuôn mặt chính diện và gửi yêu cầu Admin duyệt. Mẫu chỉ được dùng để chấm công sau khi duyệt; ảnh đăng ký được lưu riêng tư trong thời gian chờ xử lý và xóa sau quyết định. Nếu bị từ chối, xem lý do rồi đăng ký lại (cần dịch vụ `ai-service` đang chạy).
 - **Chấm công vào / ra (`/attendance`):**
   - Mở từ thẻ ưu tiên trên Trang chủ (**Check-out** còn hạn, tiếp theo là **Check-in** trong khung giờ cho phép; hạn Check-out là **120 phút** sau giờ kết thúc ca).
   - Cấp quyền **Camera** và **Vị trí (GPS)**, kiểm tra khoảng cách tới chi nhánh, sau đó thực hiện **thử thách 5 tư thế khuôn mặt** trên khung hình để hoàn tất.

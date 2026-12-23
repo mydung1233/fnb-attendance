@@ -7,6 +7,7 @@ export type ClosingEvent = ClosingStatus & {
   actor_id: string;
   actor_name: string | null;
   occurred_at: string;
+  early?: boolean;
   note: string | null;
   credited_minutes: number;
 };
@@ -14,6 +15,7 @@ export type ClosingPeriod = ClosingStatus & { branch_id: string; closed: boolean
 export type ClosingIssue = { kind: 'OPEN' | 'UNFINISHED' | 'MISSING' | 'PENDING' | 'OVERLAP'; record_id: string; work_date: string; target: 'CORRECTION' | 'REQUEST' | 'SHIFT' };
 export type ClosingTotals = { employees: number; credited: number; scheduled: number; supplemental: number; overtime: number };
 export type FinalizedRow = ClosingStatus & {
+  minute_grace?: boolean | null;
   row_id: string;
   scheduled_minutes: number;
   supplemental_minutes: number;
@@ -30,7 +32,7 @@ const missingSchema = (code: string) => ['PGRST202', 'PGRST205', '42P01', '42883
 export async function readFinalizedRows(start: string, end: string, filters: { branchId?: string; employeeId?: string }) {
   const rows: FinalizedRow[] = [];
   for (let offset = 0; ; offset += 100) {
-    let query = supabase.from('timesheet_finalized_rows').select('row_id,month,version,scheduled_minutes,supplemental_minutes,adjusted_minutes,overtime_minutes,credited_minutes,effective_in,effective_out,zero_credit_reason')
+    let query = supabase.from('timesheet_finalized_rows').select('row_id,month,version,minute_grace,scheduled_minutes,supplemental_minutes,adjusted_minutes,overtime_minutes,credited_minutes,effective_in,effective_out,zero_credit_reason')
       .gte('work_date', start).lte('work_date', end);
     if (filters.branchId) query = query.eq('branch_id', filters.branchId);
     if (filters.employeeId) query = query.eq('employee_id', filters.employeeId);
@@ -81,14 +83,28 @@ export async function readClosingReview(branchId: string, month: string) {
   return { period: period.data, issues };
 }
 
-export async function setTimesheetClosed(branchId: string, month: string, close: boolean, version: number, note: string, totals: ClosingTotals | null) {
-  const { error } = await supabase.rpc('timesheet_set_closed', {
-    p_branch: branchId, p_month: month, p_close: close, p_expected_version: version, p_note: note, p_expected_totals: totals,
+export async function setTimesheetClosed(branchId: string, month: string, close: boolean, version: number, note: string, totals: ClosingTotals | null, early = false) {
+  const { error } = await supabase.rpc(early ? 'timesheet_close_early' : 'timesheet_set_closed', {
+    p_branch: branchId, p_month: month, ...(early ? {} : { p_close: close }), p_expected_version: version, p_note: note, p_expected_totals: totals,
   });
   if (error) throw new Error(error.message);
 }
 
 export async function confirmZeroCredit(scheduleId: string, reason: string) {
   const { error } = await supabase.rpc('timesheet_confirm_zero', { p_schedule: scheduleId, p_reason: reason });
+  if (error) throw new Error(error.message);
+}
+
+export async function readZeroStatus(ids: string[]) {
+  const { data, error } = await supabase.rpc('timesheet_zero_status', { p_ids: ids });
+  if (error) throw error;
+  return data as import('./timesheet').ZeroDecision[];
+}
+
+export async function saveAbsences(rows: import('./timesheet').TimesheetRow[], reason: string, cancel: boolean) {
+  const { error } = await supabase.rpc('timesheet_absence_set', {
+    p_items: rows.map(row => ({ id: row.schedule.id, token: row.zero?.token })),
+    p_cancel: cancel, p_reason: reason.trim(),
+  });
   if (error) throw new Error(error.message);
 }

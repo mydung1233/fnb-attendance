@@ -31,16 +31,17 @@ function lacksCheckout(row: TimesheetRow, now: number) {
 
 function attendance(row: TimesheetRow, now: number) {
   const timing = effectiveAttendanceTiming(row);
-  if (row.leave) return { label: 'Nghỉ đã duyệt', color: c.muted };
+  if (row.leave) return { label: 'Nghỉ có phép', color: c.muted };
+  if (row.zero?.resolved) return { label: row.status, color: c.muted };
   if (lacksCheckout(row, now)) return { label: 'Thiếu giờ ra', color: c.danger };
   if (row.start && row.end) {
-    const alerts = [timing.late && 'Đi muộn', timing.early && 'Về sớm'].filter(Boolean);
+    const alerts = [timing.late && timing.lateLabel, timing.early && 'Về sớm'].filter(Boolean);
     return { label: alerts.join(' · ') || (row.adjustment ? 'Đã điều chỉnh' : 'Hoàn tất'), color: alerts.length ? c.accent : c.success };
   }
   if (attendanceState(row, now) === 'MISSING_IN') return { label: 'Thiếu Check-in', color: c.danger };
-  if (row.session) return { label: timing.late ? 'Đang làm · Đi muộn' : 'Đang làm việc', color: timing.late ? c.accent : c.action };
+  if (row.session) return { label: timing.late ? 'Đang làm · ' + timing.lateLabel : 'Đang làm việc', color: timing.late ? c.accent : c.action };
   if (row.pendingSupplement) return { label: 'Chờ bổ sung', color: c.warning };
-  return now >= Date.parse(row.schedule.scheduled_end_at) ? { label: 'Vắng mặt', color: c.danger }
+  return now >= Date.parse(row.schedule.scheduled_end_at) ? { label: 'Chờ xác nhận', color: c.danger }
     : { label: 'Chưa chấm công', color: c.muted };
 }
 
@@ -131,7 +132,7 @@ export function ManagementScheduleSummary({ role, uid, banner, shortcuts, news, 
     [wide ? 'Nhân viên có lịch làm' : 'Có lịch làm', unique(scheduled), 'calendar-outline', c.muted],
     [wide ? 'Nhân viên đã Check-in' : 'Đã Check-in', unique(scheduled.filter(row => !!row.session)), 'people-outline', c.success],
     ['Đi muộn', totals.late, 'time-outline', c.accent],
-    ['Thiếu chấm công', totals.absent + totals.missing + totals.missingIn, 'alert-circle-outline', c.danger],
+    ['Thiếu chấm công', totals.missingBoth + totals.missing + totals.missingIn, 'alert-circle-outline', c.danger],
   ];
   const select = (day: string) => {
     if (!isWorkDate(day)) return;
@@ -225,8 +226,8 @@ export function ManagementScheduleSummary({ role, uid, banner, shortcuts, news, 
             <SummaryLine label="Đang làm việc" count={scheduled.filter(row => attendanceState(row, now) === 'WORKING').length} href="/attendance-overview" />
             <SummaryLine label="Về sớm" count={totals.early} href="/attendance-overview" />
             <SummaryLine label="Thiếu giờ ra" count={totals.missing} href="/attendance-overview" />
-            <SummaryLine label="Nghỉ đã duyệt" count={scheduled.filter(row => row.leave).length} href="/attendance-overview" />
-            <SummaryLine label="Vắng mặt" count={totals.absent} href="/attendance-overview" />
+            <SummaryLine label="Nghỉ có phép" count={scheduled.filter(row => row.leave).length} href="/attendance-overview" />
+            <SummaryLine label="Vắng không phép" count={totals.absent} href="/attendance-overview" />
             <SummaryLine label="Ca chờ duyệt bổ sung" count={scheduled.filter(row => row.pendingSupplement).length} href="/requests" />
             <View style={s.item}>
               <Text style={[s.text, s.grow]}>Công việc đã giao</Text>

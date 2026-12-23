@@ -235,6 +235,24 @@ class FaceService:
             raise VerificationError("template_incompatible")
 
     def _matches_embedding(self, reference, candidate) -> bool:
+        return self._embedding_distance(reference, candidate) <= ENROLLED_FACE_THRESHOLD
+
+    def has_duplicate_enrollment(
+        self,
+        candidate: EnrollmentTemplate,
+        enrolled: list[EnrollmentTemplate],
+        threshold: float,
+    ) -> bool:
+        self._check_template_configuration(candidate)
+        if not math.isfinite(threshold) or not 0 <= threshold <= 2:
+            raise VerificationError("duplicate_check_unavailable")
+        for stored in enrolled:
+            self._check_template_configuration(stored)
+            if self._embedding_distance(stored.embedding, candidate.embedding) <= threshold:
+                return True
+        return False
+
+    def _embedding_distance(self, reference, candidate) -> float:
         try:
             from deepface.modules.verification import find_distance
 
@@ -246,7 +264,7 @@ class FaceService:
         except Exception as error:
             log_diagnostic("enrolled comparison", error)
             raise VerificationError("inference_failed") from error
-        return distance <= ENROLLED_FACE_THRESHOLD
+        return distance
 
     def verify_liveness(self, frames: list[bytes], poses: tuple[str, ...], stored: EnrollmentTemplate) -> None:
         from .liveness import check_pose

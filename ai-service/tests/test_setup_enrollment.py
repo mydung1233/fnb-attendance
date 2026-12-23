@@ -34,6 +34,8 @@ def test_public_configuration_uses_shared_defaults_and_local_overrides(tmp_path,
 def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
     monkeypatch.setenv("ENROLLMENT_SUPABASE_URL", setup.AUTH_ORIGIN)
     monkeypatch.setenv("ENROLLMENT_SUPABASE_PUBLIC_KEY", "sb_publishable_fixture")
+    monkeypatch.setenv("FACE_ENROLLMENT_DUPLICATE_THRESHOLD", "0.12")
+    monkeypatch.setenv("KEEP_FOR_EXPO_TEST", "preserved")
     server = Mock(started=True, should_exit=False)
     worker = Mock()
     worker.is_alive.return_value = True
@@ -46,13 +48,18 @@ def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
         URLError(socket.gaierror("not ready")),
         HTTPError("", 401, "", {}, None),
         URLError(socket.gaierror("DNS interrupted during readiness checks")),
-        *[HTTPError("", code, "", {}, None) for code in (401, 401, 404, 404, 401, 401, 401)],
+        *[HTTPError("", code, "", {}, None) for code in (
+            401, 401, 404, 404, 401, 401, 401, 401, 401, 401, 401, 401,
+        )],
     ]
     monkeypatch.setattr(setup, "build_opener", Mock(return_value=opener))
 
     def launch(command, **kwargs):
         assert not server.should_exit
         assert kwargs["env"]["EXPO_PUBLIC_ENROLLMENT_ORIGIN"] == origin
+        assert "FACE_ENROLLMENT_DUPLICATE_THRESHOLD" not in kwargs["env"]
+        assert "ENROLLMENT_SUPABASE_URL" not in kwargs["env"]
+        assert kwargs["env"]["KEEP_FOR_EXPO_TEST"] == "preserved"
         assert "--clear" in command
         child = Mock()
         child.wait.return_value = 0
@@ -65,6 +72,11 @@ def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
         "http://127.0.0.1:8001/enrollment",
         *[origin + path for path in ("/enrollment", "/enrollment", "/enrollment", "/enrollment", "/enrollment",
                                      "/health", "/verify", "/face-verification",
+                                     "/face-enrollment-review/00000000-0000-0000-0000-000000000000/approve",
+                                     "/face-enrollment-review/00000000-0000-0000-0000-000000000000/reject",
+                                     "/face-enrollment-review/00000000-0000-0000-0000-000000000000/cleanup",
+                                     "/face-enrollment-review/00000000-0000-0000-0000-000000000000/verify-photo",
+                                     "/face-enrollment-review/orphan-cleanup",
                                      "/face-liveness/00000000-0000-0000-0000-000000000000/CHECK_IN",
                                      "/attendance-mvp/00000000-0000-0000-0000-000000000000/CHECK_IN")],
     ]
@@ -181,7 +193,9 @@ def test_pooler_login_uses_project_suffix_but_checks_actual_database_role(monkey
     connect = MagicMock()
     connection = connect.return_value
     cursor = connection.cursor.return_value
-    cursor.fetchone.side_effect = [(setup.ROLE, setup.ROLE), (True, True, True, True), None]
+    cursor.fetchone.side_effect = [
+        (setup.ROLE, setup.ROLE), (True,) * 16, None,
+    ]
     cursor.execute.side_effect = [None] * 4 + [dbapi.DatabaseError({"C": "42501"})]
     monkeypatch.setattr(setup, "connect", connect)
     tls = ssl.create_default_context()
@@ -189,6 +203,11 @@ def test_pooler_login_uses_project_suffix_but_checks_actual_database_role(monkey
     setup.verify_login(tls, "test-password", host)
     connect.assert_called_once_with(f"{setup.ROLE}.{setup.PROJECT}", "test-password", tls, host=host)
     assert all("pg_stat_ssl" not in call.args[0] for call in cursor.execute.call_args_list)
+    permission_query = cursor.execute.call_args_list[2].args[0]
+    assert "'biometric_private.lock_enrollment_registry()'::regprocedure" in permission_query
+    assert "'biometric_private.active_enrollment_templates(uuid)'::regprocedure" in permission_query
+    assert "'biometric_private.submit_face_enrollment(uuid,bigint,uuid,real[],text,text,bytea)'::regprocedure" in permission_query
+    assert "not has_function_privilege('biometric_private.insert_enrollment" in permission_query
     connection.rollback.assert_called_once()
 
 
@@ -203,10 +222,22 @@ def test_pooler_validation_rejects_insecure_tls_before_connecting(monkeypatch):
 @pytest.mark.parametrize(("rows", "expected"), [
     ([("unexpected-user", setup.ROLE)], "current_user or session_user"),
     ([(setup.ROLE, "unexpected-user")], "current_user or session_user"),
-    ([(setup.ROLE, setup.ROLE), (False, True, True, True)], "missing enrollment_state"),
-    ([(setup.ROLE, setup.ROLE), (True, False, True, True)], "missing insert_enrollment"),
-    ([(setup.ROLE, setup.ROLE), (True, True, False, True)], "unexpected direct table"),
-    ([(setup.ROLE, setup.ROLE), (True, True, True, False)], "unexpected execute permission"),
+    ([(setup.ROLE, setup.ROLE), (False, *([True] * 15))], "missing enrollment_state"),
+    ([(setup.ROLE, setup.ROLE), (True, False, *([True] * 14))], "missing lock_enrollment_registry"),
+    ([(setup.ROLE, setup.ROLE), (True, True, False, *([True] * 13))], "missing active_enrollment_templates"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, False, *([True] * 12))], "missing submit_face_enrollment"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, False, *([True] * 11))], "missing is_face_enrollment_admin"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, False, *([True] * 10))], "missing face_enrollment_review_template"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, True, False, *([True] * 9))], "missing face_enrollment_review_photo"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, True, True, False, *([True] * 8))], "missing approve_face_enrollment"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, True, True, True, False, *([True] * 7))], "missing reject_face_enrollment"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, True, True, True, True, False, *([True] * 6))], "missing admin_face_enrollment_cleanup_path"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, True, True, True, True, True, False, *([True] * 5))], "missing admin_face_enrollment_cleanup_complete"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, True, True, True, True, True, True, False, *([True] * 4))], "missing admin_face_enrollment_orphan_valid"),
+    ([(setup.ROLE, setup.ROLE), (True, True, True, True, True, True, True, True, True, True, True, True, False, *([True] * 3))], "missing admin_face_enrollment_orphan_absent"),
+    ([(setup.ROLE, setup.ROLE), (*([True] * 13), False, True, True)], "legacy direct enrollment insert"),
+    ([(setup.ROLE, setup.ROLE), (*([True] * 14), False, True)], "unexpected direct table"),
+    ([(setup.ROLE, setup.ROLE), (*([True] * 15), False)], "unexpected execute permission"),
 ])
 def test_pooler_validation_reports_safe_specific_reasons(monkeypatch, rows, expected):
     connection = MagicMock()

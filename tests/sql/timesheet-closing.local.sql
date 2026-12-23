@@ -79,6 +79,10 @@ begin
   update public.employee_requests set status='REJECTED',decided_at=now(),decided_by=admin_id where id=request_id;
   set local role authenticated;
   perform public.timesheet_confirm_zero(missing,'Không xác nhận được thời gian làm việc');
+  perform public.sheet_dispatch(branch,month_start,'SEND');
+  perform set_config('request.jwt.claim.sub',worker::text,true);
+  perform public.sheet_reply((public.sheet_read(branch,month_start)->'reviews'->0->>'id')::uuid,1);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
   begin
     perform public.timesheet_set_closed(branch,month_start,true,0,null,'{}'::jsonb);
     raise exception 'Stale preview was accepted';
@@ -134,6 +138,10 @@ begin
   perform public.attendance_correction_apply(correction,worker,branch,work_day,overnight,'CORRECTION',start_at,
     end_at-interval '30 minutes','Update',null,null);
   totals:=jsonb_set(totals,'{credited}','300');
+  set constraints all immediate;
+  perform set_config('request.jwt.claim.sub',worker::text,true);
+  perform public.sheet_reply((public.sheet_read(branch,month_start)->'reviews'->0->>'id')::uuid,2);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
   if public.timesheet_set_closed(branch,month_start,true,1,'Second close',totals)<>2 then raise exception 'Wrong reclose version'; end if;
   begin
     perform public.attendance_correction_revoke(correction,'Attempt after close');

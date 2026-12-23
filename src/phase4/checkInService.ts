@@ -1,3 +1,6 @@
+import { readZeroStatus } from '../phase5/timesheetClosing';
+import { limitsFor } from './attendanceSettings';
+import { readSettings } from './attendanceSettingsService';
 import { supabase } from '@/src/lib/supabase';
 import { addDays } from '@/src/phase3/dates';
 import {
@@ -29,7 +32,8 @@ async function pages<T>(query: (from: number, to: number) => PromiseLike<{ data:
 }
 
 export async function readCheckInScreen(uid: string, date: string, scheduleId?: string, dashboard = false) {
-  const { start, end } = attendanceQueryWindow(date, addDays(date, 1));
+  const { rows } = await readSettings();
+  const { start, end } = attendanceQueryWindow(date, addDays(date, 1), rows[0]);
   const [scheduled, open, employee, assignments, requested, future, missed] = await Promise.all([
     pages<AttendanceSchedule>((from, to) => supabase.from('work_schedules').select(scheduleFields)
       .eq('employee_id', uid).eq('status', 'SCHEDULED').lt('scheduled_start_at', end).gt('scheduled_end_at', start)
@@ -70,9 +74,20 @@ export async function readCheckInScreen(uid: string, date: string, scheduleId?: 
     const { data, error } = await supabase.from('attendance_sessions').select(sessionFields)
       .eq('employee_id', uid).in('schedule_id', ids).returns<CheckInSession[]>();
     if (error) throw error;
+    const late = await supabase.from('employee_requests').select('schedule_id,proposed_in')
+      .eq('employee_id', uid).eq('kind', 'LATE').eq('status', 'APPROVED').in('schedule_id', ids)
+      .returns<{ schedule_id: string; proposed_in: string }[]>();
+    if (late.error) throw late.error;
+    for (const request of late.data ?? []) {
+      const schedule = schedules.get(request.schedule_id);
+      if (schedule) schedule.approvedLateUntil = request.proposed_in;
+    }
     for (const session of data ?? []) sessions.set(session.schedule_id, { ...session, schedule: schedules.get(session.schedule_id) ?? null });
   }
 
+  for (const schedule of schedules.values()) {
+    schedule.limits = limitsFor(rows, schedule.scheduled_start_at, sessions.get(schedule.id)?.checked_in_at);
+  }
   const branchIds = [...new Set([
     ...Array.from(schedules.values(), (schedule) => schedule.branch_id),
     ...Array.from(sessions.values(), (session) => session.branch_id),
@@ -107,7 +122,8 @@ export async function readDashboardAttendance(uid: string, date: string) {
   const ids = result.choices.map(choice => choice.id);
   for (let offset = 0; offset < ids.length; offset += PAGE_SIZE) {
     const batch = ids.slice(offset, offset + PAGE_SIZE);
-    const [requests, overrides] = await Promise.all([
+    const [zeros, requests, overrides] = await Promise.all([
+      readZeroStatus(batch),
       pages<RequestDecision>((from, to) => supabase.from('employee_requests')
         .select('schedule_id,kind,status,supplemental_type,proposed_in,proposed_out')
         .eq('employee_id', uid).in('schedule_id', batch).in('kind', ['ADJUSTMENT', 'LEAVE']).in('status', ['PENDING', 'APPROVED'])
@@ -117,6 +133,9 @@ export async function readDashboardAttendance(uid: string, date: string) {
         .in('schedule_id', batch).eq('status', 'EFFECTIVE').neq('correction_type', 'OVERTIME')
         .order('created_at').order('id').range(from, to).returns<AdminDecision[]>()),
     ]);
+    for (const z of zeros) if (z.resolved) decisions.set(z.schedule_id, {
+      zeroStatus: z.absent ? 'Vắng không phép' : 'Đã xác nhận không tính công',
+    });
     for (const row of requests) {
       const decision = decisions.get(row.schedule_id) ?? {};
       if (row.kind === 'LEAVE' && row.status === 'APPROVED') decision.leave = true;

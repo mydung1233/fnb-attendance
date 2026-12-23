@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { SheetInbox } from './SheetInbox';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,6 +21,7 @@ import { theme } from '@/src/styles/theme';
 import { RequestPicker } from './RequestPicker';
 import { RequestSelect } from './RequestFields';
 import { supplementalLabels, supplementalTitle } from './supplementalAttendance';
+import { FaceEnrollmentReview, useEnrollmentQueue } from '@/src/phase4/FaceEnrollmentReview';
 
 const c = theme.colors;
 
@@ -94,7 +96,7 @@ function ApproveButton({ label, disabled, onPress }: { label: string; disabled?:
 }
 
 export function Requests({ uid, role, detailId, initialType }: { uid: string; role: AppRole; detailId?: string; initialType?: string }) {
-  const { sent } = useLocalSearchParams<{ sent?: string }>();
+  const { sent, feedback } = useLocalSearchParams<{ sent?: string; feedback?: string }>();
   const [tab, setTab] = useState(role === 'EMPLOYEE' ? 'mine' : 'approval');
   const [type, setType] = useState(initialType ?? '');
   const [branch, setBranch] = useState('');
@@ -113,6 +115,8 @@ export function Requests({ uid, role, detailId, initialType }: { uid: string; ro
   const [limit, setLimit] = useState(30);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [scheduleChoices, setScheduleChoices] = useState<Record<string, string>>({});
+  const [faceReview, setFaceReview] = useState(false);
+  const faceQueue = useEnrollmentQueue(center && role === 'ADMIN');
 
   const load = useCallback(async () => {
     const [requests, labels, branches] = await Promise.all([
@@ -153,7 +157,7 @@ export function Requests({ uid, role, detailId, initialType }: { uid: string; ro
       accessibilityLabel="Làm mới"
       disabled={loading || mutation.pending}
       style={({ pressed }) => [local.iconBtn, (loading || mutation.pending) && local.disabled, pressed && local.iconPressed]}
-      onPress={() => void refresh()}
+      onPress={() => { void refresh(); if (center && role === 'ADMIN') void faceQueue.refresh(); }}
     >
       <Icon name="refresh-outline" size={20} color={c.navy} />
     </Pressable>
@@ -311,6 +315,16 @@ export function Requests({ uid, role, detailId, initialType }: { uid: string; ro
   };
 
   if (center) {
+    if (role === 'ADMIN' && faceReview) {
+      return (
+        <SafeAreaView edges={['top']} style={local.safe}>
+          <ScrollView contentContainerStyle={desktop ? d.page : local.mobilePage} keyboardShouldPersistTaps="handled">
+            <ScheduleHeader title="Trung tâm yêu cầu" onBack={() => setFaceReview(false)} />
+            <FaceEnrollmentReview queue={faceQueue} />
+          </ScrollView>
+        </SafeAreaView>
+      );
+    }
     const success = mutation.success || (sentNotice ? 'Đã gửi yêu cầu.' : '');
     const hasFilter = !!(status || (showPeopleSearch && search) || branch || type || date);
     const clearFilters = () => {
@@ -356,6 +370,18 @@ export function Requests({ uid, role, detailId, initialType }: { uid: string; ro
             </ScheduleHeader>
           )}
 
+          {role !== 'EMPLOYEE' && <SheetInbox key={feedback} uid={uid} admin={role === 'ADMIN'} focus={feedback} />}
+          {role === 'ADMIN' && (
+            <Pressable accessibilityRole="button" style={({ pressed }) => [local.faceLink, pressed && local.iconPressed]}
+              onPress={() => { setFaceReview(true); void faceQueue.refresh(); }}>
+              <Icon name="scan-outline" size={21} color={c.action} />
+              <Text style={[local.segmentText, { flex: 1, color: c.action }]}>Đăng ký khuôn mặt</Text>
+              <Text style={local.segmentText}>{faceQueue.error ? 'Thử lại' : faceQueue.data
+                ? faceQueue.data.length + ' chờ duyệt' : 'Đang tải…'}</Text>
+              <Icon name="chevron-forward" size={16} color={c.muted} />
+            </Pressable>
+          )}
+
           {role !== 'ADMIN' && (canReview || !desktop) && (
             <View style={local.scopeBar}>
               {canReview && (
@@ -392,6 +418,7 @@ export function Requests({ uid, role, detailId, initialType }: { uid: string; ro
             </View>
           )}
 
+          {role === 'ADMIN' && <Text style={local.itemMeta}>Các yêu cầu khác</Text>}
           <RequestSummary rows={matching} wide={desktop} status={status} select={setStatus} />
 
           <View style={[d.box, local.toolbar, table && d.wrap]}>
@@ -520,6 +547,8 @@ const local = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: { width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   iconPressed: { backgroundColor: c.surfaceSubtle },
+  faceLink: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 14, backgroundColor: c.white,
+    borderWidth: 1, borderColor: c.border, borderRadius: 10 },
   scopeBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   segmented: { flexDirection: 'row', backgroundColor: c.surfaceSubtle, borderRadius: 8, padding: 3, gap: 2, borderWidth: 1, borderColor: c.border },
   segment: { minHeight: 34, paddingHorizontal: 12, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },

@@ -1,4 +1,5 @@
 import { summarizeTimesheet } from '@/src/phase5/timesheet';
+import { ReviewBanner } from '@/src/phase5/ReviewControls';
 import { useCallback } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -191,6 +192,7 @@ function Home({ uid, name, role, avatarUri }: { uid: string; name: string; role:
     <ScrollView contentContainerStyle={[d.page, wide && d.wide, role === 'EMPLOYEE' && d.personal]}>
       {role === 'EMPLOYEE' ? banner() : <ManagementScheduleSummary role={role} uid={uid} banner={banner}
         personalShift={personalShift} shortcuts={<Shortcuts entries={adminLinks} />} news={<LatestNews />} />}
+      {role !== 'ADMIN' && <ReviewBanner />}
       <Feedback loading={loading && personal} error={error} />
       {!!error && <Action onPress={() => void refresh()}>Thử tải lại</Action>}
       {personal && <>

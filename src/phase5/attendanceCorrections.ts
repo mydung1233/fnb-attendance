@@ -95,14 +95,18 @@ export function correctionRevision(rows: AttendanceCorrection[]) {
 }
 
 export async function applyAttendanceCorrection(input: {
+  feedbackId?: string;
   id: string; employee: string; branch: string; date: string; schedule?: string; type: SupplementalType;
   start: string | null; end: string | null; reason: string; attachment?: string; revision: string | null;
 }) {
-  const { error } = await supabase.rpc('attendance_correction_apply', {
+  const args = {
     p_id: input.id, p_employee: input.employee, p_branch: input.branch, p_date: input.date, p_schedule: input.schedule ?? null,
     p_type: input.type, p_in: input.start, p_out: input.end, p_reason: input.reason, p_attachment: input.attachment ?? null,
     p_expected: input.revision,
-  });
+  };
+  const { error } = input.feedbackId
+    ? await supabase.rpc('sheet_decide', { p_id: input.feedbackId, p_action: 'APPLIED', p_change: args })
+    : await supabase.rpc('attendance_correction_apply', args);
   if (error) throw new Error(error.code === 'PGRST202' ? 'Tính năng bổ sung công đang chờ cập nhật cơ sở dữ liệu.' : error.message);
 }
 

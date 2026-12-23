@@ -54,9 +54,9 @@ it.each(['ios', 'android'])('serializes a native camera file on %s with Expo fet
     expect(multipart).toContain('name="capture"; filename="synthetic.jpg"');
     expect(multipart).toContain('content-type: image/jpeg');
     expect(multipart).toContain('\r\n\r\n\x01\x02\x03\r\n--test-boundary--');
-    return new Response(JSON.stringify({ status: 'ACTIVE' }), { status: 201 });
+    return new Response(JSON.stringify({ status: 'PENDING' }), { status: 201 });
   });
-  await expect(upload()).resolves.toBe('ACTIVE');
+  await expect(upload()).resolves.toBe('PENDING');
   expect(mockFetch).toHaveBeenCalledWith(endpoint, expect.objectContaining({
     method: 'POST', headers: { Authorization: 'Bearer test-token', 'X-Face-Consent': 'face-enrollment-v1' },
   }));
@@ -67,9 +67,9 @@ it('keeps browser Blob uploads on browser fetch', async () => {
   globalThis.FormData = originalFormData;
   const browser = jest.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(new Response(new Blob(['synthetic'], { type: 'image/jpeg' })))
-    .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ACTIVE' }), { status: 201 }));
+    .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'PENDING' }), { status: 201 }));
   try {
-    await expect(upload('data:image/jpeg;base64,c3ludGhldGlj')).resolves.toBe('ACTIVE');
+    await expect(upload('data:image/jpeg;base64,c3ludGhldGlj')).resolves.toBe('PENDING');
     const [, options] = browser.mock.calls[1];
     const capture = (options?.body as FormData).get('capture') as File;
     expect(capture.name).toBe('capture.jpg');

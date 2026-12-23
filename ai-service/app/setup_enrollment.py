@@ -93,6 +93,11 @@ def run_demo(server, origin: str) -> int:
             ("GET", "/health", 404),
             ("GET", "/verify", 404),
             ("POST", "/face-verification", 401),
+            ("POST", "/face-enrollment-review/00000000-0000-0000-0000-000000000000/approve", 401),
+            ("POST", "/face-enrollment-review/00000000-0000-0000-0000-000000000000/reject", 401),
+            ("POST", "/face-enrollment-review/00000000-0000-0000-0000-000000000000/cleanup", 401),
+            ("POST", "/face-enrollment-review/00000000-0000-0000-0000-000000000000/verify-photo", 401),
+            ("POST", "/face-enrollment-review/orphan-cleanup", 401),
             ("POST", "/face-liveness/00000000-0000-0000-0000-000000000000/CHECK_IN", 401),
             ("POST", "/attendance-mvp/00000000-0000-0000-0000-000000000000/CHECK_IN", 401),
         )
@@ -114,7 +119,11 @@ def run_demo(server, origin: str) -> int:
             print(f"Quick Tunnel HTTPS check failed: {detail}; loopback was ready.", file=sys.stderr, flush=True)
             return QUICK_TUNNEL_UNREACHABLE
         print("Public HTTPS verified: enrollment, face verification, liveness and attendance require authentication.", flush=True)
-        expo_env = {key: value for key, value in os.environ.items() if not key.upper().startswith("ENROLLMENT_")}
+        expo_env = {
+            key: value for key, value in os.environ.items()
+            if not key.upper().startswith("ENROLLMENT_")
+            and key.upper() != "FACE_ENROLLMENT_DUPLICATE_THRESHOLD"
+        }
         expo_env["EXPO_PUBLIC_ENROLLMENT_ORIGIN"] = origin
         expo_env["EXPO_PUBLIC_SUPABASE_URL"] = os.environ["ENROLLMENT_SUPABASE_URL"]
         expo_env["EXPO_PUBLIC_SUPABASE_KEY"] = os.environ["ENROLLMENT_SUPABASE_PUBLIC_KEY"]
@@ -299,7 +308,19 @@ def verify_login(tls: ssl.SSLContext, password: str, host: str) -> None:
             raise EnrollmentCheckFailed("current_user or session_user is not the restricted enrollment role")
         cursor.execute("""
             select has_function_privilege('biometric_private.enrollment_state(uuid)', 'EXECUTE'),
-              has_function_privilege('biometric_private.insert_enrollment(uuid,bigint,real[],text)', 'EXECUTE'),
+              has_function_privilege('biometric_private.lock_enrollment_registry()', 'EXECUTE'),
+              has_function_privilege('biometric_private.active_enrollment_templates(uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.submit_face_enrollment(uuid,bigint,uuid,real[],text,text,bytea)', 'EXECUTE'),
+              has_function_privilege('biometric_private.is_face_enrollment_admin(uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.face_enrollment_review_template(uuid,uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.face_enrollment_review_photo(uuid,uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.approve_face_enrollment(uuid,uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.reject_face_enrollment(uuid,uuid,text)', 'EXECUTE'),
+              has_function_privilege('biometric_private.admin_face_enrollment_cleanup_path(uuid,uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.admin_face_enrollment_cleanup_complete(uuid,uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.admin_face_enrollment_orphan_valid(text,uuid)', 'EXECUTE'),
+              has_function_privilege('biometric_private.admin_face_enrollment_orphan_absent(text,uuid)', 'EXECUTE'),
+              not has_function_privilege('biometric_private.insert_enrollment(uuid,bigint,real[],text)', 'EXECUTE'),
               not exists (
                 select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
                 where n.nspname in ('biometric_private', 'private', 'public') and c.relkind in ('r','p','v','m','f')
@@ -311,7 +332,18 @@ def verify_login(tls: ssl.SSLContext, password: str, host: str) -> None:
                 where n.nspname in ('biometric_private', 'private', 'public')
                   and p.prorettype not in ('trigger'::regtype,'event_trigger'::regtype)
                   and p.oid not in ('biometric_private.enrollment_state(uuid)'::regprocedure,
-                                    'biometric_private.insert_enrollment(uuid,bigint,real[],text)'::regprocedure)
+                                    'biometric_private.lock_enrollment_registry()'::regprocedure,
+                                    'biometric_private.active_enrollment_templates(uuid)'::regprocedure,
+                                    'biometric_private.submit_face_enrollment(uuid,bigint,uuid,real[],text,text,bytea)'::regprocedure,
+                                    'biometric_private.is_face_enrollment_admin(uuid)'::regprocedure,
+                                    'biometric_private.face_enrollment_review_template(uuid,uuid)'::regprocedure,
+                                    'biometric_private.face_enrollment_review_photo(uuid,uuid)'::regprocedure,
+                                    'biometric_private.approve_face_enrollment(uuid,uuid)'::regprocedure,
+                                    'biometric_private.reject_face_enrollment(uuid,uuid,text)'::regprocedure,
+                                    'biometric_private.admin_face_enrollment_cleanup_path(uuid,uuid)'::regprocedure,
+                                    'biometric_private.admin_face_enrollment_cleanup_complete(uuid,uuid)'::regprocedure,
+                                    'biometric_private.admin_face_enrollment_orphan_valid(text,uuid)'::regprocedure,
+                                    'biometric_private.admin_face_enrollment_orphan_absent(text,uuid)'::regprocedure)
                   and p.oid is distinct from pg_catalog.to_regprocedure('biometric_private.read_verification_template(uuid)')::oid
                   and p.oid is distinct from pg_catalog.to_regprocedure(
                     'biometric_private.attendance_mvp_begin(uuid,uuid,uuid,text,bytea)')::oid
@@ -321,12 +353,24 @@ def verify_login(tls: ssl.SSLContext, password: str, host: str) -> None:
               )
         """)
         privileges = cursor.fetchone()
-        if privileges is None or len(privileges) != 4:
+        if privileges is None or len(privileges) != 16:
             raise EnrollmentCheckFailed("the enrollment privilege query returned an unexpected result")
         failures = [
             message for allowed, message in zip(privileges, (
                 "missing enrollment_state execute permission",
-                "missing insert_enrollment execute permission",
+                "missing lock_enrollment_registry execute permission",
+                "missing active_enrollment_templates execute permission",
+                "missing submit_face_enrollment execute permission",
+                "missing is_face_enrollment_admin execute permission",
+                "missing face_enrollment_review_template execute permission",
+                "missing face_enrollment_review_photo execute permission",
+                "missing approve_face_enrollment execute permission",
+                "missing reject_face_enrollment execute permission",
+                "missing admin_face_enrollment_cleanup_path execute permission",
+                "missing admin_face_enrollment_cleanup_complete execute permission",
+                "missing admin_face_enrollment_orphan_valid execute permission",
+                "missing admin_face_enrollment_orphan_absent execute permission",
+                "legacy direct enrollment insert is still executable",
                 "unexpected direct table or column permissions",
                 "unexpected execute permission on another application function",
             )) if allowed is not True

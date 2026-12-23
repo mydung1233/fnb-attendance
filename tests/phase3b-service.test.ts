@@ -73,3 +73,8 @@ test('maps business, concurrent, session and transport failures without exposing
   await expect(createSchedule(draft)).rejects.toThrow('trùng giờ');
   expect(mockRpc).toHaveBeenCalledTimes(1);
 });
+it('explains the start-date guard even when the bulk RPC wraps its message', () => {
+  expect(new SchedulingError({ code: 'FN001', message: 'Bulk schedule entry rejected' }, 400).message)
+    .toContain('trước ngày bắt đầu làm việc');
+});
+

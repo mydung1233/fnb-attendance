@@ -1,4 +1,6 @@
 import { ToolIcon } from '@/src/components/scheduling/ToolIcon';
+import { PlainIcon, phone } from './PersonalMobile';
+import { MonthSheet } from './MonthlyUI';
 import { useState } from 'react';
 import { Modal, ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { FilterPopover } from '@/src/components/scheduling/FilterPopover';
@@ -42,9 +44,23 @@ function MonthGrid({ month, years, latest, select }: {
   </View>;
 }
 
-export function MonthPicker({ month, latest, years, move, select }: {
+export function MonthPicker({ month, latest, years, move, select, compact = false }: {
+  compact?: boolean;
   month: string; latest: string; years: string[]; move: (offset: number) => void; select: (value: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  if (compact) return <View style={phone.period}>
+    <PlainIcon label="Tháng trước" icon="chevron-back" onPress={() => move(-1)} />
+    <Pressable accessibilityRole="button" accessibilityLabel="Tháng tính công" hitSlop={8}
+      onPress={() => setOpen(true)} style={t.period}>
+      <Text style={phone.month}>{formatCalendarDate(month)}</Text>
+      <Icon name="chevron-down" size={15} />
+    </Pressable>
+    <PlainIcon label="Tháng sau" icon="chevron-forward" disabled={month >= latest} onPress={() => move(1)} />
+    {open && <MonthSheet title="Tháng tính công" close={() => setOpen(false)}>
+      <MonthGrid month={month} years={years} latest={latest} select={value => { select(value); setOpen(false); }} />
+    </MonthSheet>}
+  </View>;
   return <View style={t.period}>
     <ToolIcon label="Tháng trước" icon="chevron-back" onPress={() => move(-1)} />
     <View style={t.picker}>
@@ -58,7 +74,7 @@ export function MonthPicker({ month, latest, years, move, select }: {
 
 type Parts = { original: number; supplemental: number; adjusted: number; overtime: number };
 type Totals = Parts & {
-  credited: number; assigned: number; complete: number; sessions: number; creditedShifts: number; late: number; early: number;
+  credited: number; assigned: number; complete: number; sessions: number; creditedShifts: number; late: number; excusedLate: number; early: number;
   lateMinutes: number; earlyMinutes: number; absent: number; leave: number; missing: number;
 };
 
@@ -87,7 +103,7 @@ function CreditMetric({ label, value, prominent = false }: { label: string; valu
 
 export function TimesheetSummary({ totals, wide }: { totals: Totals; wide: boolean }) {
   const [open, setOpen] = useState(false);
-  const attendance = [['Đi muộn', totals.late], ['Về sớm', totals.early], ['Vắng mặt', totals.absent]] as const;
+  const attendance = [['Đi muộn', totals.late], ['Về sớm', totals.early], ['Vắng không phép', totals.absent]] as const;
   return <View style={t.surface}>
     <View style={[t.summary, wide && t.horizontal]}>
       <View style={[t.work, wide && t.flex]}>
@@ -115,8 +131,9 @@ export function TimesheetSummary({ totals, wide }: { totals: Totals; wide: boole
       </View>
       <View style={[t.stack, wide && t.flex]}>
         <Pair label="Đi muộn" value={totals.lateMinutes + ' phút'} />
+        <Pair label="Muộn có phép / không phép" value={totals.excusedLate + ' / ' + (totals.late - totals.excusedLate)} />
         <Pair label="Về sớm" value={totals.earlyMinutes + ' phút'} />
-        <Pair label="Nghỉ đã duyệt" value={totals.leave + ' ca'} />
+        <Pair label="Nghỉ có phép" value={totals.leave + ' ca'} />
         <Pair label="Phiên chấm công" value={String(totals.sessions)} />
         <Pair label="Ca có công" value={String(totals.creditedShifts)} />
         <Pair label="Thiếu giờ ra" value={totals.missing + ' ca'} />
@@ -137,13 +154,14 @@ export function TimesheetHead() {
 }
 
 function Status({ status }: { status: string }) {
-  const tone = status.startsWith('Thiếu') ? t.danger
+  const tone = status.startsWith('Thiếu') || status.startsWith('Vắng') ? t.danger
     : status.startsWith('Hoàn tất') || status.startsWith('Đã bổ sung') || status.startsWith('Bổ sung được duyệt') || status.startsWith('Điều chỉnh đã duyệt') ? t.success
-    : status.startsWith('Đang làm việc') || status.includes('chờ') ? t.waiting : t.neutral;
+    : status.startsWith('Đang làm việc') || status.toLowerCase().includes('chờ') ? t.waiting : t.neutral;
   return <Text style={[t.badge, tone]}>{status}</Text>;
 }
 
-export function TimesheetEntry({ row, now, employee, department, table, personal }: {
+export function TimesheetEntry({ row, now, employee, department, table, personal, trigger }: {
+  trigger?: (show: () => void) => React.ReactNode;
   row: TimesheetRow; now: number; employee: string; department?: string; table: boolean; personal: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -156,7 +174,7 @@ export function TimesheetEntry({ row, now, employee, department, table, personal
   const state = attendanceState(row, now);
   const status = row.closing ? row.status
     : state === 'MISSING_OUT' && !row.pendingCheckout ? 'Thiếu giờ ra'
-    : state === 'MISSING_BOTH' ? 'Thiếu Check-in và Check-out' : row.status;
+    : state === 'MISSING_BOTH' ? 'Chờ xác nhận' : row.status;
   const badge = <Status key="status" status={status} />;
   const total = <Text key="hours" style={t.value}>{hours(row.minutes)}</Text>;
   const approved = row.adjustment || (row.closing &&
@@ -169,7 +187,7 @@ export function TimesheetEntry({ row, now, employee, department, table, personal
   const show = () => { setDetailsOpen(false); setOpen(true); };
   const close = () => { setDetailsOpen(false); setOpen(false); };
   return <>
-    {table ? <DataRow weights={weights} onPress={show} cells={[
+    {trigger ? trigger(show) : table ? <DataRow weights={weights} onPress={show} cells={[
       <View key="shift" style={t.work}><Text style={ui.body}>{formatCalendarDate(day)}</Text><Text style={t.muted}>{shift}</Text></View>,
       employee, clock(start), clock(end), total, badge,
       <Icon key="detail" name="eye-outline" size={19} />,
@@ -217,7 +235,6 @@ export function TimesheetEntry({ row, now, employee, department, table, personal
               <Components parts={{ original: row.originalMinutes, supplemental: row.supplementalMinutes,
                 adjusted: row.adjustedMinutes, overtime: row.overtimeMinutes }} />
               {row.assignment && row.regularMinutes != null && <>
-                <Pair label="Bổ sung ngoài khung đã duyệt" value={hours(row.outsideApprovedMinutes ?? 0)} />
                 <Pair label="Có mặt trước ca" value={hours(Math.floor(row.beforeMs / 60000))} />
                 <Pair label="Có mặt sau ca" value={hours(Math.floor(row.afterMs / 60000))} />
               </>}

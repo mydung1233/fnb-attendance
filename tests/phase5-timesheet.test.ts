@@ -88,11 +88,11 @@ it('uses administrative credit in Excel and retains scoped revoked corrections a
     proposed_in: schedule.scheduled_start_at, proposed_out: schedule.scheduled_end_at }];
   const [applied] = buildTimesheet([schedule], [session], requests, [], [correction]);
   const [revoked] = buildTimesheet([schedule], [session], requests, [], [{ ...correction, status: 'REVOKED' }]);
-  expect(applied).toMatchObject({ session, minutes: 345, originalMinutes: 340, adjustedMinutes: 330, supplementalMinutes: 15 });
+  expect(applied).toMatchObject({ session, minutes: 330, originalMinutes: 340, adjustedMinutes: 330, supplementalMinutes: 0 });
   expect(revoked).toMatchObject({ session, minutes: 330, adjustedMinutes: 0, supplementalMinutes: 330 });
   const labels = { branches: new Map(), employees: new Map() };
   const appliedBook = await readWorkbook(await buildAttendanceWorkbook({ period: week, now, rows: [applied], labels }));
-  expect(appliedBook.getWorksheet(2)?.getCell('R5').value).toBeCloseTo(345 / 60);
+  expect(appliedBook.getWorksheet(2)?.getCell('R5').value).toBeCloseTo(330 / 60);
   const revokedBook = await readWorkbook(await buildAttendanceWorkbook({ period: week, now, rows: [revoked], labels,
     corrections: [{ ...correction, status: 'REVOKED' }, { ...correction, id: 'other', branch_id: 'outside' }] }));
   expect(revokedBook.getWorksheet(2)?.getCell('R5').value).toBeCloseTo(330 / 60);

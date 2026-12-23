@@ -16,14 +16,14 @@ export function dashboardShifts(choices: ShiftChoice[], scope: AttendanceScope, 
     const date = schedule.work_date ?? businessDate(new Date(schedule.scheduled_start_at));
     const window = checkInWindow(schedule);
     const warning = warnings.get(id);
-    const working = session?.state === 'OPEN' && !end && !warning && !decision?.leave;
+    const working = session?.state === 'OPEN' && !end && !warning && !decision?.zeroStatus && !decision?.leave;
     const complete = !!start && !!end && !decision?.leave;
     const checkin = resolved.checkin?.id === id;
     const upcoming = !decision?.leave && !session && !start && !end && now < window.opens;
     const relevant = date === today || working || checkin ||
       (date < today && (now < window.end || (!!end && businessDate(new Date(end)) === today)));
     return [{ id, schedule, branch: choice.branch?.name, date, start, end, warning, working, complete,
-      leave: decision?.leave, upcoming, relevant, checkin, checkout: resolved.checkout?.id === id,
+      zeroStatus: decision?.zeroStatus, leave: decision?.leave, upcoming, relevant, checkin, checkout: resolved.checkout?.id === id,
       reason: attendanceAction(choice, choices, scope, now).reason }];
   }).sort((a, b) => Date.parse(a.schedule.scheduled_start_at) - Date.parse(b.schedule.scheduled_start_at));
 

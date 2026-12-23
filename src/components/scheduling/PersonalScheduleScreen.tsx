@@ -54,7 +54,11 @@ function PersonalWeek({ uid }: { uid: string }) {
 
   return <SafeAreaView style={s.safe}>
     <ScrollView contentContainerStyle={[s.content, s.mobileContent]}>
-      <ScheduleHeader title="Lịch làm việc cá nhân" />
+      <ScheduleHeader title="Lịch làm việc cá nhân">
+        <Pressable accessibilityRole="link" onPress={() => router.push('/availability')}>
+          <Text style={s.accent}>Lịch rảnh</Text>
+        </Pressable>
+      </ScheduleHeader>
       <Feedback loading={loading || (!result && !error)} error={error || (result?.attendanceUnavailable
         ? 'Không thể tải trạng thái chấm công. Lịch làm việc vẫn hiển thị.' : undefined)} />
       {(!!error || result?.attendanceUnavailable) && <Action disabled={loading} onPress={() => void refresh()}>Thử tải lại</Action>}

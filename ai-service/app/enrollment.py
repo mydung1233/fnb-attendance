@@ -1,16 +1,20 @@
 """Authenticated biometric enrollment and self-verification loopback service."""
 
 import asyncio
+import hashlib
+import hmac
 import json
+import logging
 import math
 import os
+import re
 import ssl
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from threading import Lock
 from typing import Any
-from urllib.parse import unquote, urlsplit
-from uuid import UUID
+from urllib.parse import quote, unquote, urlsplit
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -28,6 +32,8 @@ from .liveness import ChallengeBook, ChallengeError, FRAME_COUNT, MAX_FRAME_BYTE
 from .main import InMemoryMultipart, bounded_body
 
 CONSENT_VERSION = "face-enrollment-v1"
+FACE_ENROLLMENT_BUCKET = "face-enrollment-pending"
+logger = logging.getLogger(__name__)
 
 
 def deny(status: int, code: str) -> HTTPException:
@@ -175,12 +181,262 @@ def read_template(actor: UUID) -> EnrollmentTemplate | None:
     return EnrollmentTemplate(tuple(row[0]), *row[1:]) if row is not None else None
 
 
-def insert(actor: UUID, revision: int, template):
+def _photo_format(data: bytes) -> tuple[str, str]:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg", "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png", "image/png"
+    raise VerificationError("invalid_image", "capture")
+
+
+def _storage_request(method: str, token: str, path: str, *, data: bytes | None = None,
+                     content_type: str | None = None) -> None:
+    if not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/"
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)",
+        path,
+    ):
+        raise ValueError("Invalid private enrollment photo path")
+    url, headers = _supabase_request_settings(token)
+    if content_type:
+        headers["Content-Type"] = content_type
+    if method == "POST":
+        headers["x-upsert"] = "false"
+        response = _http_client().request(
+            method, f"{url}/storage/v1/object/{FACE_ENROLLMENT_BUCKET}/{quote(path, safe='/')}",
+            headers=headers, content=data,
+        )
+    elif method == "DELETE":
+        response = _http_client().request(
+            method, f"{url}/storage/v1/object/{FACE_ENROLLMENT_BUCKET}",
+            headers=headers, json={"prefixes": [path]},
+        )
+    else:
+        raise ValueError("Unsupported private enrollment photo operation")
+    if method == "DELETE" and response.status_code == 404:
+        return
+    if response.status_code in {401, 403}:
+        raise PermissionError("Private face enrollment photo permission denied")
+    response.raise_for_status()
+
+
+def _verify_review_photo_bytes(token: str, path: str, expected_hash: bytes) -> None:
+    if len(expected_hash) != 32:
+        raise VerificationError("review_photo_integrity_failed")
+    url, headers = _supabase_request_settings(token)
+    response = _http_client().get(
+        f"{url}/storage/v1/object/authenticated/{FACE_ENROLLMENT_BUCKET}/{quote(path, safe='/')}",
+        headers=headers,
+    )
+    if response.status_code in {401, 403}:
+        raise PermissionError("Private face enrollment photo permission denied")
+    response.raise_for_status()
+    actual_hash = hashlib.sha256(response.content).digest()
+    if len(response.content) > MAX_IMAGE_BYTES or not hmac.compare_digest(actual_hash, expected_hash):
+        raise VerificationError("review_photo_integrity_failed")
+
+
+def _duplicate_threshold() -> float:
+    raw = os.environ.get("FACE_ENROLLMENT_DUPLICATE_THRESHOLD")
+    try:
+        threshold = float(raw) if raw is not None else math.nan
+    except ValueError:
+        threshold = math.nan
+    if not math.isfinite(threshold) or not 0 <= threshold <= 2:
+        raise VerificationError("duplicate_check_unavailable")
+    return threshold
+
+
+def check_and_submit(actor: UUID, revision: int, candidate: EnrollmentTemplate, models: FaceService,
+                     token: str, image: bytes):
+    threshold = _duplicate_threshold()
+    extension, content_type = _photo_format(image)
+    request_id = uuid4()
+    photo_path = f"{actor}/{request_id}.{extension}"
+    raw_conn, conn = _open_db_connection(
+        os.environ["ENROLLMENT_DATABASE_URL"], os.environ["ENROLLMENT_DATABASE_CA_FILE"],
+    )
+    photo_may_exist = False
+    commit_attempted = False
+    try:
+        cursor = conn.cursor()
+        cursor.execute("set local statement_timeout = '5s'")
+        cursor.execute("set local lock_timeout = '3s'")
+        cursor.execute("select biometric_private.lock_enrollment_registry()")
+        cursor.fetchone()
+        cursor.execute(
+            "select template, model, detector, preprocessing_version "
+            "from biometric_private.active_enrollment_templates(%s::uuid)",
+            (actor,),
+        )
+        enrolled = [EnrollmentTemplate(tuple(row[0]), *row[1:]) for row in cursor.fetchall()]
+        if models.has_duplicate_enrollment(candidate, enrolled, threshold):
+            conn.rollback()
+            return "DUPLICATE_FACE"
+
+        photo_may_exist = True
+        _storage_request("POST", token, photo_path, data=image, content_type=content_type)
+        cursor.execute(
+            "select biometric_private.submit_face_enrollment("
+            "%s::uuid, %s::bigint, %s::uuid, %s::real[], %s::text, %s::text, %s::bytea)",
+            (actor, revision, request_id, list(candidate.embedding), candidate.detector, photo_path,
+             hashlib.sha256(image).digest()),
+        )
+        result = cursor.fetchone()[0]
+        if result == "PENDING":
+            commit_attempted = True
+            conn.commit()
+        else:
+            conn.rollback()
+            _storage_request("DELETE", token, photo_path)
+            photo_may_exist = False
+        return result
+    except Exception:
+        conn.rollback()
+        if photo_may_exist and not commit_attempted:
+            try:
+                _storage_request("DELETE", token, photo_path)
+            except Exception:
+                logger.warning("Unable to remove an unlinked face enrollment photo after failed submission")
+        raise
+    finally:
+        _close_raw_connection(raw_conn)
+
+
+def check_and_approve(request_id: UUID, reviewer: UUID, models: FaceService, token: str) -> str:
+    threshold = _duplicate_threshold()
+    raw_conn, conn = _open_db_connection(
+        os.environ["ENROLLMENT_DATABASE_URL"], os.environ["ENROLLMENT_DATABASE_CA_FILE"],
+    )
+    try:
+        cursor = conn.cursor()
+        cursor.execute("set local statement_timeout = '5s'")
+        cursor.execute("set local lock_timeout = '3s'")
+        cursor.execute("select biometric_private.lock_enrollment_registry()")
+        cursor.fetchone()
+        cursor.execute(
+            "select employee_id, template, model, detector, preprocessing_version "
+            "from biometric_private.face_enrollment_review_template(%s::uuid, %s::uuid)",
+            (request_id, reviewer),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            conn.rollback()
+            return "NOT_PENDING"
+        candidate = EnrollmentTemplate(tuple(row[1]), *row[2:])
+        cursor.execute(
+            "select photo_path, photo_sha256 "
+            "from biometric_private.face_enrollment_review_photo(%s::uuid, %s::uuid)",
+            (request_id, reviewer),
+        )
+        photo = cursor.fetchone()
+        if photo is None:
+            conn.rollback()
+            return "NOT_PENDING"
+        _verify_review_photo_bytes(token, photo[0], bytes(photo[1]))
+        cursor.execute(
+            "select template, model, detector, preprocessing_version "
+            "from biometric_private.active_enrollment_templates(%s::uuid)",
+            (row[0],),
+        )
+        enrolled = [EnrollmentTemplate(tuple(item[0]), *item[1:]) for item in cursor.fetchall()]
+        if models.has_duplicate_enrollment(candidate, enrolled, threshold):
+            conn.rollback()
+            return "DUPLICATE_FACE"
+        cursor.execute(
+            "select biometric_private.approve_face_enrollment(%s::uuid, %s::uuid)",
+            (request_id, reviewer),
+        )
+        result = cursor.fetchone()[0]
+        if result == "APPROVED":
+            conn.commit()
+        else:
+            conn.rollback()
+        return result
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        _close_raw_connection(raw_conn)
+
+
+def reject_face_enrollment(request_id: UUID, reviewer: UUID, reason: str) -> str:
     row = db_call(
-        "select biometric_private.insert_enrollment(%s::uuid, %s::bigint, %s::real[], %s::text)",
-        (actor, revision, list(template.embedding), template.detector),
+        "select biometric_private.reject_face_enrollment(%s::uuid, %s::uuid, %s::text)",
+        (request_id, reviewer, reason),
     )
     return row[0]
+
+
+def cleanup_photo_path(request_id: UUID, reviewer: UUID):
+    row = db_call(
+        "select biometric_private.admin_face_enrollment_cleanup_path(%s::uuid, %s::uuid)",
+        (request_id, reviewer),
+    )
+    return row[0] if row else None
+
+
+def is_admin(actor: UUID) -> bool:
+    row = db_call("select biometric_private.is_face_enrollment_admin(%s::uuid)", (actor,))
+    return bool(row and row[0])
+
+
+def complete_photo_cleanup(request_id: UUID, reviewer: UUID):
+    row = db_call(
+        "select biometric_private.admin_face_enrollment_cleanup_complete(%s::uuid, %s::uuid)",
+        (request_id, reviewer),
+    )
+    return row[0]
+
+
+def cleanup_review_photo(token: str, request_id: UUID, reviewer: UUID) -> str:
+    path = cleanup_photo_path(request_id, reviewer)
+    if path is None:
+        return "ALREADY_CLEAN"
+    try:
+        _storage_request("DELETE", token, path)
+    except Exception:
+        result = complete_photo_cleanup(request_id, reviewer)
+        if result in {"CLEANED", "ALREADY_CLEAN"}:
+            return result
+        raise
+    return complete_photo_cleanup(request_id, reviewer)
+
+
+def verify_review_photo(token: str, request_id: UUID, reviewer: UUID) -> str:
+    row = db_call(
+        "select photo_path, photo_sha256 "
+        "from biometric_private.face_enrollment_review_photo(%s::uuid, %s::uuid)",
+        (request_id, reviewer),
+    )
+    if row is None:
+        return "NOT_PENDING"
+    _verify_review_photo_bytes(token, row[0], bytes(row[1]))
+    return "VERIFIED"
+
+
+def cleanup_orphan_photo(token: str, path: str, reviewer: UUID) -> str:
+    valid = db_call(
+        "select biometric_private.admin_face_enrollment_orphan_valid(%s::text, %s::uuid)",
+        (path, reviewer),
+    )
+    if not valid or not valid[0]:
+        return "ORPHAN_NOT_ELIGIBLE"
+    try:
+        _storage_request("DELETE", token, path)
+    except Exception:
+        absent = db_call(
+            "select biometric_private.admin_face_enrollment_orphan_absent(%s::text, %s::uuid)",
+            (path, reviewer),
+        )
+        if absent and absent[0]:
+            return "CLEANED"
+        raise
+    absent = db_call(
+        "select biometric_private.admin_face_enrollment_orphan_absent(%s::text, %s::uuid)",
+        (path, reviewer),
+    )
+    return "CLEANED" if absent and absent[0] else "OBJECT_STILL_EXISTS"
 
 
 def begin_attendance(actor, challenge):
@@ -263,9 +519,12 @@ async def liveness_frames(request: Request) -> list[bytes]:
         await form.close()
 
 
-def create_enrollment_app(models=None, *, identify=authenticate, state=read_state, persist=insert,
+def create_enrollment_app(models=None, *, identify=authenticate, state=read_state, persist=check_and_submit,
                           template=read_template, eligible_schedule=schedule_allowed, challenges=None,
-                          attendance_begin=begin_attendance, attendance_finish=finalize_attendance):
+                          attendance_begin=begin_attendance, attendance_finish=finalize_attendance,
+                          admin_check=is_admin, approve=check_and_approve, reject=reject_face_enrollment,
+                          cleanup=cleanup_review_photo, verify_photo=verify_review_photo,
+                          cleanup_orphan=cleanup_orphan_photo):
     models = models if models is not None else FaceService()
     challenges = ChallengeBook() if challenges is None else challenges
 
@@ -311,23 +570,148 @@ def create_enrollment_app(models=None, *, identify=authenticate, state=read_stat
                 raise deny(422, "consent_required")
             if current == "ACTIVE":
                 raise deny(409, "already_enrolled")
+            if current == "PENDING":
+                raise deny(409, "enrollment_pending")
             data = await capture_bytes(request)
             prepared = await run_in_threadpool(models.prepare_enrollment, data, consent=True)
-            result = await run_in_threadpool(persist, actor, revision, prepared)
-            if result == "ACTIVE":
-                return {"status": "ACTIVE"}
+            result = await run_in_threadpool(persist, actor, revision, prepared, models, bearer(request), data)
+            if result == "PENDING":
+                return {"status": "PENDING"}
             if result == "FORBIDDEN":
                 raise deny(403, "enrollment_forbidden")
+            if result == "PENDING_REQUEST_EXISTS":
+                raise deny(409, "enrollment_pending")
             if result in {"ALREADY_ENROLLED", "ENROLLMENT_CHANGED"}:
                 raise deny(409, result.lower())
+            if result == "DUPLICATE_FACE":
+                raise deny(409, "duplicate_face")
             raise deny(503, "enrollment_unavailable")
         except HTTPException:
             raise
         except VerificationError as error:
-            raise deny(503 if error.code in {"inference_failed", "model_unavailable"} else 422,
+            raise deny(503 if error.code in {
+                "inference_failed", "model_unavailable", "duplicate_check_unavailable", "template_incompatible",
+            } else 422,
                        error.code) from None
         except Exception:
             raise deny(503, "enrollment_unavailable") from None
+
+    async def review_actor(request: Request):
+        token = bearer(request)
+        actor = await run_in_threadpool(identify, token)
+        if not await run_in_threadpool(admin_check, actor):
+            raise deny(403, "review_forbidden")
+        return token, actor
+
+    async def finalize_review(request: Request, request_id: UUID, decision: str, reason: str | None = None,
+                              auth: tuple[str, UUID] | None = None):
+        try:
+            token, reviewer = auth if auth is not None else await review_actor(request)
+            if decision == "APPROVED":
+                result = await run_in_threadpool(approve, request_id, reviewer, models, token)
+            else:
+                result = await run_in_threadpool(reject, request_id, reviewer, reason or "")
+            if result == "DUPLICATE_FACE":
+                raise deny(409, "duplicate_face")
+            if result == "FORBIDDEN":
+                raise deny(403, "review_forbidden")
+            if result == "INVALID_REASON":
+                raise deny(422, "rejection_reason_required")
+            if result != decision:
+                raise deny(409, "request_already_processed")
+            cleanup_pending = False
+            try:
+                cleanup_result = await run_in_threadpool(cleanup, token, request_id, reviewer)
+                cleanup_pending = cleanup_result not in {"CLEANED", "ALREADY_CLEAN"}
+            except Exception:
+                cleanup_pending = True
+                logger.warning("Face enrollment decision completed; private photo cleanup requires retry")
+            return {"status": decision, "image_cleanup_pending": cleanup_pending}
+        except HTTPException:
+            raise
+        except VerificationError as error:
+            if error.code == "review_photo_integrity_failed":
+                raise deny(409, "photo_integrity_failed") from None
+            raise deny(503, error.code if error.code == "duplicate_check_unavailable" else "review_unavailable") from None
+        except Exception:
+            raise deny(503, "review_unavailable") from None
+
+    @api.post("/face-enrollment-review/{request_id}/approve")
+    async def approve_enrollment(request: Request, request_id: UUID):
+        return await finalize_review(request, request_id, "APPROVED")
+
+    @api.post("/face-enrollment-review/{request_id}/reject")
+    async def reject_enrollment(request: Request, request_id: UUID):
+        try:
+            auth = await review_actor(request)
+            body = await read_body(request)
+            if body is None:
+                raise deny(413, "request_too_large")
+            payload = json.loads(body)
+            reason = payload.get("reason") if isinstance(payload, dict) else None
+            if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+                raise deny(422, "rejection_reason_required")
+            return await finalize_review(request, request_id, "REJECTED", reason, auth)
+        except HTTPException:
+            raise
+        except (ValueError, ClientDisconnect, TimeoutError):
+            raise deny(400, "invalid_request") from None
+
+    @api.post("/face-enrollment-review/{request_id}/cleanup")
+    async def retry_photo_cleanup(request: Request, request_id: UUID):
+        try:
+            token, reviewer = await review_actor(request)
+            result = await run_in_threadpool(cleanup, token, request_id, reviewer)
+            if result == "FORBIDDEN":
+                raise deny(403, "review_forbidden")
+            if result not in {"CLEANED", "ALREADY_CLEAN"}:
+                raise deny(409, "cleanup_unavailable")
+            return {"image_cleanup_pending": False}
+        except HTTPException:
+            raise
+        except Exception:
+            raise deny(503, "cleanup_unavailable") from None
+
+    @api.post("/face-enrollment-review/{request_id}/verify-photo")
+    async def verify_review_enrollment_photo(request: Request, request_id: UUID):
+        try:
+            token, reviewer = await review_actor(request)
+            result = await run_in_threadpool(verify_photo, token, request_id, reviewer)
+            if result != "VERIFIED":
+                raise deny(409, "request_already_processed")
+            return {"verified": True}
+        except HTTPException:
+            raise
+        except VerificationError as error:
+            if error.code == "review_photo_integrity_failed":
+                raise deny(409, "photo_integrity_failed") from None
+            raise deny(503, "review_photo_unavailable") from None
+        except Exception:
+            raise deny(503, "review_photo_unavailable") from None
+
+    @api.post("/face-enrollment-review/orphan-cleanup")
+    async def cleanup_orphan_enrollment_photo(request: Request):
+        try:
+            token, reviewer = await review_actor(request)
+            body = await read_body(request)
+            if body is None:
+                raise deny(413, "request_too_large")
+            payload = json.loads(body)
+            path = payload.get("path") if isinstance(payload, dict) else None
+            if not isinstance(path, str) or len(path) > 80:
+                raise deny(400, "invalid_request")
+            result = await run_in_threadpool(cleanup_orphan, token, path, reviewer)
+            if result == "ORPHAN_NOT_ELIGIBLE":
+                raise deny(409, "cleanup_unavailable")
+            if result != "CLEANED":
+                raise deny(503, "cleanup_unavailable")
+            return {"image_cleanup_pending": False}
+        except HTTPException:
+            raise
+        except (ValueError, ClientDisconnect, TimeoutError):
+            raise deny(400, "invalid_request") from None
+        except Exception:
+            raise deny(503, "cleanup_unavailable") from None
 
     @api.post("/face-verification")
     async def verify_face(request: Request):

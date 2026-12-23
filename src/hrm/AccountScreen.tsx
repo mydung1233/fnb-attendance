@@ -227,7 +227,10 @@ function Account({ uid, name, email, role, personal, avatarUri }: {
             <Setting icon="mail-outline" label="Email đăng nhập" value={email} />
             <PasswordChangeCard email={email} />
             {canEnroll && <Setting icon="scan-outline" label="Đăng ký khuôn mặt" href="/face-enrollment"
-              value={data?.face === 'ACTIVE' ? 'Đã đăng ký' : data?.face === 'NOT_ENROLLED' ? 'Chưa đăng ký' : 'Xem trạng thái và quản lý'} />}
+              value={data?.face === 'ACTIVE' ? 'Đã đăng ký'
+                : data?.face === 'PENDING' ? 'Chờ Admin duyệt'
+                  : data?.face === 'REJECTED' ? 'Cần đăng ký lại'
+                    : data?.face === 'NOT_ENROLLED' ? 'Chưa đăng ký' : 'Xem trạng thái và quản lý'} />}
           </View>
           <View style={[a.card, desktop && s.grow]}>
             <Text accessibilityRole="header" style={a.heading}>Ứng dụng</Text>

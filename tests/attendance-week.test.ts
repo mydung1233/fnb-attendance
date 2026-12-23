@@ -1,7 +1,7 @@
-import { attendanceActions, attendanceBlock, attendanceDays, attendanceEmployees } from '@/src/hrm/attendanceWeek';
+import { matchesAttendance, attendanceActions, attendanceBlock, attendanceDays, attendanceEmployees } from '@/src/hrm/attendanceWeek';
 import type { EmployeeDirectoryRow } from '@/src/phase2/types';
 import type { WorkSchedule } from '@/src/phase3/types';
-import { buildTimesheet } from '@/src/phase5/timesheet';
+import { summarizeTimesheet, buildTimesheet } from '@/src/phase5/timesheet';
 
 jest.mock('@/src/lib/supabase', () => ({ supabase: {} }));
 
@@ -41,7 +41,7 @@ test('keeps scoped employees without shifts and multiple same-day shifts with de
 test('maps overnight, missing, pending, overtime and approved supplemental blocks', () => {
   const [scheduled] = buildTimesheet([shift], [], []);
   expect(attendanceBlock(scheduled, start - 1)).toMatchObject({ state: 'upcoming', period: '22:00 – 06:00 (+1)' });
-  expect(attendanceBlock(scheduled, end)).toMatchObject({ state: 'missing', label: 'Thiếu Check-in và Check-out' });
+  expect(attendanceBlock(scheduled, end)).toMatchObject({ state: 'missing', label: 'Chờ xác nhận' });
   const [open] = buildTimesheet([shift], [session], []);
   expect(attendanceBlock(open, end)).toMatchObject({ state: 'working' });
   expect(attendanceBlock(open, Date.parse(session.checkout_deadline_at) + 1)).toMatchObject({ state: 'missing', label: 'Thiếu Check-out' });
@@ -56,7 +56,7 @@ test('maps overnight, missing, pending, overtime and approved supplemental block
     { kind: 'ADJUSTMENT', schedule_id: shift.id, supplemental_type: 'OVERTIME',
       proposed_in: '2026-12-10T06:00:00+07:00', proposed_out: '2026-12-10T07:00:00+07:00' },
   ]);
-  expect(attendanceBlock(completed, end)).toMatchObject({ state: 'irregular', label: 'Ra muộn', icons: [{ label: 'Tăng ca' }] });
+  expect(attendanceBlock(completed, end)).toMatchObject({ state: 'onTime', label: 'Đúng giờ', icons: [{ label: 'Tăng ca' }] });
   expect(completed.minutes).toBe(510);
   const [supplemental] = buildTimesheet([], [], [], [{ id: 'request', employee_id: 'employee', branch_id: 'branch',
     department_id_snapshot: 'kitchen', work_date: shift.work_date, proposed_in: shift.scheduled_start_at,
@@ -72,4 +72,19 @@ test('gates correction and soft cancellation actions without proxy attendance or
   expect(attendanceActions(row, 'employee', true, new Set(), end)).toEqual({ supplement: true, cancel: false });
   expect(attendanceActions(row, 'employee', false, new Set(), end).supplement).toBe(false);
   expect(attendanceActions(row, 'another', true, new Set(), end).supplement).toBe(false);
+});
+
+test('only explicit absences count and leave or valid corrections take precedence', () => {
+  const [row] = buildTimesheet([shift], [], [], [], [], [], [], [{
+    schedule_id: shift.id, resolved: true, absent: true, eligible: false, can_cancel: true,
+    token: 'v1', reason: 'Không đến', actor: 'Manager', confirmed_at: null,
+  }]);
+  expect(attendanceBlock(row, end).label).toBe('Vắng không phép');
+  expect(matchesAttendance(row, 'needs', end)).toBe(false);
+  expect(matchesAttendance(row, 'ABSENT', end)).toBe(true);
+  expect(summarizeTimesheet([row], end)).toMatchObject({ absent: 1, missingBoth: 0, credited: 0 });
+  expect(matchesAttendance({ ...row, leave: true }, 'LEAVE', end)).toBe(true);
+  expect(matchesAttendance({ ...row, start: shift.scheduled_start_at, end: shift.scheduled_end_at }, 'COMPLETED', end)).toBe(true);
+  expect(matchesAttendance({ ...row, zero: undefined }, 'needs', end)).toBe(true);
+  expect(matchesAttendance({ ...row, zero: undefined }, 'needs', start)).toBe(false);
 });

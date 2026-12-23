@@ -1,3 +1,4 @@
+import { RatePanel } from '@/src/payroll/RatePanel';
 import { EmployeeAvatar } from '@/src/hrm/EmployeeAvatar';
 import { ui, useContentWidth } from './DashboardUI';
 import { useCallback, useEffect, useState } from 'react';
@@ -231,6 +232,7 @@ function Profile({ id }: { id: string }) {
           ['Ngày bắt đầu', employee.start_date == null ? undefined : formatCalendarDate(employee.start_date)],
         ]} />
       </View>
+      {(admin || profile?.id === employee.user_id) && <RatePanel key={employee.user_id} id={employee.user_id} admin={admin} />}
       <View style={[d.security, wide ? d.between : d.mobileCard]}>
         <View style={[d.row, wide ? d.fill : d.securityHeading]}>
           {wide && <Icon name="shield-checkmark-outline" size={21} />}

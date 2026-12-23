@@ -56,8 +56,8 @@ it('distinguishes both missing, missing in, active and overdue even before datab
 it.each(['PENDING','REJECTED','APPROVED'] as const)('only replaces the effective pair for approved corrections (%s)', status => {
   const direct = punch('09:00','12:00');
   const [row] = buildTimesheet([shift],[direct],[{ ...request,status },{ ...request,status }]);
-  expect(row).toMatchObject({ session: direct, minutes: status === 'APPROVED' ? 420 : 180,
-    outsideApprovedMinutes: status === 'APPROVED' ? 120 : 0, overtimeMinutes: 0 });
+  expect(row).toMatchObject({ session: direct, minutes: status === 'APPROVED' ? 300 : 180,
+    outsideApprovedMinutes: 0, overtimeMinutes: 0 });
 });
 it('counts approved overtime once across a shift edge', () => {
   const ot = { ...request, proposed_in: at('12:00'), status: 'APPROVED' as const, supplemental_type: 'OVERTIME' as const };

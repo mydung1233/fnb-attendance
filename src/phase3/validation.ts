@@ -15,6 +15,10 @@ export function validateShift(input: ShiftCreateInput): string | null {
   if (length(input.name) < 1 || length(input.name) > 120) return 'Tên ca phải có từ 1 đến 120 ký tự.';
   const duration = shiftDuration(input.start_time, input.end_time);
   if (!duration) return 'Nhập giờ HH:mm hợp lệ. Giờ bắt đầu và kết thúc phải khác nhau.';
+  if (input.break_offset != null && (!Number.isInteger(input.break_offset) || input.break_offset < 0 ||
+      input.break_minutes <= 0 || input.break_offset + input.break_minutes > duration || input.break_minutes >= duration))
+    return 'Khoảng nghỉ phải nằm trong ca và ngắn hơn ca làm.';
+  if (input.break_paid && input.break_offset == null) return 'Chọn giờ bắt đầu và kết thúc nghỉ.';
   if (!Number.isInteger(input.break_minutes) || input.break_minutes < 0 || input.break_minutes >= duration)
     return 'Thời gian nghỉ phải là số phút nguyên không âm và ngắn hơn ca.';
   return null;

@@ -9,6 +9,7 @@ import { ProtectedScreen } from '@/src/phase2/access';
 import type { AppRole } from '@/src/auth/rbac';
 import { Action, Choices, Feedback, Field } from '@/src/components/scheduling/Workspace';
 import { formatCalendarDate, addDays, formatClock, isWorkDate, shiftInterval } from '@/src/phase3/dates';
+import { listShiftAvailabilityForAssignment } from '@/src/phase3/availability';
 import { useFocusedScheduleData, useScheduleClock, useSchedulingMutation } from '@/src/phase3/hooks';
 import { listSchedules, listShifts, managementBranches, protectedScheduleIds, saveScheduleCell, schedulingEmployees } from '@/src/phase3/service';
 import { canEditSchedule } from '@/src/phase3/validation';
@@ -28,14 +29,16 @@ function Assignment({ role, branchId, shiftId, date, onSaved, onClose }: Assignm
   const [filter, setFilter] = useState('');
   const [department, setDepartment] = useState('');
   const [employment, setEmployment] = useState('');
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [confirmation, setConfirmation] = useState(false);
   const now = useScheduleClock();
   const load = useCallback(async () => {
     const branch = (await managementBranches(role)).find(item => item.id === branchId && item.is_active);
     if (!branch) return null;
-    const [shifts, directory, existing, departments] = await Promise.all([
+    const [shifts, directory, existing, departments, availability] = await Promise.all([
       listShifts(branchId, true), schedulingEmployees(branchId, date),
       listSchedules({ start: addDays(date, -1), end: addDays(date, 1), status: 'SCHEDULED' }), listDepartments(),
+      listShiftAvailabilityForAssignment(branchId, shiftId, date),
     ]);
     const shift = shifts.find(item => item.id === shiftId);
     if (!shift) return null;
@@ -51,7 +54,8 @@ function Assignment({ role, branchId, shiftId, date, onSaved, onClose }: Assignm
     const employees = directory.employees.filter(item => candidateIds.has(item.user_id) || assigned.has(item.user_id));
     const missing = [...assigned.keys()].filter(id => !employees.some(employee => employee.user_id === id));
     const version = JSON.stringify([shift.updated_at, cell.map(row => [row.id, row.updated_at]).sort()]);
-    return { branch, shift, assigned, busy, window, employees, eligible, protectedIds, cell, missing, version, departments };
+    return { branch, shift, assigned, busy, window, employees, eligible, protectedIds, cell, missing, version, departments,
+      available: new Set(availability) };
   }, [role, branchId, shiftId, date]);
   const { data, error, loading, refresh } = useFocusedScheduleData(load);
   const mutation = useSchedulingMutation(refresh);
@@ -65,7 +69,8 @@ function Assignment({ role, branchId, shiftId, date, onSaved, onClose }: Assignm
   };
   const canToggle = (id: string) => !closed && (data?.assigned.has(id) ? !protectedRow(id) : !!data?.eligible.has(id) && !data.busy.has(id));
   const visible = data?.employees.filter(item => matchesDepartment(department, item.department_id) && (!employment || item.employment_type === employment)
-    && [item.full_name, item.employee_code].join(' ').toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase())) ?? [];
+    && [item.full_name, item.employee_code].join(' ').toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase())
+    && (!onlyAvailable || data.assigned.has(item.user_id) || data.available.has(item.user_id))) ?? [];
   const selectable = visible.filter(item => !data?.assigned.has(item.user_id) && canToggle(item.user_id))
     .map(item => item.user_id);
   const allChecked = !!selectable.length && selectable.every(id => selected.has(id));
@@ -228,6 +233,16 @@ function Assignment({ role, branchId, shiftId, date, onSaved, onClose }: Assignm
             )}
             <Pressable
               accessibilityRole="checkbox"
+              accessibilityState={{ checked: onlyAvailable, disabled: mutation.pending }}
+              disabled={mutation.pending}
+              style={[s.clickable, web && { minHeight: 36 }]}
+              onPress={() => setOnlyAvailable(!onlyAvailable)}
+            >
+              <Icon name={onlyAvailable ? 'checkbox' : 'square-outline'} />
+              <Text style={[s.text, s.grow]}>Chỉ hiện nhân viên đã đăng ký có thể làm ca này</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="checkbox"
               accessibilityState={{ checked: allChecked, disabled: !selectable.length || mutation.pending }}
               disabled={!selectable.length || mutation.pending}
               style={[s.clickable, web && { minHeight: 36 }]}
@@ -266,7 +281,7 @@ function Assignment({ role, branchId, shiftId, date, onSaved, onClose }: Assignm
                 )}
               </View>
             ) : (
-              <Text style={s.muted}>Không có nhân viên phù hợp.</Text>
+              <Text style={s.muted}>{onlyAvailable ? 'Không có nhân viên đăng ký lịch rảnh phù hợp.' : 'Không có nhân viên phù hợp.'}</Text>
             ))}
           {visible.map((employee) => {
             const id = employee.user_id;
@@ -301,6 +316,7 @@ function Assignment({ role, branchId, shiftId, date, onSaved, onClose }: Assignm
                   </Text>
                   {compact && badge}
                   {web && checked && !assigned && <Text style={s.success}>Mới chọn</Text>}
+                  {data.available.has(id) && <Text style={s.success}>Đã đăng ký có thể làm ca này</Text>}
                   {assigned ? (
                     <Text style={s.success}>
                       {protectedRow(id) ? 'Đã phân ca · Được bảo vệ' : 'Đã phân ca'} · {formatClock(assigned.scheduled_start_at)}–

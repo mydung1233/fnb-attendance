@@ -1,3 +1,4 @@
+import { breakLabel } from '@/src/phase3/shiftBreak';
 import { useCallback, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { departmentAllows, departmentFilters, listDepartments, matchesDepartment } from '@/src/phase2/departments';
@@ -101,7 +102,7 @@ export function ScheduleForm({ original, initialShiftId, initialEmployeeId, init
     </ScrollView> : initialShiftId ? shift && preview && <View style={s.schedule}>
       <Text style={s.strong}>{shift.code} · {shift.name} · {targetBranch?.name}</Text>
       <Text style={s.body}>{formatInstant(new Date(preview.startAt).toISOString())} – {formatInstant(new Date(preview.endAt).toISOString())}</Text>
-      <Text style={s.body}>Nghỉ {shift.break_minutes} phút · {label(input.employee_id)}</Text>
+      <Text style={s.body}>{shift.break_minutes ? breakLabel(shift) + ' · ' : ''}{label(input.employee_id)}</Text>
       <Text style={s.muted}>Lịch mới dùng mẫu ca hiện hành.</Text>
     </View> : <Text style={s.body}>Thay đổi ca, chi nhánh hoặc ngày sẽ cập nhật giờ làm và ảnh chụp theo mẫu ca hiện tại.</Text>}
     <Feedback error={error} />
@@ -199,7 +200,7 @@ export function ScheduleForm({ original, initialShiftId, initialEmployeeId, init
             shift && (
               <Text style={s.body}>
                 {initialShiftId ? 'Mẫu ca hiện hành · ' : ''}
-                {shift.name} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)} · Nghỉ {shift.break_minutes} phút
+                {shift.name} · {shift.start_time.slice(0, 5)}–{shift.end_time.slice(0, 5)}{shift.break_minutes ? ' · ' + breakLabel(shift) : ''}
                 {preview && preview.endDate !== previewDate ? ` · Ca qua đêm, kết thúc ngày ${preview.endDate}` : ''}
               </Text>
             )

@@ -46,6 +46,26 @@ $connector = (Resolve-Path -LiteralPath $Cloudflared).Path
 $logBase = Join-Path $env:TEMP ("fnb-enrollment-tunnel-" + [guid]::NewGuid())
 $stderrLog = "$logBase.stderr.log"
 $stdoutLog = "$logBase.stdout.log"
+$tunnelArgs = @(
+  'tunnel', '--no-autoupdate', '--protocol', 'http2', '--edge-ip-version', '4',
+  '--url', 'http://127.0.0.1:8001'
+)
+
+function Get-ReadyOrigin($process) {
+  # Query only the loopback metrics listener owned by this connector.
+  $listeners = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $process.Id -ErrorAction SilentlyContinue
+  foreach ($listener in $listeners) {
+    $base = "http://127.0.0.1:$($listener.LocalPort)"
+    try {
+      $ready = Invoke-RestMethod "$base/ready" -TimeoutSec 2 -MaximumRedirection 0
+      if ($ready.readyConnections -lt 1) { continue }
+      $info = Invoke-RestMethod "$base/quicktunnel" -TimeoutSec 2 -MaximumRedirection 0
+      if (!$process.HasExited -and $info.hostname -cmatch '^[a-z0-9-]+\.trycloudflare\.com$') {
+        return "https://$($info.hostname)"
+      }
+    } catch { continue }
+  }
+}
 
 function Read-TunnelLog {
   return ((Get-Content -LiteralPath $stderrLog,$stdoutLog -Raw -ErrorAction SilentlyContinue) -join "`n")
@@ -66,6 +86,19 @@ try {
   & $python -m app.setup_enrollment --ca-file $ca --probe
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   $failure = ''
+  # A closed console can leave a working connector behind. Never stop a borrowed process.
+  $expected = '"' + $connector + '" ' + ($tunnelArgs -join ' ')
+  foreach ($item in (Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" -ErrorAction SilentlyContinue)) {
+    if ($item.ExecutablePath -ne $connector -or $item.CommandLine.Trim() -ne $expected) { continue }
+    $existing = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
+    if (!$existing) { continue }
+    $origin = Get-ReadyOrigin $existing
+    if (!$origin) { continue }
+    try { [void][Net.Dns]::GetHostAddresses(([uri]$origin).Host) } catch { continue }
+    Write-Host "Checking existing project tunnel (PID $($existing.Id)) over HTTPS."
+    & $python -m app.setup_enrollment --ca-file $ca --origin $origin --quick-tunnel-demo
+    if ($LASTEXITCODE -ne 75) { exit $LASTEXITCODE }
+  }
   $backoffSeconds = @(0, 15, 30)
   for ($attempt = 0; $attempt -lt $backoffSeconds.Count; $attempt++) {
     $origin = $null
@@ -74,19 +107,12 @@ try {
       Start-Sleep -Seconds $backoffSeconds[$attempt]
     }
     Write-Host "Starting Cloudflare Quick Tunnel (attempt $($attempt + 1)/$($backoffSeconds.Count))..."
-    $tunnel = Start-Process -FilePath $connector -ArgumentList @(
-      'tunnel', '--no-autoupdate', '--protocol', 'http2', '--edge-ip-version', '4',
-      '--url', 'http://127.0.0.1:8001'
-    ) -RedirectStandardError $stderrLog -RedirectStandardOutput $stdoutLog -WindowStyle Hidden -PassThru
+    $tunnel = Start-Process -FilePath $connector -ArgumentList $tunnelArgs -RedirectStandardError $stderrLog -RedirectStandardOutput $stdoutLog -WindowStyle Hidden -PassThru
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     do {
-      $output = Read-TunnelLog
-      $match = [regex]::Match($output, 'https://[a-z0-9-]+\.trycloudflare\.com(?=\s|\||$)')
-      if (-not $tunnel.HasExited -and $match.Success -and $output.Contains('Registered tunnel connection')) {
-        $origin = $match.Value
-        break
-      }
       if ($tunnel.HasExited) { break }
+      $origin = Get-ReadyOrigin $tunnel
+      if ($origin) { break }
       Start-Sleep -Milliseconds 500
     } while ($deadline.Elapsed.TotalSeconds -lt 35)
     if ($origin) {
@@ -107,7 +133,7 @@ try {
     $provisioning = [regex]::Match($output, '(?im)^.*quick tunnel provisioning failed[^\r\n]*')
     $failure = if ($provisioning.Success) { $provisioning.Value.Trim() }
       elseif ($exited) { "cloudflared exited with code $($tunnel.ExitCode) before registration." }
-      else { 'cloudflared did not register a connection within 35 seconds.' }
+      else { 'Could not confirm a ready connector and Quick Tunnel hostname via local metrics.' }
     Write-Warning $failure
     $output -split '\r?\n' | Where-Object { $_ } | Select-Object -Last 12 |
       ForEach-Object { Write-Host ($_ -replace 'https://[a-z0-9-]+\.trycloudflare\.com', '[temporary tunnel URL]') }

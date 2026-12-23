@@ -12,11 +12,11 @@ export function IconAction({ label, glyph, onPress, selected, disabled }: {
   </Pressable>;
 }
 
-export function ScheduleHeader({ title, onBack, disabled, children }: {
-  title: string; onBack?: () => void; disabled?: boolean; children?: ReactNode;
+export function ScheduleHeader({ title, onBack, disabled, children, flat = false }: {
+  title: string; onBack?: () => void; disabled?: boolean; children?: ReactNode; flat?: boolean;
 }) {
   const home = () => router.navigate('/dashboard');
-  return <View style={s.pageHeader}>
+  return <View style={[s.pageHeader, flat && s.pageHeaderFlat]}>
     <IconAction label="Quay lại" glyph="‹" disabled={disabled} onPress={onBack ?? (() => router.canGoBack() ? router.back() : home())} />
     <Text accessibilityRole="header" numberOfLines={1} style={[s.headerTitle, { minWidth: 0 }]}>{title}</Text>
     {children}

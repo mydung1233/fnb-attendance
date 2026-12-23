@@ -66,7 +66,16 @@ function WeeklyCalendar({ days, selectedDate, employees, warnings, inspect, desk
   return <>
     {!daily.length && <Text style={s.muted}>Chưa có ca phù hợp trong ngày này.</Text>}
     {daily.map((employee) => <View key={employee.id} style={s.mobileCard}>
-      <Text style={s.subtitle}>{employee.label}</Text>{cards(employee.days.get(selectedDate))}
+      {Platform.OS === 'web' ? <Text style={s.subtitle}>{employee.label}</Text> : <View style={s.row}>
+        <EmployeeAvatar name={employee.name || employee.label} userId={employee.id} size={34} />
+        <View style={s.grow}>
+          <Text style={s.subtitle}>{employee.name || employee.label}</Text>
+          {!!employee.code && <Text style={s.muted}>
+            {employee.code}{employee.department ? ` · ${employee.department}` : ''}
+          </Text>}
+        </View>
+      </View>}
+      {cards(employee.days.get(selectedDate))}
     </View>)}
   </>;
 }
@@ -186,12 +195,13 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
   const originalChanged = !!original && !current?.rows.some((row) => row.id === original.id && row.updated_at === original.updated_at);
   const canCreate = branch.is_active && !loading && !!current && !mutation.pending;
   const employeeIds = new Set(employees.map(employee => employee.id));
+  const native = Platform.OS !== 'web';
   const employeeFilters = <>
-    <Choices anchored compact={desktop} label="Bộ phận" selected={[department]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
-    <Choices anchored compact={desktop} label="Loại hình làm việc" selected={[employment]} onSelect={setEmployment} options={[
+    <Choices anchored compact={desktop} dense={native} label="Bộ phận" selected={[department]} options={departmentFilters(departments.data ?? [])} onSelect={setDepartment} />
+    <Choices anchored compact={desktop} dense={native} label="Loại hình làm việc" selected={[employment]} onSelect={setEmployment} options={[
       { id: '', label: desktop ? 'Loại hình: Tất cả' : 'Tất cả' }, { id: 'FULL_TIME', label: 'Toàn thời gian' }, { id: 'PART_TIME', label: 'Bán thời gian' },
     ]} />
-    <Choices anchored compact={desktop} label="Vai trò" selected={[employeeRole]} onSelect={setEmployeeRole} options={[
+    <Choices anchored compact={desktop} dense={native} label="Vai trò" selected={[employeeRole]} onSelect={setEmployeeRole} options={[
       { id: '', label: desktop ? 'Vai trò: Tất cả' : 'Tất cả' }, { id: 'EMPLOYEE', label: 'Nhân viên' }, { id: 'MANAGER', label: 'Quản lý' },
     ]} />
   </>;
@@ -245,7 +255,7 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
     : <Text style={s.subtitle}>{branch.name}</Text>;
   return <>
     {desktop && !!panel && <View style={w.panelScope}>{branchControl}</View>}
-    {!desktop && <ScheduleHeader title="Lịch làm việc" disabled={mutation.pending} onBack={panel ? () => open() : undefined}>
+    {!desktop && <ScheduleHeader flat={native} title="Lịch làm việc" disabled={mutation.pending} onBack={panel ? () => open() : undefined}>
       {!panel && <IconAction label="Phân lịch hàng loạt" glyph="⊞" disabled={!canCreate} onPress={() => open({ kind: 'bulk' })} />}
     </ScheduleHeader>}
     <Feedback error={mutation.error || error || departments.error} success={mutation.success} loading={loading || mutation.pending} />
@@ -268,26 +278,51 @@ function WeekWorkspace({ branch, branches, isAdmin, reloadScope, selectBranch, d
         employeeLabel={employeeLabel} bulk={panel.kind === 'bulk'} pending={mutation.pending}
         blocked={loading || !current || originalChanged} onSubmit={(submission, label) => void submit(submission, label)} onClose={() => open()} />
     </> : !desktop ? <>
-      <View style={s.header}>
-        <IconAction label="Theo ca làm" glyph="◷" selected={mode === 'shift'} onPress={() => setMode('shift')} />
-        <IconAction label="Theo nhân viên" glyph="♙" selected={mode === 'employee'} onPress={() => setMode('employee')} />
-        <View style={s.grow}>{isAdmin ? <Choices anchored compact label="Chi nhánh" options={branches.map(branchOption)} selected={[branchId]} onSelect={selectBranch} /> :
-          <Text style={s.strong}>{branch.name}</Text>}</View>
-      </View>
-      <CompactDays days={days} date={date} today={businessDate(new Date(now))} onDate={setDate} />
-      <View style={s.row}>
-        <Action kind="primary" disabled={!canCreate} onPress={() => open({ kind: 'single' })}>Phân lịch</Action>
-        <IconAction label="Tìm kiếm và lọc lịch" glyph="≡" selected={filters} onPress={() => setFilters(!filters)} />
-        <IconAction label="Làm mới lịch và phạm vi chi nhánh" glyph="↻" disabled={loading || mutation.pending} onPress={reload} />
+      {native ? <>
+        <View style={s.scheduleToolbar}>
+          <View accessibilityRole="group" accessibilityLabel="Chế độ xem lịch" style={s.modeSwitch}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Theo ca làm" accessibilityState={{ selected: mode === 'shift' }}
+              style={[s.modeOption, mode === 'shift' && s.modeOptionSelected]} onPress={() => setMode('shift')}>
+              <Text style={[s.modeOptionText, mode === 'shift' && s.modeOptionTextSelected]}>Ca</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Theo nhân viên" accessibilityState={{ selected: mode === 'employee' }}
+              style={[s.modeOption, mode === 'employee' && s.modeOptionSelected]} onPress={() => setMode('employee')}>
+              <Text style={[s.modeOptionText, mode === 'employee' && s.modeOptionTextSelected]}>Nhân viên</Text>
+            </Pressable>
+          </View>
+          <View style={s.branchPicker}>{isAdmin ? <Choices anchored compact dense label="Chi nhánh" options={branches.map(branchOption)} selected={[branchId]} onSelect={selectBranch} /> :
+            <Text numberOfLines={1} style={s.branchName}>{branch.name}</Text>}</View>
+        </View>
+        <View style={s.scheduleActions}>
+          <Text style={[s.strong, s.grow]}>{displayDay(date)}{date === businessDate(new Date(now)) ? ' · Hôm nay' : ''}</Text>
+          <IconAction label="Tìm kiếm và lọc lịch" glyph="≡" selected={filters} onPress={() => setFilters(!filters)} />
+          <IconAction label="Làm mới lịch và phạm vi chi nhánh" glyph="↻" disabled={loading || mutation.pending} onPress={reload} />
+          <Action compact kind="primary" disabled={!canCreate} onPress={() => open({ kind: 'single' })}>Phân lịch</Action>
+        </View>
+        <CompactDays days={days} date={date} today={businessDate(new Date(now))} onDate={setDate} />
         {(!!search || !!employment || !!department || !!employeeRole || status !== 'all') && <Text style={s.muted}>Đang lọc</Text>}
-      </View>
-      {filters && <View style={s.mobileCard}>
+      </> : <>
+        <View style={s.header}>
+          <IconAction label="Theo ca làm" glyph="◷" selected={mode === 'shift'} onPress={() => setMode('shift')} />
+          <IconAction label="Theo nhân viên" glyph="♙" selected={mode === 'employee'} onPress={() => setMode('employee')} />
+          <View style={s.grow}>{isAdmin ? <Choices anchored compact label="Chi nhánh" options={branches.map(branchOption)} selected={[branchId]} onSelect={selectBranch} /> :
+            <Text style={s.strong}>{branch.name}</Text>}</View>
+        </View>
+        <CompactDays days={days} date={date} today={businessDate(new Date(now))} onDate={setDate} />
+        <View style={s.row}>
+          <Action kind="primary" disabled={!canCreate} onPress={() => open({ kind: 'single' })}>Phân lịch</Action>
+          <IconAction label="Tìm kiếm và lọc lịch" glyph="≡" selected={filters} onPress={() => setFilters(!filters)} />
+          <IconAction label="Làm mới lịch và phạm vi chi nhánh" glyph="↻" disabled={loading || mutation.pending} onPress={reload} />
+          {(!!search || !!employment || !!department || !!employeeRole || status !== 'all') && <Text style={s.muted}>Đang lọc</Text>}
+        </View>
+      </>}
+      {filters && <View style={native ? s.filterCard : s.mobileCard}>
         <Field label="Tìm theo tên hoặc mã nhân viên" value={search} onChange={setSearch} />
-        <Choices anchored label="Trạng thái lịch" selected={[status]} onSelect={setStatus} options={statusOptions} />
+        <Choices anchored dense={native} label="Trạng thái lịch" selected={[status]} onSelect={setStatus} options={statusOptions} />
         {employeeFilters}
         <Link href="./shifts" style={s.accent}>Quản lý ca làm</Link>
       </View>}
-      {current && !current.rows.length && !supplemental.length && <Text style={s.muted}>Chưa có lịch làm việc trong tuần này.</Text>}
+      {current && (!native || mode === 'employee') && !current.rows.length && !supplemental.length && <Text style={s.muted}>Chưa có lịch làm việc trong tuần này.</Text>}
       {current && (mode === 'shift' ?
         <DailyShiftCards groups={groupDailyShifts(current.rows, current.templates, branchId, date)} date={date}
           now={now} canAssign={canCreate} status={status} searching={!!(search.trim() || employment || employeeRole || department)}

@@ -14,7 +14,7 @@ import { dashboardShifts, type DashboardShift } from './dashboardShifts';
 import { Icon } from './UI';
 
 const c = theme.colors;
-const missing = { MISSING_IN: 'Thiếu Check-in', MISSING_OUT: 'Thiếu Check-out', MISSING_BOTH: 'Thiếu Check-in và Check-out' };
+const missing = { MISSING_IN: 'Thiếu Check-in', MISSING_OUT: 'Thiếu Check-out', MISSING_BOTH: 'Chờ xác nhận' };
 function period(schedule: AttendanceSchedule) {
   const endDate = businessDate(new Date(schedule.scheduled_end_at));
   return formatClock(schedule.scheduled_start_at) + ' – ' + formatClock(schedule.scheduled_end_at)
@@ -32,7 +32,8 @@ function details(id: string) {
 }
 
 function status(item: DashboardShift) {
-  if (item.leave) return 'Nghỉ đã duyệt';
+  if (item.zeroStatus) return item.zeroStatus;
+  if (item.leave) return 'Nghỉ có phép';
   if (item.warning) return missing[item.warning.type];
   if (item.complete) return 'Hoàn tất';
   if (item.working) return 'Đang làm việc';
@@ -65,7 +66,7 @@ function Today({ shift }: { shift?: DashboardShift }) {
       : warning?.pending ? 'Đang chờ duyệt'
         : warning ? missing[warning.type]
           : complete ? 'Đã hoàn thành ca'
-            : shift.leave ? 'Nghỉ đã duyệt'
+            : shift.zeroStatus ? shift.zeroStatus : shift.leave ? 'Nghỉ có phép'
               : working ? 'Đang làm việc' : shift.upcoming ? 'Ca sắp tới' : shift.reason;
   const tone = warning ? s.bannerWarning : complete ? s.bannerComplete
     : shift.leave ? s.bannerQuiet : shift.upcoming ? s.bannerUpcoming : s.bannerAction;

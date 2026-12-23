@@ -21,14 +21,15 @@ import { AttendanceCorrectionForm, AttendanceCorrectionHistory, type CorrectionC
 import { listAttendanceCorrections, listCorrectionBranchAssignments } from '@/src/phase5/attendanceCorrections';
 import { buildAttendanceWorkbook } from '@/src/phase5/attendanceWorkbook';
 import { readClosingEvents } from '@/src/phase5/timesheetClosing';
-import { Timesheet } from '@/src/phase5/BusinessScreen';
+import { Timesheet } from '@/src/phase5/TimesheetScreen';
 import { loadLabels, loadTimesheetRange } from '@/src/phase5/service';
-import { periodCreditMinutes, type Labels, type TimesheetRow } from '@/src/phase5/timesheet';
+import { historyCredit, type Labels, type TimesheetRow } from '@/src/phase5/timesheet';
 import { supplementalLabels } from '@/src/phase5/supplementalAttendance';
 import { attendanceWeekStyles as s } from '@/src/styles/attendanceWeek.styles';
 import { theme } from '@/src/styles/theme';
 import { isDesktopWeb } from '@/src/styles/workspace.styles';
-import { attendanceActions, attendanceBlock, attendanceDays, attendanceEmployees, attendanceStates, workingPeriod } from './attendanceWeek';
+import { AbsenceButton, AbsenceInfo } from '../phase5/AbsenceControls';
+import { matchesAttendance, statusFilters, attendanceActions, attendanceBlock, attendanceDays, attendanceEmployees, attendanceStates, workingPeriod } from './attendanceWeek';
 import { AttendanceGridViewport, stickyEmployee, stickyHeader } from './AttendanceGridViewport';
 import { Icon, type IconName } from './UI';
 
@@ -79,6 +80,7 @@ function barText(row: TimesheetRow, state: WeekState) {
   if (row.start && row.end) return range(row.start, row.end);
   if (state === 'upcoming') return range(row.schedule.scheduled_start_at, row.schedule.scheduled_end_at);
   if (state === 'missing') {
+    if (!row.start && !row.end) return 'Chờ xác nhận';
     const start = row.start ? formatClock(row.start) : 'QCI';
     const end = row.end ? formatClock(row.end) : 'QCO';
     return start + ' - ' + end;
@@ -91,8 +93,8 @@ function barText(row: TimesheetRow, state: WeekState) {
 
 const legend = [
   ['upcoming', 'Chưa đến giờ'], ['onTime', 'Đúng giờ / Đang làm việc'],
-  ['irregular', 'Không đúng giờ'], ['missing', 'Thiếu công / Vắng mặt'],
-  ['leave', 'Nghỉ đã duyệt'], ['pending', 'Chờ duyệt'],
+  ['irregular', 'Không đúng giờ'], ['missing', 'Thiếu chấm công'],
+  ['absent', 'Vắng không phép'], ['leave', 'Nghỉ có phép'], ['pending', 'Chờ duyệt'],
 ] as const;
 
 function Legend() {
@@ -144,7 +146,7 @@ function correctionUnavailable(detail: Detail, uid: string, role: Role, now: num
 
 function AttendanceDetails({ detail, labels, now, uid, role, protectedIds, desktop, close, refresh }: {
   detail: Detail; labels: Labels; now: number; uid: string; role: Role;
-  protectedIds: Set<string>; desktop: boolean; close: () => void; refresh: () => Promise<boolean>;
+  protectedIds?: Set<string>; desktop: boolean; close: () => void; refresh: () => Promise<boolean>;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [correction, setCorrection] = useState<CorrectionContext>();
@@ -152,7 +154,9 @@ function AttendanceDetails({ detail, labels, now, uid, role, protectedIds, deskt
   const { row } = detail;
   const block = attendanceBlock(row, now);
   const tone = attendanceStates[block.state];
-  const actions = attendanceActions(row, uid, role === 'MANAGER', protectedIds, now);
+  const actions = attendanceActions(row, uid, role === 'MANAGER', protectedIds ?? new Set(), now);
+  // Only the weekly schedule loads the protection list for deleting shifts.
+  const showCancel = !!protectedIds && actions.cancel;
   if (correction) return <Dialog title="Bổ sung công cho nhân viên" close={() => setCorrection(undefined)} desktop={desktop}>
     <AttendanceCorrectionForm context={correction} uid={uid} close={() => setCorrection(undefined)} saved={refresh} />
   </Dialog>;
@@ -181,7 +185,7 @@ function AttendanceDetails({ detail, labels, now, uid, role, protectedIds, deskt
     { title: 'Kết quả tính công', keys: [11, 12, 13, 14] },
   ];
   function renderDetails({ content, revision, blockedReason }: CorrectionHistoryView) {
-    const reason = actions.supplement ? '' : correctionUnavailable(detail, uid, role, now) || blockedReason;
+    const reason = row.zero?.absent ? 'Hủy xác nhận vắng trước khi bổ sung công.' : actions.supplement ? '' : correctionUnavailable(detail, uid, role, now) || blockedReason;
     function supplement() {
       if (reason) return;
       if (actions.supplement) {
@@ -223,21 +227,23 @@ function AttendanceDetails({ detail, labels, now, uid, role, protectedIds, deskt
         </View>
         <Feedback loading={mutation.pending} error={mutation.error} />
         {confirm && <Text style={s.danger}>Xác nhận hủy lịch đã chọn?</Text>}
-        {(actions.cancel || (row.requestId && !row.correction)) && <View style={ui.wrap}>
+        {(showCancel || (row.requestId && !row.correction)) && <View style={ui.wrap}>
           {row.requestId && !row.correction && <Button label="Xem yêu cầu" onPress={() => {
             if (row.requestId) router.push({ pathname: '/request-details/[id]', params: { id: row.requestId } });
           }} />}
-          {actions.cancel && <Button danger disabled={mutation.pending} label={confirm ? 'Xác nhận hủy lịch' : 'Xóa lịch làm việc'}
+          {showCancel && <Button danger disabled={mutation.pending} label={confirm ? 'Xác nhận hủy lịch' : 'Xóa lịch làm việc'}
             onPress={() => {
               if (!confirm) { setConfirm(true); return; }
               void mutation.submit(() => cancelSchedule(row.schedule.id, 'Hủy từ bảng chấm công'), 'Đã hủy lịch.').then(ok => { if (ok) close(); });
             }} />}
         </View>}
+        <AbsenceInfo row={row} />
         {content}
       </ScrollView>
       {!!reason && <Text accessibilityLiveRegion="polite" style={[s.muted, { paddingHorizontal: 14, paddingVertical: 8 }]}>{reason}</Text>}
       <View style={s.footer}>
         <Button label="Đóng" onPress={close} />
+        <AbsenceButton choices={[{ row, name: detail.name }]} refresh={refresh} />
         <Button primary label="Bổ sung công" disabled={!!reason} onPress={supplement} />
       </View>
     </Dialog>;
@@ -249,15 +255,13 @@ function AttendanceDetails({ detail, labels, now, uid, role, protectedIds, deskt
       ...(row.session ? [{ id: 'original', title: 'Chấm công gốc', source: 'Chấm công trực tiếp',
         start: row.session.checked_in_at, end: row.session.checked_out_at, at: row.session.checked_out_at ?? row.session.checked_in_at,
         replaced: !!row.adjustment,
-        minutes: row.session.checked_out_at ? periodCreditMinutes(row.session.checked_in_at, row.session.checked_out_at,
-          row.schedule.break_minutes_snapshot, row.temporary, row.assignment) : 0 }] : []),
+        minutes: row.session.checked_out_at ? historyCredit(row, row.session.checked_in_at, row.session.checked_out_at) : 0 }] : []),
       ...row.requestAdjustments.map((item, index) => ({
         id: item.id ?? String(index), title: item.supplemental_type ? supplementalLabels[item.supplemental_type] : 'Điều chỉnh giờ chấm công',
         source: 'Yêu cầu bổ sung được duyệt', start: item.proposed_in, end: item.proposed_out, at: item.decided_at,
         reason: item.reason, attachment: item.attachment_path, actor: item.decided_by && (labels.employees.get(item.decided_by) ?? item.decided_by),
         previousStart: item.original_in, previousEnd: item.original_out, replaced: !!row.adjustment?.correction && item.supplemental_type !== 'OVERTIME',
-        minutes: item.proposed_in && item.proposed_out ? periodCreditMinutes(item.proposed_in, item.proposed_out,
-          item.supplemental_type === 'OVERTIME' ? 0 : row.schedule.break_minutes_snapshot, row.temporary) : 0,
+        minutes: item.proposed_in && item.proposed_out ? historyCredit(row, item.proposed_in, item.proposed_out, item.supplemental_type === 'OVERTIME') : 0,
       })),
       ...(row.approval && !row.correction ? [{ id: row.approval.id, title: row.schedule.shift_name_snapshot,
         source: 'Yêu cầu bổ sung được duyệt', start: row.start, end: row.end, at: row.approval.decided_at, minutes: row.minutes,
@@ -306,7 +310,12 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
   }, [monday, sunday, selected, fallbackBranch, today]));
   const mutation = useSchedulingMutation(result.refresh);
   const data = result.data?.monday === monday && result.data.selected === selected ? result.data : null;
-  const people = data ? attendanceEmployees(data.directory, data.eligible, data.rows, department, search) : [];
+  const [status, setStatus] = useState('all');
+  const allPeople = data ? attendanceEmployees(data.directory, data.eligible, data.rows, department, search) : [];
+  const needs = allPeople.flatMap(person => person.rows).filter(row => matchesAttendance(row, 'needs', now)).length;
+  const people = status === 'all' ? allPeople : allPeople.map(person => ({
+    ...person, rows: person.rows.filter(row => matchesAttendance(row, status, now)),
+  })).filter(person => person.rows.length);
   const web = Platform.OS === 'web';
   const dayWidth = web ? 108 : 142;
   const gridWidth = s.identity.width + dayWidth * days.length;
@@ -361,6 +370,9 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
         <Button label="Lọc" primary onPress={() => setSearch(draft)} />
         <Button label="Xuất Excel" iconOnly icon="download-outline" disabled={!data || !people.some(item => item.rows.length)} onPress={() => void exportWeek()} />
       </View>
+      <View style={s.filter}><FilterSelect label="Trạng thái" value={status} options={statusFilters} onChange={setStatus} /></View>
+      <Button label={'Cần xử lý · ' + needs} onPress={() => setStatus('needs')} />
+      <AbsenceButton bulk choices={people.flatMap(person => person.rows.map(row => ({ row, name: person.name })))} refresh={result.refresh} />
       <Legend />
     </View>
     <Feedback error={scope.error || result.error || departments.error || exportError || mutation.error} loading={scope.loading || result.loading} success={mutation.success} />
@@ -404,7 +416,7 @@ function Week({ role, uid, desktop }: { role: Role; uid: string; desktop: boolea
                 return <View key={day} style={[s.cell, cellDay]}>
                   {blocks.map(row => <Block key={row.requestId ?? row.schedule.id} row={row} now={now}
                     open={() => setDetails({ row, name: person.name, code: person.code, employeeRole: record?.role })} />)}
-                  {(planned || context) && <Pressable accessibilityRole="button"
+                  {status === 'all' && (planned || context) && <Pressable accessibilityRole="button"
                     accessibilityLabel={`Thêm ca cho ${person.name} ngày ${displayDay(day)}`} style={({ pressed, hovered }) => [s.add, (pressed || hovered) && s.focus]}
                     onPress={() => {
                       if (context) setCellChoice({ assignment: planned, correction: context });
@@ -454,22 +466,31 @@ function canCancelSoon(row: TimesheetRow, today: string) {
   return row.schedule.work_date >= today && !row.session && !row.adjustment && !row.leave;
 }
 
+export function ManagedTimesheet({ uid, role, tabs }: { uid: string; role: Role; tabs?: ReactNode }) {
+  const { width } = useWindowDimensions();
+  return <Timesheet uid={uid} role={role} embedded={!!tabs} tabs={tabs}
+    renderDetail={({ detail, ...props }) => <AttendanceDetails {...props} detail={detail} uid={uid} role={role}
+      desktop={isDesktopWeb(width)} />} />;
+}
+
 function Overview({ uid, role }: { uid: string; role: Role }) {
   const [monthly, setMonthly] = useState(false);
   const { width } = useWindowDimensions();
   const desktop = isDesktopWeb(width);
-  return <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
-    <View style={s.page}>
-      {!desktop && <ScheduleHeader title="Bảng chấm công" />}
-      <View style={s.modeBar}>
+  const tabs = <View style={[s.modeBar, monthly && !desktop && { alignSelf: 'stretch' }]}>
         {['Theo tuần', 'Theo tháng'].map((caption, index) => <Pressable key={caption} accessibilityRole="tab"
           accessibilityLabel={index ? 'Tổng hợp công theo tháng' : 'Bảng chấm công theo tuần'}
           accessibilityState={{ selected: monthly === !!index }} onPress={() => setMonthly(!!index)}
-          style={[s.mode, monthly === !!index && s.primary]}>
+          style={[s.mode, monthly && !desktop && { flex: 1, alignItems: 'center' }, monthly === !!index && s.primary,
+            monthly && !!index && { backgroundColor: '#00796b' }]}>
           <Text style={[s.controlText, monthly === !!index && s.primaryText]}>{caption}</Text>
         </Pressable>)}
-      </View>
-      {monthly ? <Timesheet uid={uid} role={role} embedded /> : <Week uid={uid} role={role} desktop={desktop} />}
+      </View>;
+  return <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
+    <View style={s.page}>
+      {!desktop && !monthly && <ScheduleHeader title="Bảng chấm công" />}
+      {monthly ? <ManagedTimesheet uid={uid} role={role} tabs={tabs} />
+        : <>{tabs}<Week uid={uid} role={role} desktop={desktop} /></>}
     </View>
   </SafeAreaView>;
 }

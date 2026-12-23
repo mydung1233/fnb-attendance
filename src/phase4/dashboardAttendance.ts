@@ -5,6 +5,7 @@ import { attendanceAction, checkInWindow, type AttendanceSchedule, type Attendan
 export type DashboardDecision = {
   start?: string | null;
   end?: string | null;
+  zeroStatus?: string;
   leave?: boolean;
   pending?: boolean;
 };
@@ -16,7 +17,7 @@ export function resolveDashboardAttendance(choices: ShiftChoice[], scope: Attend
     Date.parse(a.schedule?.scheduled_start_at ?? a.session?.checked_in_at ?? '') -
     Date.parse(b.schedule?.scheduled_start_at ?? b.session?.checked_in_at ?? ''));
   const applicable = ordered.filter(({ id, session }) =>
-    !decisions.get(id)?.leave && !decisions.get(id)?.end && !session?.checked_out_at);
+    !decisions.get(id)?.zeroStatus && !decisions.get(id)?.leave && !decisions.get(id)?.end && !session?.checked_out_at);
   const scheduled = ordered.filter((choice): choice is ShiftChoice & { schedule: AttendanceSchedule } =>
     choice.schedule?.status === 'SCHEDULED');
   const checkout = applicable.find(choice => choice.session?.state === 'OPEN'
@@ -38,7 +39,7 @@ export function resolveDashboardAttendance(choices: ShiftChoice[], scope: Attend
   const boundaries: number[] = [];
   const warnings = scheduled.flatMap(({ id, schedule, session }) => {
     const decision = decisions.get(id);
-    if (decision?.leave) return [];
+    if (decision?.leave || decision?.zeroStatus) return [];
     const { opens, last, end: plannedEnd } = checkInWindow(schedule);
     const closes = Math.min(last + 1, plannedEnd);
     const deadline = session ? Date.parse(session.checkout_deadline_at) + 1 : plannedEnd;

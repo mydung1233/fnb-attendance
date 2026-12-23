@@ -20,18 +20,18 @@ export function sortShiftTimes<T extends { id: string; start_time: string; end_t
   }).sort(compareRanges).map(entry => entry.item);
 }
 
-function shiftGroupKey(branch: string, date: string, id: string, code: string, name: string, breakMinutes: number, start: number, end: number) {
-  return JSON.stringify([branch, date, id, code, name, breakMinutes, start, end]);
+function shiftGroupKey(branch: string, date: string, id: string, code: string, name: string, breakMinutes: number, start: number, end: number, offset?: number | null, paid?: boolean) {
+  return JSON.stringify([branch, date, id, code, name, breakMinutes, start, end, offset ?? null, !!paid]);
 }
 
 export function scheduleGroupKey(row: WorkSchedule) {
   return shiftGroupKey(row.branch_id, row.work_date, row.shift_id, row.shift_code_snapshot, row.shift_name_snapshot,
-    row.break_minutes_snapshot, Date.parse(row.scheduled_start_at), Date.parse(row.scheduled_end_at));
+    row.break_minutes_snapshot, Date.parse(row.scheduled_start_at), Date.parse(row.scheduled_end_at), row.break_offset_snapshot, row.break_paid_snapshot);
 }
 
 export function templateGroupKey(shift: Shift, date: string) {
   const { startAt, endAt } = shiftInterval(date, shift.start_time, shift.end_time);
-  return shiftGroupKey(shift.branch_id, date, shift.id, shift.code, shift.name, shift.break_minutes, startAt, endAt);
+  return shiftGroupKey(shift.branch_id, date, shift.id, shift.code, shift.name, shift.break_minutes, startAt, endAt, shift.break_offset, shift.break_paid);
 }
 
 export function canAssignFromShift(shift: Shift | undefined, date: string, now: number) {

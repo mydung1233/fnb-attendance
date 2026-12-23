@@ -1,3 +1,4 @@
+import { readZeroStatus } from './timesheetClosing';
 import { supabase } from '@/src/lib/supabase';
 import { listBranches, listEmployees } from '@/src/phase2/service';
 import { addDays } from '@/src/phase3/dates';
@@ -9,6 +10,8 @@ import type { Option } from '@/src/components/scheduling/Workspace';
 import { shiftRequestDepartmentRequired, type RequestKind } from './requestPolicy';
 import type { SupplementalType } from './supplementalAttendance';
 import { listAttendanceCorrections } from './attendanceCorrections';
+import { limitsFor } from '@/src/phase4/attendanceSettings';
+import { readSettings } from '@/src/phase4/attendanceSettingsService';
 import { readFinalizedRows } from './timesheetClosing';
 
 export type { RequestKind } from './requestPolicy';
@@ -50,7 +53,7 @@ export async function listRequests(notificationsFor?: string, requestId?: string
 }
 
 function requestError(error: { code: string; message: string }, status: number) {
-  if (error.code === '55000') return new SchedulingError(error, status);
+  if (error.code === 'FN001' || error.code === '55000') return new SchedulingError(error, status);
   if (error.message.startsWith('Ca hoặc khoảng giờ đã có bổ sung công')) return new SchedulingError(error, status, error.message);
   if (error.code === '23505') return new SchedulingError(error, status, 'Ca này đã có yêu cầu đang xử lý hoặc đã duyệt.');
   if (error.code === '42501') return new SchedulingError(error, status, 'Bạn không có quyền thực hiện thao tác này.');
@@ -202,16 +205,18 @@ export async function loadLabels() {
   if (branches.error) throw branches.error;
   const employees = new Map<string, string>();
   const employeeCodes = new Map<string, string>();
+  const employeeRoles = new Map<string, import('../phase2/types').EmployeeDirectoryRow['role']>();
   for (let offset = 0; ; offset += 100) {
     const result = await listEmployees({}, { start: offset, end: offset + 99 });
     if (result.error) throw result.error;
     for (const row of result.data ?? []) {
       employees.set(row.user_id, row.full_name || row.employee_code);
       employeeCodes.set(row.user_id, row.employee_code);
+      employeeRoles.set(row.user_id, row.role);
     }
     if ((result.data?.length ?? 0) < 100) break;
   }
-  return { employees, employeeCodes, branches: new Map(branches.data.map(row => [row.id, row.name])) };
+  return { employees, employeeCodes, employeeRoles, branches: new Map(branches.data.map(row => [row.id, row.name])) };
 }
 
 export async function readSupplementalShift(id: string) {
@@ -234,7 +239,8 @@ export async function loadTimesheet(month: string, uid: string, personal: boolea
 }
 
 export async function loadTimesheetRange(startDate: string, endDate: string, filters: { branchId?: string; employeeId?: string }) {
-  const [schedules, corrections, finalized] = await Promise.all([
+  const [settings, schedules, corrections, finalized] = await Promise.all([
+    readSettings(),
     listSchedules({ start: startDate, end: endDate, ...filters }),
     listAttendanceCorrections({ start: startDate, end: endDate, ...filters, effective: true }),
     readFinalizedRows(startDate, endDate, filters),
@@ -244,14 +250,17 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
   const sessions: Session[] = [];
   const live: LiveCredit[] = [];
   let hasCreditRpc = true;
+  const zeros: import('./timesheet').ZeroDecision[] = [];
   const approved: Adjustment[] = [];
   for (let start = 0; start < schedules.length; start += 80) {
     const ids = schedules.slice(start, start + 80).map(row => row.id);
-    const [attendance, requests, credits] = await Promise.all([
-      supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,checkout_deadline_at,check_in_timing,check_out_timing').in('schedule_id', ids).returns<Session[]>(),
-      supabase.from('employee_requests').select('id,schedule_id,kind,status,proposed_in,proposed_out,supplemental_type,original_in,original_out,reason,decided_by,decided_at,attachment_path')
+    const [attendance, requests, zero, credits] = await Promise.all([
+      supabase.from('attendance_sessions').select('schedule_id,state,checked_in_at,checked_out_at,checkout_deadline_at,check_in_timing,check_out_timing' +
+        (settings.legacy ? '' : ',limits_revision')).in('schedule_id', ids).returns<Session[]>(),
+      supabase.from('employee_requests').select('id,employee_id,schedule_id,kind,status,proposed_in,proposed_out,supplemental_type,original_in,original_out,reason,decided_by,decided_at,attachment_path')
         .or('status.eq.APPROVED,and(status.eq.PENDING,kind.eq.ADJUSTMENT)')
         .in('schedule_id', ids).returns<Adjustment[]>(),
+      readZeroStatus(ids),
       hasCreditRpc ? supabase.rpc('timesheet_live_credit', { p_ids: ids }) : null,
     ]);
     if (attendance.error || requests.error) throw attendance.error ?? requests.error;
@@ -264,6 +273,7 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
       if (!Array.isArray(credits.data)) throw new Error('Dữ liệu công không hợp lệ.');
       live.push(...credits.data as LiveCredit[]);
     }
+    zeros.push(...zero);
     sessions.push(...attendance.data);
     approved.push(...requests.data);
   }
@@ -280,5 +290,10 @@ export async function loadTimesheetRange(startDate: string, endDate: string, fil
     unassigned.push(...data);
     if (data.length < 100) break;
   }
-  return buildTimesheet(schedules.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved, unassigned, corrections, finalized, live);
+  const checkIns = new Map(sessions.map(s => [s.schedule_id, s]));
+  const timed = schedules.map(s => {
+    const session = checkIns.get(s.id);
+    return { ...s, limits: limitsFor(settings.rows, s.scheduled_start_at, session?.checked_in_at, session?.limits_revision) };
+  });
+  return buildTimesheet(timed.filter(row => row.status === 'SCHEDULED' || creditedLeave.has(row.id)), sessions, approved, unassigned, corrections, finalized, live, zeros);
 }

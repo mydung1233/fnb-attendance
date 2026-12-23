@@ -9,6 +9,8 @@ const { btree_gist } = await import(pathToFileURL(join(dist, 'contrib', 'btree_g
 const db = new PGlite({ extensions: { btree_gist } });
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 const fixtureSql = async file => (await readFile(new URL(file, import.meta.url), 'utf8'))
+  // PGlite reports its sole backend as PID 0 and its advisory locks with a NULL pid.
+  .replaceAll('pid=pg_backend_pid()', 'coalesce(pid,0)=pg_backend_pid()')
   .replace(/^\\ir phase4a\.target\.sql\r?$/gm, '');
 try {
   await db.exec(await fixtureSql('phase4a.bootstrap.sql'));
@@ -31,7 +33,7 @@ try {
   const { readdir } = await import('node:fs/promises');
   for (const name of (await readdir(migrations)).sort()) {
     if (!name.endsWith('.sql')) continue;
-    if (name.startsWith('202612070003_')) {
+    if (!['--payroll','--grace','--absence','--review'].includes(process.argv[3]) && name.startsWith('202612070003_')) {
       await db.exec((await fixtureSql('phase45.local.sql')).replace('\\ir phase4a.fresh.sql', await fixtureSql('phase4a.fresh.sql')));
     }
     if (name.startsWith('202612070001_')) {
@@ -43,13 +45,33 @@ try {
     }
     await db.exec(await readFile(new URL(name, migrations), 'utf8'));
   }
-  await db.exec(await fixtureSql('attendance-mvp.local.sql'));
-  await db.exec(await fixtureSql('shift-workflow.local.sql'));
-  await db.exec(await fixtureSql('shift-notifications.local.sql'));
-  await db.exec(await fixtureSql('attendance-corrections.local.sql'));
-  await db.exec(await fixtureSql('timesheet-closing.local.sql'));
-  await db.exec(await fixtureSql('internal-newsfeed.local.sql'));
-  console.log('PASS: isolated attendance, requests, reminders, corrections, monthly closing and internal newsfeed');
+  if (process.argv[3] === '--review') {
+    await db.exec(await fixtureSql('review.local.sql'));
+    await db.exec(await fixtureSql('timesheet-closing.local.sql'));
+    console.log('PASS: timesheet reconciliation');
+  } else if (process.argv[3] === '--absence') {
+    await db.exec(await fixtureSql('timesheet-closing.local.sql'));
+    console.log('PASS: monthly closing and locks');
+    await db.exec(await fixtureSql('absence.local.sql'));
+    console.log('PASS: absence and early closing');
+  } else if (process.argv[3] === '--grace') {
+    const helper = (await fixtureSql('attendance-settings-boundaries.local.sql')).split(/do \$\$\s+declare\s+worker uuid/)[0];
+    if (helper.includes('rollback;')) throw new Error('Missing deterministic punch fixture');
+    await db.exec(helper + await fixtureSql('minute-grace.local.sql'));
+    console.log('PASS: minute grace, attendance, corrections, closing and payslip');
+  } else if (process.argv[3] === '--payroll') {
+    await db.exec(await fixtureSql('payroll.local.sql'));
+    await db.exec(await fixtureSql('payroll-additions.local.sql'));
+    console.log('PASS: payroll calculations, access, snapshots and transitions');
+  } else {
+    await db.exec(await fixtureSql('attendance-mvp.local.sql'));
+    await db.exec(await fixtureSql('shift-workflow.local.sql'));
+    await db.exec(await fixtureSql('shift-notifications.local.sql'));
+    await db.exec(await fixtureSql('attendance-corrections.local.sql'));
+    await db.exec(await fixtureSql('timesheet-closing.local.sql'));
+    await db.exec(await fixtureSql('internal-newsfeed.local.sql'));
+    console.log('PASS: isolated attendance, requests, reminders, corrections, monthly closing and internal newsfeed');
+  }
 } finally {
   await db.close();
 }

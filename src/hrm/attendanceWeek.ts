@@ -13,7 +13,9 @@ export const attendanceStates = {
   missing: { label: 'Quên chấm công', backgroundColor: colors.dangerSoft, color: colors.dangerText },
   upcoming: { label: 'Chưa đến giờ', backgroundColor: colors.surfaceSubtle, color: colors.muted },
   pending: { label: 'Chờ duyệt', backgroundColor: colors.infoSoft, color: colors.info },
-  leave: { label: 'Đã xin nghỉ', backgroundColor: colors.warningSoft, color: colors.warningText },
+  absent: { label: 'Vắng không phép', backgroundColor: '#fee2e2', color: '#991b1b' },
+  zero: { label: 'Đã xác nhận không tính công', backgroundColor: '#e2e8f0', color: '#334155' },
+  leave: { label: 'Nghỉ có phép', backgroundColor: colors.warningSoft, color: colors.warningText },
   working: { label: 'Đang làm việc', backgroundColor: '#D4F3E5', color: '#0F514C' },
 } as const;
 
@@ -41,15 +43,15 @@ export function attendanceBlock(row: TimesheetRow, now: number) {
   const overtimeOnly = !effective && row.correction?.correction_type === 'OVERTIME' && row.overtimeMinutes > 0;
   const timing = effectiveAttendanceTiming(row, now);
   const recordedTimings = [
-    timing.late && 'Vào muộn',
+    timing.late && timing.lateLabel,
     timing.early && 'Ra sớm',
     timing.lateOut && 'Ra muộn',
   ].filter(Boolean).join(' · ');
-  const state: keyof typeof attendanceStates = row.leave ? 'leave' : row.pendingSupplement && !row.adjustment ? 'pending'
+  const state: keyof typeof attendanceStates = row.leave ? 'leave' : result === 'ABSENT' ? 'absent' : result === 'ZERO' ? 'zero' : row.pendingSupplement && !row.adjustment ? 'pending'
     : effective ? (recordedTimings ? 'irregular' : 'onTime') : overtimeOnly ? 'irregular'
     : result === 'WORKING' ? 'working' : result === 'NOT_STARTED' ? 'upcoming' : 'missing';
-  const label = row.requestId ? 'Ca làm việc bổ sung' : row.adjustment && effective ? row.status : overtimeOnly ? 'Làm thêm đã duyệt'
-    : state === 'missing' ? (result === 'MISSING_BOTH' ? 'Thiếu Check-in và Check-out'
+  const label = row.requestId ? 'Ca làm việc bổ sung' : row.adjustment && effective ? [row.status, recordedTimings].filter(Boolean).join(' · ') : overtimeOnly ? 'Làm thêm đã duyệt'
+    : state === 'missing' ? (result === 'MISSING_BOTH' ? 'Chờ xác nhận'
       : result === 'INVALID' ? 'Giờ không hợp lệ' : result === 'MISSING_OUT' ? 'Thiếu Check-out' : 'Thiếu Check-in')
       : state === 'irregular' ? recordedTimings : attendanceStates[state].label;
   return { state, label,
@@ -88,4 +90,17 @@ export function attendanceActions(row: TimesheetRow, uid: string, isManager: boo
     cancel: !!schedule && !row.session && !row.adjustment && !row.leave && !protectedIds.has(schedule.id)
       && canEditSchedule(schedule, now),
   };
+}
+
+export const statusFilters = [
+  ['all', 'Tất cả'], ['needs', 'Cần xử lý'], ['MISSING_IN', 'Thiếu Check-in'], ['MISSING_OUT', 'Thiếu Check-out'],
+  ['MISSING_BOTH', 'Thiếu cả Check-in và Check-out'], ['ABSENT', 'Vắng không phép'], ['LEAVE', 'Nghỉ có phép'],
+  ['late', 'Đi muộn'], ['early', 'Về sớm'], ['COMPLETED', 'Hoàn tất'],
+].map(([id, label]) => ({ id, label }));
+
+export function matchesAttendance(row: TimesheetRow, filter: string, now: number) {
+  const state = attendanceState(row, now);
+  if (filter === 'needs') return !row.closing && (state.startsWith('MISSING') || state === 'INVALID' || !!row.pendingSupplement);
+  if (filter === 'late' || filter === 'early') return effectiveAttendanceTiming(row, now)[filter];
+  return filter === 'all' || state === filter;
 }

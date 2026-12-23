@@ -6,7 +6,12 @@ import type { GpsSample } from './types';
 
 export const ENROLLMENT_CONSENT = 'face-enrollment-v1';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export type EnrollmentStatus = 'ACTIVE' | 'NOT_ENROLLED';
+export type EnrollmentStatus = 'ACTIVE' | 'PENDING' | 'REJECTED' | 'NOT_ENROLLED';
+export type EnrollmentDecision = { status: EnrollmentStatus; rejectionReason: string | null };
+
+function isEnrollmentStatus(value: unknown): value is EnrollmentStatus {
+  return value === 'ACTIVE' || value === 'PENDING' || value === 'REJECTED' || value === 'NOT_ENROLLED';
+}
 
 type Stage = 'status_rpc' | 'status_response' | 'capture' | 'upload' | 'upload_response' | 'delete';
 
@@ -20,10 +25,10 @@ export function deleteMyEnrollment() {
   return supabase.rpc('delete_my_face_enrollment');
 }
 
-export async function readEnrollmentStatus(signal: AbortSignal): Promise<EnrollmentStatus> {
+export async function readEnrollmentDecision(signal: AbortSignal): Promise<EnrollmentDecision> {
   let result;
   try {
-    result = await supabase.rpc('my_face_enrollment_status').abortSignal(signal);
+    result = await supabase.rpc('my_face_enrollment_decision').abortSignal(signal);
   } catch {
     throw new EnrollmentError('status_rpc', 'status_network');
   }
@@ -37,10 +42,16 @@ export async function readEnrollmentStatus(signal: AbortSignal): Promise<Enrollm
     if (error.code === 'PGRST202') throw new EnrollmentError('status_rpc', 'status_function_unavailable');
     throw new EnrollmentError('status_rpc', `http_${status}`);
   }
-  if (data !== 'ACTIVE' && data !== 'NOT_ENROLLED') {
+  const row = Array.isArray(data) ? data[0] as { status?: unknown; rejection_reason?: unknown } | undefined : undefined;
+  if (!row || !isEnrollmentStatus(row.status) ||
+      (row.rejection_reason !== null && typeof row.rejection_reason !== 'string')) {
     throw new EnrollmentError('status_response', 'invalid_status');
   }
-  return data;
+  return { status: row.status, rejectionReason: row.rejection_reason };
+}
+
+export async function readEnrollmentStatus(signal: AbortSignal): Promise<EnrollmentStatus> {
+  return (await readEnrollmentDecision(signal)).status;
 }
 
 export function enrollmentEndpoint(value = process.env.EXPO_PUBLIC_ENROLLMENT_ORIGIN): string | undefined {
@@ -59,6 +70,10 @@ export function enrollmentEndpoint(value = process.env.EXPO_PUBLIC_ENROLLMENT_OR
   } catch {
     // An invalid public origin leaves submission disabled.
   }
+}
+
+export function faceEnrollmentReviewEndpoint(): string | undefined {
+  return enrollmentEndpoint()?.replace(/\/enrollment$/, '/face-enrollment-review');
 }
 
 async function waitRetryDelay(ms: number, signal: AbortSignal): Promise<void> {
@@ -141,6 +156,8 @@ async function uploadFaceCapture(endpoint: string, token: string, signal: AbortS
     const code = result?.detail?.code;
     const known = ['invalid_session', 'enrollment_forbidden', 'spoof_detected', 'face_not_found',
       'multiple_faces', 'invalid_image', 'image_too_large', 'already_enrolled', 'enrollment_changed',
+      'enrollment_pending',
+      'duplicate_face', 'duplicate_check_unavailable',
       'not_enrolled', 'template_incompatible', 'verification_unavailable', 'model_unavailable', 'inference_failed',
       'schedule_unavailable', 'challenge_unavailable', 'challenge_expired', 'frames_repeated',
       'pose_unclear', 'movement_mismatch', 'face_mismatch', 'liveness_busy'];
@@ -218,10 +235,10 @@ export async function submitMvpAttendance(endpoint: string, scheduleId: string, 
 
 export async function requestEnrollment(endpoint: string, token: string, signal: AbortSignal, capture: string) {
   const { status, result } = await uploadFaceCapture(endpoint, token, signal, capture);
-  if (status !== 201 || result?.status !== 'ACTIVE') {
+  if (status !== 201 || result?.status !== 'PENDING') {
     throw new EnrollmentError('upload_response', 'invalid_status');
   }
-  return 'ACTIVE' as const;
+  return 'PENDING' as const;
 }
 
 export async function requestFaceVerification(endpoint: string, token: string, signal: AbortSignal, capture: string) {
