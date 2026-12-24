@@ -39,7 +39,11 @@ begin
   update public.employees set is_active=false where user_id=worker;
   set local role authenticated;
   perform set_config('request.jwt.claim.sub',boss::text,true);
-  if public.payroll_read(b,m)->>'status'<>'INCOMPLETE' then raise exception 'Unclosed sheet'; end if;
+  report:=public.payroll_read(b,m);
+  begin
+    perform public.payroll_change(b,m,'CLOSE',report->>'token',null);
+    raise exception 'Closed before timesheet';
+  exception when invalid_parameter_value then null; end;
   reset role;
   perform public.sheet_dispatch(b,m,'SEND');
   insert into public.timesheet_periods values(b,m,1,true);
@@ -59,7 +63,7 @@ begin
   perform public.pay_rate_add(worker,m,25000,null);
   reset role;
   for sample in select * from (values(300,125000),(295,122917),(270,112500),(240,100000),
-    (480,200000),(540,225000)) t(minutes,amount) loop
+    (420,175000),(390,162500),(480,200000),(540,225000)) t(minutes,amount) loop
     update public.timesheet_snapshot_rows set credited_minutes=case when work_date=m then sample.minutes else 0 end;
     select item into strict slip from jsonb_array_elements(public.payroll_read(b,m)->'rows') item where item->>'employee'=worker::text;
     if (slip->>'total')::int<>sample.amount then raise exception 'Bad example %',sample; end if;
@@ -71,6 +75,10 @@ begin
   perform public.pay_factor_add(1.5);
   select item into strict slip from jsonb_array_elements(public.payroll_read(b,m)->'rows') item where item->>'employee'=worker::text;
   if (slip->>'total')::int<>2762500 or (slip->>'otPay')::int<>37500 then raise exception 'OT counted twice'; end if;
+  update public.timesheet_snapshot_rows set overtime_minutes=120 where work_date=m;
+  select item into strict slip from jsonb_array_elements(public.payroll_read(b,m)->'rows') item where item->>'employee'=worker::text;
+  if (slip->>'otPay')::int is distinct from 75000 then raise exception 'Two hours OT'; end if;
+  update public.timesheet_snapshot_rows set overtime_minutes=60 where work_date=m;
   perform public.pay_factor_add(1);
   update public.timesheet_snapshot_rows set work_date=work_date+3 where work_date>=m+12;
   set local role authenticated;
@@ -90,7 +98,10 @@ begin
   begin perform public.payroll_read(b,m); raise exception 'Employee list'; exception when insufficient_privilege then null; end;
   begin perform public.pay_rate_history(mgr); raise exception 'Employee snoop'; exception when insufficient_privilege then null; end;
   if jsonb_array_length(public.pay_rate_history(worker)->'rates')<>2 then raise exception 'Missing own rates'; end if;
-  if public.payroll_mine(m)<>'[]'::jsonb then raise exception 'Draft exposed'; end if;
+  slip:=public.payroll_mine(m);
+  if not exists(select from jsonb_array_elements(slip) x where x->>'status'='DRAFT')
+    or exists(select from jsonb_array_elements(slip) x where x->>'employee'<>auth.uid()::text)
+    then raise exception 'Own draft %',slip; end if;
   perform set_config('request.jwt.claim.sub',boss::text,true);
   perform public.payroll_change(b,m,'CLOSE',report->>'token',null);
   begin perform public.payroll_change(b,m,'CLOSE',report->>'token',null); raise exception 'Duplicate'; exception when serialization_failure then null; end;
@@ -105,8 +116,8 @@ begin
   perform public.payroll_change(b,m,'PAY',token,null);
   begin perform public.payroll_change(b,m,'REOPEN',token,'test'); raise exception 'Reopen paid'; exception when invalid_parameter_value then null; end;
   perform set_config('request.jwt.claim.sub',worker::text,true);
-  slip:=public.payroll_mine(m);
-  if jsonb_array_length(slip)<>1 or slip->0->>'status'<>'PAID' or (slip->0->>'total')::int<>3000000
+  select jsonb_agg(x) into strict slip from jsonb_array_elements(public.payroll_mine(m)) x where x->>'branchId'=b::text;
+  if coalesce(jsonb_array_length(slip),0)<>1 or slip->0->>'status'<>'PAID' or (slip->0->>'total')::int<>3000000
     or (select count(*) from public.payroll_notifications)<>3 then raise exception 'Wrong slip %',slip; end if;
   reset role;
   begin update public.timesheet_periods set closed=false where branch_id=b; raise exception 'Unlocked paid source';

@@ -24,7 +24,7 @@ it('keeps zero hours distinct from missing pay rates and an open timesheet', () 
   expect(money(rows[0].total)).toBe('0 đ');
   expect(money(rows[1].total)).toBe('—');
   expect(totals(rows).missing).toBe(1);
-  expect(reportRows({ ...report, version:null, status:'INCOMPLETE' })[0].total).toBeNull();
+  expect(reportRows({ ...report, version:null, status:'DRAFT' })[0].total).toBe(slip.total);
 });
 it('uses exact snapshot values for payroll totals and Excel, including rate changes', async () => {
   const multi = { ...slip, employee:'b', code:'NV02', name:'Bình', regular:6540, ot:60, shifts:2,
@@ -89,3 +89,15 @@ it('accepts grouped VND and rejects negative, fractional and unsafe amounts', ()
   for (const value of ['-1','1.5','2,5','9007199254740992']) expect(amountDigits(value)).toBeNull();
 });
 
+
+it('exports provisional minutes separately from an ongoing shift', async () => {
+  const active = [{ shift:'Ca tối', minutes:60, hourly:25000, amount:25000 }];
+  const rows = reportRows({ ...report, version:null, status:'DRAFT', rows:[{ ...slip, active }] });
+  const wb = new Workbook();
+  const bytes = await payrollWorkbook(rows,'2026-12');
+  await wb.xlsx.load(bytes.buffer as ArrayBuffer);
+  const sheet = wb.worksheets[0];
+  expect(sheet.getCell('E2').value).toEqual(new Date('1899-12-30T04:55:00.000Z'));
+  expect(sheet.getCell('L2').value).toBe(122917);
+  expect(sheet.getCell('N2').value).toBe('Tạm tính');
+});

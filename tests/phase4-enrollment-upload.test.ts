@@ -1,4 +1,4 @@
-import { issueLiveness, requestEnrollment, requestFaceVerification, submitMvpAttendance } from '@/src/phase4/enrollmentService';
+import { aiHeaders, enrollmentEndpoint, issueLiveness, requestEnrollment, requestFaceVerification, submitMvpAttendance } from '@/src/phase4/enrollmentService';
 
 const mockPlatform = { OS: 'ios' };
 const mockFile = { exists: true, size: 3 };
@@ -24,6 +24,15 @@ const { convertFormDataAsync } = jest.requireActual<{
 const originalFormData = globalThis.FormData;
 const uri = 'file:///synthetic.jpg';
 const endpoint = 'https://enrollment.example.test/enrollment';
+it.each(['web', 'ios', 'android'])('targets the configured ngrok endpoint on %s', platform => {
+  mockPlatform.OS = platform;
+  const origin = 'https://demo.ngrok-free.dev';
+  expect(enrollmentEndpoint(origin)).toBe(origin + '/enrollment');
+  expect(aiHeaders(origin + '/face-liveness', 'sample')).toEqual({
+    Authorization: 'Bearer sample', 'ngrok-skip-browser-warning': 'true',
+  });
+  expect(aiHeaders(endpoint, 'sample')).toEqual({ Authorization: 'Bearer sample' });
+});
 const upload = (capture = uri) => requestEnrollment(endpoint, 'test-token', new AbortController().signal, capture);
 
 beforeEach(() => {

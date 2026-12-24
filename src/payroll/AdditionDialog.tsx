@@ -31,11 +31,14 @@ export function AdditionDialog({ editor, close, saved }: {
   const ids = new Set(selected);
   const all = people.length > 0 && people.every(r => ids.has(r.employee));
   function toggle(list: string[], remove: boolean) {
-    for (const id of list) {
-      if (remove) ids.delete(id);
-      else ids.add(id);
-    }
-    setSelected([...ids]);
+    setSelected(current => {
+      const next = new Set(current);
+      for (const id of list) {
+        if (remove) next.delete(id);
+        else next.add(id);
+      }
+      return [...next];
+    });
   }
   function enter(text: string) {
     setError('');

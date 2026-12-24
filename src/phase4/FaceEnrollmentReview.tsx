@@ -7,7 +7,7 @@ import { formatInstant } from '@/src/phase3/dates';
 import { supabase } from '@/src/lib/supabase';
 import { useFocusedScheduleData } from '@/src/phase3/hooks';
 import { theme } from '@/src/styles/theme';
-import { faceEnrollmentReviewEndpoint } from './enrollmentService';
+import { aiHeaders, faceEnrollmentReviewEndpoint } from './enrollmentService';
 
 const c = theme.colors;
 const bucket = 'face-enrollment-pending';
@@ -108,7 +108,7 @@ function EnrollmentPhoto({ item, token, ready }: {
       const endpoint = faceEnrollmentReviewEndpoint();
       if (!endpoint || !token) throw new Error('Không có kết nối dịch vụ duyệt khuôn mặt. Kiểm tra cấu hình Expo và phiên đăng nhập.');
       const response = await fetch(endpoint + '/' + encodeURIComponent(item.id) + '/verify-photo', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + token }, redirect: 'error', signal: controller.signal,
+        method: 'POST', headers: aiHeaders(endpoint, token), redirect: 'error', signal: controller.signal,
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.verified !== true) {
@@ -176,7 +176,7 @@ function AdminReview({ queue, token }: { queue: ReturnType<typeof useEnrollmentQ
       const response = await fetch(`${endpoint}/${encodeURIComponent(id)}/${decision}`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          ...aiHeaders(endpoint, token),
           ...(decision === 'reject' ? { 'Content-Type': 'application/json' } : {}),
         },
         ...(decision === 'reject' ? { body: JSON.stringify({ reason }) } : {}),
@@ -211,7 +211,7 @@ function AdminReview({ queue, token }: { queue: ReturnType<typeof useEnrollmentQ
     setSuccess('');
     try {
       const response = await fetch(`${endpoint}/${encodeURIComponent(id)}/cleanup`, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}` }, redirect: 'error',
+        method: 'POST', headers: aiHeaders(endpoint, token), redirect: 'error',
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.image_cleanup_pending) throw new Error('Chưa dọn được ảnh riêng tư. Hãy thử lại.');
@@ -237,7 +237,7 @@ function AdminReview({ queue, token }: { queue: ReturnType<typeof useEnrollmentQ
     try {
       const response = await fetch(`${endpoint}/orphan-cleanup`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: { ...aiHeaders(endpoint, token), 'Content-Type': 'application/json' },
         body: JSON.stringify({ path }),
         redirect: 'error',
       });

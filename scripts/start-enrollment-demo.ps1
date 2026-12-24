@@ -2,7 +2,9 @@ param(
   [switch]$ConsentedTestData,
   [switch]$ClearSavedPassword,
   [string]$CaFile,
-  [string]$Cloudflared
+  [string]$Cloudflared,
+  [Alias('Tunnel')][ValidateSet('ngrok','cloudflare')][string]$TunnelProvider = 'ngrok',
+  [ValidateRange(1, 86400)][int]$DnsTimeoutSeconds = 180
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,6 +41,22 @@ if ($occupied) {
   throw "Close the previous demo or release $ownerInfo before reopening the tunnel."
 }
 $ca = (Resolve-Path -LiteralPath $CaFile).Path
+if ($TunnelProvider -eq 'ngrok') {
+  $agent = Get-Command ngrok.exe -CommandType Application -ErrorAction SilentlyContinue
+  if (!$agent) { throw 'Install ngrok and add it to PATH before starting the demo.' }
+  if (Get-Process -Name ngrok -ErrorAction SilentlyContinue) {
+    throw 'An ngrok agent is already running. Stop it before starting this demo.'
+  }
+  & $agent.Source config check *> $null
+  if ($LASTEXITCODE -ne 0) { throw 'Check the ngrok configuration for this Windows user.' }
+  Push-Location -LiteralPath (Join-Path $repo 'ai-service')
+  try {
+    & $python -m app.setup_enrollment --ca-file $ca --ngrok-demo $agent.Source
+    exit $LASTEXITCODE
+  } finally {
+    Pop-Location
+  }
+}
 if (-not (Test-Path -LiteralPath $Cloudflared -PathType Leaf)) {
   $Cloudflared = (Get-Command cloudflared -CommandType Application -ErrorAction Stop).Source
 }
@@ -71,6 +89,14 @@ function Read-TunnelLog {
   return ((Get-Content -LiteralPath $stderrLog,$stdoutLog -Raw -ErrorAction SilentlyContinue) -join "`n")
 }
 
+function Get-RegisteredLogOrigin($process) {
+  # Only this launch's two streams. Never trust the invitation URL alone.
+  $log = Read-TunnelLog
+  if ($log -notmatch '(?m)\bRegistered tunnel connection\b') { return }
+  $urls = [regex]::Matches($log, '(?m)^\S+\s+INF\s+\|\s+(https://[a-z0-9-]+\.trycloudflare\.com)\s+\|\s*$')
+  if ($urls.Count -eq 1 -and !$process.HasExited) { return $urls[0].Groups[1].Value }
+}
+
 function Stop-DemoTunnel($process) {
   if ($process -and -not $process.HasExited) {
     Stop-Process -InputObject $process -ErrorAction SilentlyContinue
@@ -94,9 +120,8 @@ try {
     if (!$existing) { continue }
     $origin = Get-ReadyOrigin $existing
     if (!$origin) { continue }
-    try { [void][Net.Dns]::GetHostAddresses(([uri]$origin).Host) } catch { continue }
-    Write-Host "Checking existing project tunnel (PID $($existing.Id)) over HTTPS."
-    & $python -m app.setup_enrollment --ca-file $ca --origin $origin --quick-tunnel-demo
+    Write-Host "Checking existing project tunnel (PID $($existing.Id)) over DNS and HTTPS."
+    & $python -m app.setup_enrollment --ca-file $ca --origin $origin --quick-tunnel-demo --dns-timeout $DnsTimeoutSeconds --connector-pid $existing.Id
     if ($LASTEXITCODE -ne 75) { exit $LASTEXITCODE }
   }
   $backoffSeconds = @(0, 15, 30)
@@ -107,22 +132,35 @@ try {
       Start-Sleep -Seconds $backoffSeconds[$attempt]
     }
     Write-Host "Starting Cloudflare Quick Tunnel (attempt $($attempt + 1)/$($backoffSeconds.Count))..."
+    # Start-Process redirects asynchronously. Never reuse an earlier attempt's log.
+    $stderrLog = "$logBase.$attempt.stderr.log"
+    $stdoutLog = "$logBase.$attempt.stdout.log"
     $tunnel = Start-Process -FilePath $connector -ArgumentList $tunnelArgs -RedirectStandardError $stderrLog -RedirectStandardOutput $stdoutLog -WindowStyle Hidden -PassThru
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     do {
       if ($tunnel.HasExited) { break }
       $origin = Get-ReadyOrigin $tunnel
       if ($origin) { break }
+      if ($deadline.Elapsed.TotalSeconds -ge 5) {
+        $origin = Get-RegisteredLogOrigin $tunnel
+        if ($origin) { Write-Warning 'Local metrics unavailable; registration and hostname confirmed from connector log.'; break }
+      }
       Start-Sleep -Milliseconds 500
     } while ($deadline.Elapsed.TotalSeconds -lt 35)
+    if (!$origin) { $origin = Get-RegisteredLogOrigin $tunnel }
     if ($origin) {
-      Write-Host 'Temporary tunnel registered. Verifying public HTTPS before starting Expo.'
-      & $python -m app.setup_enrollment --ca-file $ca --origin $origin --quick-tunnel-demo
+      Write-Host "Temporary tunnel registered (+$([math]::Round($deadline.Elapsed.TotalSeconds,1))s). Verifying public HTTPS before starting Expo."
+      & $python -m app.setup_enrollment --ca-file $ca --origin $origin --quick-tunnel-demo --dns-timeout $DnsTimeoutSeconds --connector-pid $tunnel.Id
       $demoExit = $LASTEXITCODE
+      if ($demoExit -eq 76) {
+        Write-Host "Connector alive=$(!$tunnel.HasExited); local metrics ready=$([bool](Get-ReadyOrigin $tunnel))."
+        exit $demoExit
+      }
       if ($demoExit -ne 75) { exit $demoExit }
       $failure = 'The registered hostname did not pass the public HTTPS check. See the probe error above.'
       Write-Warning $failure
       Stop-DemoTunnel $tunnel
+      Remove-Item -LiteralPath $stderrLog,$stdoutLog -ErrorAction SilentlyContinue
       $tunnel = $null
       continue
     }
@@ -135,8 +173,8 @@ try {
       elseif ($exited) { "cloudflared exited with code $($tunnel.ExitCode) before registration." }
       else { 'Could not confirm a ready connector and Quick Tunnel hostname via local metrics.' }
     Write-Warning $failure
-    $output -split '\r?\n' | Where-Object { $_ } | Select-Object -Last 12 |
-      ForEach-Object { Write-Host ($_ -replace 'https://[a-z0-9-]+\.trycloudflare\.com', '[temporary tunnel URL]') }
+    Write-Host "Log registration=$($output -match 'Registered tunnel connection'); hostname=$($output -match 'https://[a-z0-9-]+\.trycloudflare\.com')."
+    Remove-Item -LiteralPath $stderrLog,$stdoutLog -ErrorAction SilentlyContinue
     $tunnel = $null
     # A permanent provisioning rejection will not improve with a retry.
     if ($provisioning.Success -and $failure -notmatch 'status (429|5\d{2})\b') { break }

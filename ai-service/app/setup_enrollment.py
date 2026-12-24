@@ -5,6 +5,7 @@ import base64
 import getpass
 import json
 import os
+import queue
 import re
 import socket
 import ssl
@@ -16,6 +17,7 @@ import time
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Thread
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.parse import quote, urlsplit
@@ -24,6 +26,7 @@ from pg8000 import dbapi
 from scramp import ScramMechanism
 
 from . import enrollment_credentials
+from .enrollment_config import load_threshold
 
 PROJECT = "bxsnyhzcewnzkpcvumlo"
 DB_HOST = f"db.{PROJECT}.supabase.co"
@@ -33,6 +36,7 @@ POOLER_ROLE = f"{ROLE}.{PROJECT}"
 PROJECT_POOLER_HOST = "aws-1-ap-northeast-1.pooler.supabase.com"
 DEMO_WEB_ORIGIN = "http://localhost:8081 http://127.0.0.1:8081"
 QUICK_TUNNEL_UNREACHABLE = 75
+QUICK_TUNNEL_DNS_FAILED = 76
 
 
 def enrollment_origin(value: str, *, quick_tunnel_demo: bool = False) -> str:
@@ -47,7 +51,72 @@ def enrollment_origin(value: str, *, quick_tunnel_demo: bool = False) -> str:
     return f"https://{url.hostname}"
 
 
-def run_demo(server, origin: str) -> int:
+def check_processes(worker, connector_pid):
+    if not worker.is_alive():
+        raise EnrollmentCheckFailed("AI Service stopped during startup")
+    if connector_pid is None:
+        return
+    import _winapi
+    try:
+        handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, connector_pid)
+        try:
+            if _winapi.WaitForSingleObject(handle, 0) != _winapi.WAIT_TIMEOUT:
+                raise EnrollmentCheckFailed("Tunnel process stopped. Check agent authentication and endpoint availability.")
+        finally:
+            _winapi.CloseHandle(handle)
+    except OSError as error:
+        raise EnrollmentCheckFailed(f"Tunnel process unavailable (Windows {error.winerror})") from error
+
+
+def resolve_host(host: str, remaining: float):
+    # getaddrinfo has no timeout on Windows. Bound it without replacing the
+    # system resolver used by urllib or changing its cache.
+    result = queue.Queue()
+
+    def lookup():
+        try:
+            result.put(socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM))
+        except OSError as error:
+            result.put(error)
+
+    Thread(target=lookup, daemon=True).start()
+    try:
+        records = result.get(timeout=remaining)
+    except queue.Empty:
+        return None
+    if isinstance(records, OSError):
+        raise records
+    return records
+
+
+def wait_for_public_dns(host: str, worker, timeout=180, connector_pid=None) -> bool:
+    start = time.monotonic()
+    deadline = start + timeout
+    while True:
+        check_processes(worker, connector_pid)
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        try:
+            records = resolve_host(host, deadline - now)
+        except socket.gaierror as error:
+            elapsed = time.monotonic() - start
+            print(f"DNS +{elapsed:.1f}s/{timeout}s: lookup failed ({error.errno}); "
+                  "keeping the same tunnel and AI Service.", flush=True)
+            time.sleep(max(0, min(now + 5, deadline) - time.monotonic()))
+            continue
+        if not records:
+            break
+        families = sorted({record[0].name for record in records})
+        print(f"DNS +{time.monotonic() - start:.1f}s: resolved {','.join(families)}.", flush=True)
+        return True
+    check_processes(worker, connector_pid)
+    print(f"Tunnel DNS timeout after {timeout}s. Expo not started; no hostname rotation.",
+          file=sys.stderr, flush=True)
+    return False
+
+
+def run_demo(server, origin: str, dns_timeout=180, connector_pid=None, ngrok=None) -> int:
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
@@ -56,7 +125,8 @@ def run_demo(server, origin: str) -> int:
 
     def status(base: str, path: str, method: str = "GET") -> int | str:
         try:
-            with opener.open(Request(base + path, method=method), timeout=3) as response:
+            headers = {"ngrok-skip-browser-warning": "true"} if ngrok and base == origin else {}
+            with opener.open(Request(base + path, method=method, headers=headers), timeout=3) as response:
                 return response.status
         except HTTPError as error:
             error.close()
@@ -66,15 +136,20 @@ def run_demo(server, origin: str) -> int:
                 return f"DNS lookup failed ({error.reason.errno})"
             if isinstance(error.reason, ssl.SSLCertVerificationError):
                 return f"TLS certificate verification failed ({error.reason.verify_code})"
+            if isinstance(error.reason, ssl.SSLError):
+                return "TLS handshake failed"
             if isinstance(error.reason, TimeoutError):
                 return "request timed out"
             return f"transport failed ({type(error.reason).__name__})"
         except TimeoutError:
             return "request timed out"
+        except ConnectionError as error:
+            return f"transport failed ({type(error).__name__})"
 
     worker = threading.Thread(target=server.run, daemon=True)
     worker.start()
     expo = None
+    agent = None
     try:
         deadline = time.monotonic() + 35
         while worker.is_alive() and time.monotonic() < deadline:
@@ -86,7 +161,18 @@ def run_demo(server, origin: str) -> int:
         local = status("http://127.0.0.1:8001", "/enrollment")
         if local != 401:
             raise EnrollmentCheckFailed(f"loopback GET /enrollment expected HTTP 401, got {local}")
+        if ngrok:
+            print("Starting ngrok with HTTP inspection disabled.", flush=True)
+            agent = subprocess.Popen(
+                [ngrok, "http", "http://127.0.0.1:8001", "--url", origin, "--inspect=false"],
+                env={k: v for k, v in os.environ.items() if not k.upper().startswith(("ENROLLMENT_", "EXPO_"))},
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+            )
+            connector_pid = agent.pid
         print("Loopback enrollment verified. Waiting for public tunnel DNS and HTTPS.", flush=True)
+        host = urlsplit(origin).hostname
+        if not wait_for_public_dns(host, worker, dns_timeout, connector_pid):
+            return QUICK_TUNNEL_DNS_FAILED
         checks = (
             ("GET", "/enrollment", 401),
             ("POST", "/enrollment", 401),
@@ -103,25 +189,34 @@ def run_demo(server, origin: str) -> int:
         )
         deadline = time.monotonic() + 60
         detail = "public HTTPS returned no response"
-        while worker.is_alive() and time.monotonic() < deadline:
-            for method, path, expected in checks:
+        for method, path, expected in checks:
+            while worker.is_alive() and time.monotonic() < deadline:
+                check_processes(worker, connector_pid)
                 actual = status(origin, path, method)
+                if isinstance(actual, str) and actual.startswith("DNS lookup failed"):
+                    paused = time.monotonic()
+                    if not wait_for_public_dns(host, worker, dns_timeout, connector_pid):
+                        return QUICK_TUNNEL_DNS_FAILED
+                    deadline += time.monotonic() - paused
+                if isinstance(actual, str) and actual.startswith("TLS"):
+                    raise EnrollmentCheckFailed(actual)
                 if actual == expected:
-                    continue
+                    if method == "GET" and path == "/enrollment":
+                        print("Public GET /enrollment: HTTP 401 (TLS verified).", flush=True)
+                    break
                 detail = f"public {method} {path} expected HTTP {expected}, got {actual}"
                 if isinstance(actual, int) and actual < 500 and actual not in {404, 429}:
                     raise EnrollmentCheckFailed(detail)
-                break
+                print(f"Retrying {detail}", flush=True)
+                time.sleep(2)
             else:
-                break
-            time.sleep(2)
-        else:
-            print(f"Quick Tunnel HTTPS check failed: {detail}; loopback was ready.", file=sys.stderr, flush=True)
-            return QUICK_TUNNEL_UNREACHABLE
+                check_processes(worker, connector_pid)
+                print(f"Tunnel HTTPS check failed: {detail}; loopback was ready.", file=sys.stderr, flush=True)
+                return QUICK_TUNNEL_UNREACHABLE
         print("Public HTTPS verified: enrollment, face verification, liveness and attendance require authentication.", flush=True)
         expo_env = {
             key: value for key, value in os.environ.items()
-            if not key.upper().startswith("ENROLLMENT_")
+            if not key.upper().startswith(("ENROLLMENT_", "NGROK_"))
             and key.upper() != "FACE_ENROLLMENT_DUPLICATE_THRESHOLD"
         }
         expo_env["EXPO_PUBLIC_ENROLLMENT_ORIGIN"] = origin
@@ -130,10 +225,15 @@ def run_demo(server, origin: str) -> int:
         repo = Path(__file__).resolve().parents[2]
         # Own the actual Metro process, not an npm/cmd wrapper that can exit
         # while Metro continues serving a bundle with the old tunnel origin.
+        check_processes(worker, connector_pid)
         expo = subprocess.Popen(
             ["node.exe", str(repo / "node_modules/expo/bin/cli"), "start", "--go", "--web", "--port", "8081", "--clear"],
             cwd=repo, env=expo_env,
         )
+        if agent is not None:
+            while expo.poll() is None:
+                check_processes(worker, connector_pid)
+                time.sleep(0.5)
         return expo.wait()
     finally:
         try:
@@ -147,8 +247,13 @@ def run_demo(server, origin: str) -> int:
                         expo.kill()
                     expo.wait(timeout=5)
         finally:
-            server.should_exit = True
-            worker.join(timeout=5)
+            try:
+                if agent is not None and agent.poll() is None:
+                    agent.terminate()
+                    agent.wait(timeout=5)
+            finally:
+                server.should_exit = True
+                worker.join(timeout=5)
 
 
 def session_pooler_host(path: Path | None = None) -> str:
@@ -390,10 +495,9 @@ def verify_login(tls: ssl.SSLContext, password: str, host: str) -> None:
             raise EnrollmentCheckFailed("the restricted enrollment role can directly query the template table")
 
 
-def local_public_key() -> str:
+def local_settings(*names: str) -> tuple[str, ...]:
     repo = Path(__file__).resolve().parents[2]
     entries = {}
-    names = ("EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_KEY")
     for filename in (".env", ".env.local"):
         path = repo / filename
         if path.is_file():
@@ -401,7 +505,18 @@ def local_public_key() -> str:
                 name, _, value = line.partition("=")
                 if name.strip() in names:
                     entries[name.strip()] = value.strip().strip("'\"")
-    origin, key = (os.environ.get(name, entries.get(name, "")).strip() for name in names)
+    return tuple(os.environ.get(name, entries.get(name, "")).strip() for name in names)
+
+
+def ngrok_origin() -> str:
+    value, = local_settings("FNB_NGROK_URL")
+    if not re.fullmatch(r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ngrok-free\.dev/?", value):
+        raise EnrollmentCheckFailed("Set FNB_NGROK_URL to the bare HTTPS ngrok-free.dev origin")
+    return enrollment_origin(value)
+
+
+def local_public_key() -> str:
+    origin, key = local_settings("EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_KEY")
     origin = origin.rstrip("/")
     if origin != AUTH_ORIGIN:
         raise RuntimeError("Local project configuration does not match")
@@ -453,22 +568,35 @@ def main() -> int:
     parser.add_argument("--check-credential", action="store_true",
                         help="Verify the existing enrollment login and optionally remember it, without starting a service")
     parser.add_argument("--origin", help="Approved public HTTPS enrollment origin")
-    parser.add_argument("--quick-tunnel-demo", action="store_true",
+    tunnels = parser.add_mutually_exclusive_group()
+    tunnels.add_argument("--ngrok-demo", metavar="NGROK_EXE")
+    tunnels.add_argument("--quick-tunnel-demo", action="store_true",
                         help="Allow the supervised, consented development demo and launch Expo")
+    parser.add_argument("--dns-timeout", type=int, default=180)
+    parser.add_argument("--connector-pid", type=int)
     args = parser.parse_args()
-    if args.check_credential and (args.probe or args.set_password or args.quick_tunnel_demo or args.origin):
+    demo = args.quick_tunnel_demo or bool(args.ngrok_demo)
+    if args.ngrok_demo and (args.origin or args.connector_pid):
+        parser.error("ngrok uses FNB_NGROK_URL and its own connector")
+    if not 1 <= args.dns_timeout <= 86400:
+        parser.error("--dns-timeout must be between 1 and 86400 seconds")
+    if args.check_credential and (args.probe or args.set_password or demo or args.origin):
         parser.error("--check-credential must be used without startup or password reset options")
     stage = "official CA file lookup"
     password_set = False
     try:
+        if not args.probe and not args.check_credential:
+            stage = "ai-service/.env FACE_ENROLLMENT_DUPLICATE_THRESHOLD (0 to 2)"
+            load_threshold()
         stage = "linked Session Pooler configuration"
         host = session_pooler_host()
         origin = None
-        if args.origin or args.quick_tunnel_demo:
+        if args.origin or demo:
             stage = "enrollment HTTPS origin"
-            origin = enrollment_origin(args.origin or "", quick_tunnel_demo=args.quick_tunnel_demo)
+            origin = ngrok_origin() if args.ngrok_demo else enrollment_origin(
+                args.origin or "", quick_tunnel_demo=args.quick_tunnel_demo)
             os.environ["ENROLLMENT_INGRESS_HOST"] = urlsplit(origin).hostname
-        if args.quick_tunnel_demo:
+        if demo:
             if args.set_password:
                 raise ValueError("The demonstration uses the existing enrollment password")
             os.environ["ENROLLMENT_WEB_ORIGINS"] = DEMO_WEB_ORIGIN
@@ -490,7 +618,7 @@ def main() -> int:
         stage = "loopback port 8001 availability"
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 8001))
-        if args.quick_tunnel_demo:
+        if demo:
             stage = "dedicated login TLS, identity and privileges"
             password = demo_password(tls, host)
         else:
@@ -510,7 +638,7 @@ def main() -> int:
             password_set = True
             print("Enrollment password set. No password or verifier displayed.", flush=True)
         stage = "dedicated login TLS, identity and privileges"
-        if not args.quick_tunnel_demo:
+        if not demo:
             verify_login(tls, password, host)
         print("Verified TLS, current_user and session_user, and restricted enrollment access.", flush=True)
         os.environ["ENROLLMENT_DATABASE_URL"] = f"postgresql://{POOLER_ROLE}:{quote(password, safe='')}@{host}:5432/postgres"
@@ -524,8 +652,8 @@ def main() -> int:
         config = uvicorn.Config("app.enrollment:app", host="127.0.0.1", port=8001, proxy_headers=False,
                                 access_log=False, limit_concurrency=8, workers=1)
         server = uvicorn.Server(config)
-        if args.quick_tunnel_demo:
-            return run_demo(server, origin)
+        if demo:
+            return run_demo(server, origin, args.dns_timeout, args.connector_pid, args.ngrok_demo)
         server.run()
         return 0
     except (Exception, SystemExit) as error:

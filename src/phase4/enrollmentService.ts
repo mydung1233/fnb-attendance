@@ -60,7 +60,7 @@ export function enrollmentEndpoint(value = process.env.EXPO_PUBLIC_ENROLLMENT_OR
     const origin = new URL(value);
     if (origin.protocol === 'https:' && !origin.username && !origin.password &&
         origin.pathname === '/' && !origin.search && !origin.hash) {
-      if (Platform.OS === 'web' && typeof window !== 'undefined' &&
+      if (!origin.hostname.endsWith('.ngrok-free.dev') && Platform.OS === 'web' && typeof window !== 'undefined' &&
           (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
           window.location.port === '8081') {
         return 'http://127.0.0.1:8001/enrollment';
@@ -70,6 +70,12 @@ export function enrollmentEndpoint(value = process.env.EXPO_PUBLIC_ENROLLMENT_OR
   } catch {
     // An invalid public origin leaves submission disabled.
   }
+}
+
+export function aiHeaders(endpoint: string, token: string): Record<string, string> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (new URL(endpoint).hostname.endsWith('.ngrok-free.dev')) headers['ngrok-skip-browser-warning'] = 'true';
+  return headers;
 }
 
 export function faceEnrollmentReviewEndpoint(): string | undefined {
@@ -96,7 +102,7 @@ async function fetchWithRetry(input: string, init: RequestInit, signal: AbortSig
 }
 
 async function uploadFaceCapture(endpoint: string, token: string, signal: AbortSignal, capture: string | string[]) {
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const headers = aiHeaders(endpoint, token);
   const body = new FormData();
   const nativeFiles: File[] = [];
   headers['X-Face-Consent'] = ENROLLMENT_CONSENT;
@@ -181,7 +187,7 @@ export async function issueLiveness(endpoint: string, scheduleId: string, action
   let response: Response;
   try {
     response = await fetchWithRetry(challengePath(endpoint, scheduleId, action), {
-      method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal, redirect: 'error',
+      method: 'POST', headers: aiHeaders(endpoint, token), signal, redirect: 'error',
     }, signal);
   } catch {
     throw new EnrollmentError('upload', 'upload_network');
@@ -219,7 +225,7 @@ export async function submitMvpAttendance(endpoint: string, scheduleId: string, 
   try {
     response = await fetchWithRetry(`${challengePath(endpoint, scheduleId, action)}/${encodeURIComponent(challengeId)}/submit`, {
       method: 'POST', signal, redirect: 'error',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { ...aiHeaders(endpoint, token), 'Content-Type': 'application/json' },
       body: JSON.stringify(reportedIpv4 ? { sample, reportedIpv4 } : { sample }),
     }, signal);
   } catch {

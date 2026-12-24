@@ -57,7 +57,10 @@ begin
   perform set_config('request.jwt.claim.sub',mgr::text,true);
   begin perform public.payroll_addition_change(b,m,token,'CANCEL',array[worker],item);
     raise exception 'Manager edit'; exception when insufficient_privilege then null; end;
-  if public.payroll_mine(m)<>'[]'::jsonb then raise exception 'Draft visible'; end if;
+  slip:=public.payroll_mine(m);
+  if not exists(select from jsonb_array_elements(slip) x where x->>'status'='DRAFT')
+    or exists(select from jsonb_array_elements(slip) x where x->>'employee'<>auth.uid()::text)
+    then raise exception 'Own draft %',slip; end if;
   perform set_config('request.jwt.claim.sub',worker::text,true);
   begin perform public.payroll_addition_change(b,m,token,'CANCEL',array[worker],item);
     raise exception 'Employee edit'; exception when insufficient_privilege then null; end;
@@ -95,6 +98,10 @@ begin
   if exists(select from jsonb_array_elements(report->'rows') x where x->'additions'<>'[]'::jsonb)
     then raise exception 'Recurring grant'; end if;
   perform public.payroll_addition_change(b,m,report->>'token','ADD',array[worker],null,'BONUS','Thưởng ngày lễ',100000);
+  perform public.payroll_addition_change(b,m,public.payroll_read(b,m)->>'token','ADD',array[worker],null,'ALLOWANCE','Phụ cấp ăn uống',50000);
+  select x into strict slip from jsonb_array_elements(public.payroll_read(b,m)->'rows') x where x->>'employee'=worker::text;
+  if slip->'lines' is distinct from '[]'::jsonb or not (slip @> '{"bonus":100000,"allowance":50000,"total":150000,"shifts":0,"fallbackHourly":30000}')
+    then raise exception 'Empty shift or lost additions %',slip; end if;
   update public.branch_assignments set ended_at=m+1 where user_id=worker and branch_id=b;
   report:=public.payroll_read(b,m);
   if not (report->'rows' @> '[{"bonus":100000}]'::jsonb) then raise exception 'Lost grant'; end if;

@@ -31,7 +31,18 @@ def test_public_configuration_uses_shared_defaults_and_local_overrides(tmp_path,
         setup.local_public_key()
 
 
+def test_ngrok_requires_a_single_https_origin(monkeypatch):
+    monkeypatch.setenv("FNB_NGROK_URL", "https://demo.ngrok-free.dev/")
+    assert setup.ngrok_origin() == "https://demo.ngrok-free.dev"
+    for invalid in ("", "http://demo.ngrok-free.dev", "https://demo.ngrok-free.dev.attacker.test",
+                    "https://demo.ngrok-free.dev/path", "https://user@demo.ngrok-free.dev"):
+        monkeypatch.setenv("FNB_NGROK_URL", invalid)
+        with pytest.raises(setup.EnrollmentCheckFailed):
+            setup.ngrok_origin()
+
+
 def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
+    monkeypatch.setattr(setup.socket, "getaddrinfo", Mock(return_value=[(socket.AF_INET,)]))
     monkeypatch.setenv("ENROLLMENT_SUPABASE_URL", setup.AUTH_ORIGIN)
     monkeypatch.setenv("ENROLLMENT_SUPABASE_PUBLIC_KEY", "sb_publishable_fixture")
     monkeypatch.setenv("FACE_ENROLLMENT_DUPLICATE_THRESHOLD", "0.12")
@@ -49,7 +60,7 @@ def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
         HTTPError("", 401, "", {}, None),
         URLError(socket.gaierror("DNS interrupted during readiness checks")),
         *[HTTPError("", code, "", {}, None) for code in (
-            401, 401, 404, 404, 401, 401, 401, 401, 401, 401, 401, 401,
+            401, 404, 404, 401, 401, 401, 401, 401, 401, 401, 401,
         )],
     ]
     monkeypatch.setattr(setup, "build_opener", Mock(return_value=opener))
@@ -70,7 +81,7 @@ def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
     assert setup.run_demo(server, origin) == 0
     assert [call.args[0].full_url for call in opener.open.call_args_list] == [
         "http://127.0.0.1:8001/enrollment",
-        *[origin + path for path in ("/enrollment", "/enrollment", "/enrollment", "/enrollment", "/enrollment",
+        *[origin + path for path in ("/enrollment", "/enrollment", "/enrollment", "/enrollment",
                                      "/health", "/verify", "/face-verification",
                                      "/face-enrollment-review/00000000-0000-0000-0000-000000000000/approve",
                                      "/face-enrollment-review/00000000-0000-0000-0000-000000000000/reject",
@@ -84,24 +95,74 @@ def test_demo_keeps_listener_alive_through_public_dns_delay(monkeypatch):
     worker.join.assert_called_once()
 
 
-def test_demo_retries_unresolvable_tunnel_without_starting_expo(monkeypatch, capsys):
+def test_demo_stops_on_unpublished_dns_without_starting_expo(monkeypatch, capsys):
     server = Mock(started=True, should_exit=False)
     worker = Mock()
     worker.is_alive.return_value = True
     monkeypatch.setattr(setup.threading, "Thread", Mock(return_value=worker))
-    monkeypatch.setattr(setup.time, "sleep", Mock())
-    monkeypatch.setattr(setup.time, "monotonic", Mock(side_effect=[0, 0, 0, 0, 61]))
+    sleeps = []
+    monkeypatch.setattr(setup.time, "sleep", sleeps.append)
+    monkeypatch.setattr(setup.time, "monotonic", lambda: sum(sleeps))
+    monkeypatch.setattr(setup, "resolve_host", Mock(side_effect=socket.gaierror(11001, "not found")))
     opener = Mock()
     opener.open.side_effect = [HTTPError("", 401, "", {}, None), URLError(socket.gaierror(11001, "not found"))]
     monkeypatch.setattr(setup, "build_opener", Mock(return_value=opener))
     launch = Mock()
     monkeypatch.setattr(setup.subprocess, "Popen", launch)
 
-    assert setup.run_demo(server, "https://demo.trycloudflare.com") == setup.QUICK_TUNNEL_UNREACHABLE
-    assert "DNS lookup failed (11001)" in capsys.readouterr().err
+    assert setup.run_demo(server, "https://demo.trycloudflare.com") == setup.QUICK_TUNNEL_DNS_FAILED
+    assert "DNS timeout after 180s" in capsys.readouterr().err
+    assert sleeps == [5] * 36
+    assert opener.open.call_count == 1
     launch.assert_not_called()
     assert server.should_exit
     worker.join.assert_called_once()
+
+
+def test_dns_waits_on_same_host_after_legacy_timeout(monkeypatch):
+    worker = Mock()
+    host = "demo.trycloudflare.com"
+    lookup = Mock(side_effect=[socket.gaierror(11001, "not found")] * 35 + [[(socket.AF_INET6,)]])
+    monkeypatch.setattr(setup, "resolve_host", lookup)
+    sleeps = []
+    monkeypatch.setattr(setup.time, "monotonic", lambda: sum(sleeps))
+    monkeypatch.setattr(setup.time, "sleep", sleeps.append)
+    assert setup.wait_for_public_dns(host, worker)
+    assert [call.args for call in lookup.call_args_list] == [(host, n) for n in range(180, 0, -5)]
+    assert sleeps == [5] * 35
+
+
+def test_custom_dns_limit_and_stopped_service(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(setup.time, "monotonic", lambda: sum(sleeps))
+    monkeypatch.setattr(setup.time, "sleep", sleeps.append)
+    monkeypatch.setattr(setup, "resolve_host", Mock(side_effect=socket.gaierror(11001, "not found")))
+    worker = Mock()
+    assert not setup.wait_for_public_dns("demo.trycloudflare.com", worker, 12)
+    assert sleeps == [5, 5, 2]
+    worker.is_alive.return_value = False
+    with pytest.raises(setup.EnrollmentCheckFailed, match="AI Service stopped"):
+        setup.wait_for_public_dns("demo.trycloudflare.com", worker)
+
+
+@pytest.mark.parametrize("failure, message", [
+    (URLError(ssl.SSLError("handshake")), "TLS handshake failed"),
+    (HTTPError("", 403, "", {}, None), "expected HTTP 401, got 403"),
+])
+def test_public_probe_fails_closed_before_expo(monkeypatch, failure, message):
+    worker = Mock()
+    server = Mock(started=True, should_exit=False)
+    monkeypatch.setattr(setup.threading, "Thread", Mock(return_value=worker))
+    monkeypatch.setattr(setup, "resolve_host", Mock(return_value=[(socket.AF_INET,)]))
+    opener = Mock()
+    opener.open.side_effect = [HTTPError("", 401, "", {}, None), failure]
+    monkeypatch.setattr(setup, "build_opener", Mock(return_value=opener))
+    launch = Mock()
+    monkeypatch.setattr(setup.subprocess, "Popen", launch)
+    with pytest.raises(setup.EnrollmentCheckFailed, match=message):
+        setup.run_demo(server, "https://demo.trycloudflare.com")
+    launch.assert_not_called()
+    assert server.should_exit
 
 
 @pytest.mark.parametrize("allow", [True, False])

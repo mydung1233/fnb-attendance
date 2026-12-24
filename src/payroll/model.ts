@@ -1,5 +1,5 @@
 export const states = {
-  INCOMPLETE: 'Chưa đủ dữ liệu', DRAFT: 'Tạm tính', CLOSED: 'Đã chốt', PAID: 'Đã thanh toán',
+  INCOMPLETE: 'Tạm tính · Thiếu dữ liệu', DRAFT: 'Tạm tính', CLOSED: 'Đã chốt', PAID: 'Đã thanh toán',
 };
 export type Status = keyof typeof states;
 export const additionKinds = {
@@ -30,6 +30,9 @@ export type Line = {
   effective: string | null; hourly: number | null; amount: number | null;
 };
 export type Slip = {
+  fallbackHourly?: number | null;
+  department?: string | null;
+  active?: { shift: string; minutes: number; hourly: number | null; amount: number | null }[];
   // Older closed slips have only the original wage fields.
   bonus?: number; allowance?: number; additions?: Addition[];
   employee: string; code: string; name: string; branch: string; regular: number; ot: number;
@@ -49,15 +52,14 @@ export const hours = (n: number) => Math.floor(n / 60) + 'h' + String(n % 60).pa
 export const dateLabel = (d: string) => d.split('-').reverse().join('/');
 export function rateLabel(row: Slip) {
   const rates = new Set(row.lines.filter(l => l.regular || l.ot).map(l => l.hourly));
-  return row.missing ? 'Thiếu mức lương' : rates.size > 1 ? 'Nhiều mức' : money([...rates][0] ?? row.lines[0]?.hourly);
+  for (const shift of row.active ?? []) rates.add(shift.hourly);
+  return row.missing || rates.has(null) ? 'Thiếu mức lương' : rates.size > 1 ? 'Nhiều mức' : money([...rates][0] ?? row.lines[0]?.hourly ?? row.fallbackHourly ?? null);
 }
 
 export function reportRows(report: Report): Row[] {
   return report.rows.map(row => ({
     ...row, branchId: report.branch, version: report.version, paidAt: report.paidAt,
-    status: report.status === 'INCOMPLETE' && report.version && !row.missing ? 'DRAFT' : report.status,
-    total: report.version ? row.total : null, normalPay: report.version ? row.normalPay : null,
-    otPay: report.version ? row.otPay : null,
+    status: report.status === 'INCOMPLETE' && !row.missing ? 'DRAFT' : report.status,
   }));
 }
 

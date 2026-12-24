@@ -17,9 +17,16 @@ function Person({ row }: { row: Row }) {
   return <View style={s.bar}>
     <EmployeeAvatar userId={row.employee} name={row.name} size={34} />
     <View style={{ flex: 1 }}>
-      <Text style={s.label}>{row.name}</Text><Text style={s.muted}>{row.code}</Text>
+      <Text style={s.label}>{row.name}</Text><Text style={s.muted}>{row.code}{row.department && ' · ' + row.department}</Text>
     </View>
   </View>;
+}
+
+function Running({ row }: { row: Row }) {
+  return <>{row.active?.map((a,i) =>
+    <Text key={i} style={a.amount == null ? s.error : s.link}>
+      {a.shift} · Đang làm {hours(a.minutes)} · {a.amount == null ? 'Thiếu đơn giá' : 'Ước tính ' + money(a.amount)} (chưa cộng)
+    </Text>)}</>;
 }
 
 export function PayrollList({ rows, open }: { rows: Row[]; open: (row: Row) => void }) {
@@ -39,9 +46,10 @@ export function PayrollList({ rows, open }: { rows: Row[]; open: (row: Row) => v
         <Text style={s.text}>Phụ cấp {money(row.allowance ?? 0)}</Text>
       </View>
       <View style={s.between}>
-        <Text style={s.text}>{row.version ? hours(row.regular) + ' · OT ' + hours(row.ot) : 'Chưa chốt công'}</Text>
+        <Text style={s.text}>{hours(row.regular) + ' · OT ' + hours(row.ot)}</Text>
         <View><Text style={[s.muted,s.right]}>Tổng thực nhận</Text><Text style={s.amount}>{money(row.total)}</Text></View>
       </View>
+      <Running row={row} />
     </Pressable>)}</View>;
   const labels = ['Nhân viên','Giờ công','Lương theo công','Lương OT','Thưởng','Phụ cấp','Tổng thực nhận','Trạng thái','Chi tiết'];
   const widths = [2.2,0.85,1.4,1.08,1.08,1.08,1.55,1.25,0.55];
@@ -51,8 +59,8 @@ export function PayrollList({ rows, open }: { rows: Row[]; open: (row: Row) => v
     {rows.map(row => <Pressable key={row.employee + row.branchId} accessibilityRole="button"
       accessibilityLabel={'Chi tiết lương ' + row.name} onPress={() => open(row)}
       style={({hovered,pressed}) => [s.line,s.tr,(hovered || pressed) && s.hot]}>
-      <View style={{flex:widths[0]}}><Person row={row} /><Text style={s.muted}>{row.branch}</Text></View>
-      <Text style={[s.text,s.right,{flex:widths[1]}]}>{row.version ? hours(row.regular+row.ot) : '—'}</Text>
+      <View style={{flex:widths[0]}}><Person row={row} /><Text style={s.muted}>{row.branch}</Text><Running row={row} /></View>
+      <Text style={[s.text,s.right,{flex:widths[1]}]}>{hours(row.regular+row.ot)}</Text>
       {[row.normalPay,row.otPay,row.bonus ?? 0,row.allowance ?? 0,row.total].map((value,i) =>
         <Text key={i} style={[s.text,s.right,{flex:widths[i+2]},i===4 && s.link]}>{money(value)}</Text>)}
       <View style={{flex:widths[7]}}><Badge status={row.status} /></View>
@@ -62,7 +70,7 @@ export function PayrollList({ rows, open }: { rows: Row[]; open: (row: Row) => v
 }
 
 function Pair({ label, value }: { label: string; value: string }) {
-  return <View style={s.between}><Text style={s.text}>{label}</Text><Text style={[s.label,s.right]}>{value}</Text></View>;
+  return <View style={s.between}><Text style={[s.text,{flexShrink:1}]}>{label}</Text><Text style={[s.label,s.right]}>{value}</Text></View>;
 }
 
 type Edit = (item?: Addition, cancel?: boolean) => void;
@@ -91,7 +99,7 @@ function AdditionGroup({ row, category, edit }: { row: Row; category: Category; 
   </View>;
 }
 
-export function SlipDetails({ row, month, close, edit }: { row: Row; month: string; close: () => void; edit?: Edit }) {
+export function SlipDetails({ row, month, close, edit, inline }: { inline?: boolean; row: Row; month: string; close: () => void; edit?: Edit }) {
   const [expanded,setExpanded] = useState(false);
   const periods = new Map<string,number>();
   for (const line of row.lines) {
@@ -107,30 +115,36 @@ export function SlipDetails({ row, month, close, edit }: { row: Row; month: stri
   const content = <>
     <View style={s.between}><View style={s.grow}><Person row={row} /></View><Badge status={row.status} /></View>
     <Text style={s.muted}>{row.branch} · Tháng {dateLabel(month)}{row.version ? ' · Bảng công v' + row.version : ''}</Text>
-    {row.version ? <>
-      <Pair label="Số ca có công" value={String(row.shifts)} />
-      <Pair label="Giờ thường" value={hours(row.regular)} />
-      <Pair label={'Giờ OT × ' + row.factor} value={hours(row.ot)} />
-      {!!periods.size && <View style={[s.line,{gap:10}]}>{Array.from(periods,([label,minutes]) =>
-        <Pair key={label} label={label} value={hours(minutes)} />)}</View>}
-      <Pair label="Lương theo công" value={money(row.normalPay)} />
-      <Pair label="Lương OT" value={money(row.otPay)} />
-      {additions}
-      <View style={[s.focus,s.between]}><Text style={s.label}>Tổng thực nhận</Text><Text style={s.amount}>{money(row.total)}</Text></View>
-      {row.missing && <Text style={s.error}>Cần bổ sung đơn giá có hiệu lực cho kỳ này.</Text>}
-      {!!row.paidAt && <Text style={s.muted}>Xác nhận thanh toán ngày {dateLabel(businessDate(new Date(row.paidAt)))}</Text>}
-      {row.lines.some(line => line.date) && <Action onPress={() => setExpanded(!expanded)}>
-        {expanded ? 'Thu gọn' : 'Chi tiết theo ngày'}
-      </Action>}
-      {expanded && <>
-        <Text style={s.muted}>Tiền từng ca chỉ để đối chiếu. Tổng lương làm tròn một lần trong kỳ.</Text>
-        {row.lines.map(line => <View style={s.line} key={line.id}>
-          <Pair label={dateLabel(line.date!) + ' · ' + line.shift} value={money(line.amount)} />
-          <Text style={s.muted}>{hours(line.regular)} · OT {hours(line.ot)} · {line.hourly ? money(line.hourly) + '/giờ' : line.regular || line.ot ? 'Thiếu đơn giá' : 'Không cần đơn giá'}</Text>
-        </View>)}
-      </>}
-    </> : <><Text style={s.muted}>Chưa chốt bảng công tháng này.</Text>{additions}</>}
+    <View style={[s.focus,s.between]}>
+      <Text style={s.label}>{row.status === 'CLOSED' || row.status === 'PAID' ? 'Tổng thực nhận' : 'Thu nhập dự kiến'}</Text>
+      <Text style={s.amount}>{money(row.total)}</Text>
+    </View>
+    <Running row={row} />
+    <Pair label="Đơn giá cơ bản / giờ" value={rateLabel(row)} />
+    <Pair label="Tổng giờ công" value={hours(row.regular+row.ot)} />
+    <Pair label="Số ca hoàn tất" value={String(row.shifts)} />
+    <Pair label="Giờ thường" value={hours(row.regular)} />
+    <Pair label={'Giờ OT × ' + row.factor} value={hours(row.ot)} />
+    {!!periods.size && <View style={[s.line,{gap:10}]}>{Array.from(periods,([label,minutes]) =>
+      <Pair key={label} label={label} value={hours(minutes)} />)}</View>}
+    <Pair label="Lương theo công" value={money(row.normalPay)} />
+    <Pair label="Lương OT" value={money(row.otPay)} />
+    {additions}
+    {row.status === 'DRAFT' && <Text style={s.muted}>Tạm tính theo công đã hoàn tất, thưởng và phụ cấp.</Text>}
+    {row.missing && <Text style={s.error}>Cần bổ sung đơn giá có hiệu lực cho kỳ này.</Text>}
+    {!!row.paidAt && <Text style={s.muted}>Xác nhận thanh toán ngày {dateLabel(businessDate(new Date(row.paidAt)))}</Text>}
+    {row.lines.some(line => line.date) && <Action onPress={() => setExpanded(!expanded)}>
+      {expanded ? 'Thu gọn' : 'Chi tiết theo ngày và ca'}
+    </Action>}
+    {expanded && <>
+      <Text style={s.muted}>Tiền từng ca chỉ để đối chiếu. Tổng lương làm tròn một lần trong kỳ.</Text>
+      {row.lines.map(line => <View style={s.line} key={line.id}>
+        <Pair label={dateLabel(line.date!) + ' · ' + line.shift} value={money(line.amount)} />
+        <Text style={s.muted}>{hours(line.regular)} · OT {hours(line.ot)} · {line.hourly ? money(line.hourly) + '/giờ' : line.regular || line.ot ? 'Thiếu đơn giá' : 'Không cần đơn giá'}</Text>
+      </View>)}
+    </>}
   </>;
+  if (inline) return <View style={s.box}>{content}</View>;
   return Platform.OS === 'web' ? <CatalogDialog title="Chi tiết lương" width={600} close={close}>{content}</CatalogDialog>
     : <Modal visible animationType="slide" onRequestClose={close}>
       <SafeAreaView style={{flex:1}}>

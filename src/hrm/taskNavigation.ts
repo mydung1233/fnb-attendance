@@ -32,7 +32,7 @@ const sections: { title: string; tasks: TaskLink[] }[] = [
     { href: '/supplemental-attendance', label: 'Yêu cầu bổ sung chấm công', description: 'Bổ sung giờ vào, giờ ra, giờ làm thêm hoặc ca làm.', icon: 'document-text-outline', roles: personal },
     { href: '/attendance-overview', label: 'Bảng chấm công', description: 'Đối chiếu dữ liệu theo chi nhánh và ngày.', icon: 'time-outline', roles: management },
     { href: '/payroll', label: 'Bảng lương', description: 'Đối chiếu lương theo tháng và chi nhánh.', icon: 'wallet-outline', roles: management },
-    { href: '/my-payslips', label: 'Phiếu lương của tôi', description: 'Xem đơn giá và lương đã chốt.', icon: 'receipt-outline', roles: personal },
+    { href: '/my-payslips', label: 'Phiếu lương của tôi', description: 'Xem lương tạm tính và phiếu lương đã chốt.', icon: 'receipt-outline', roles: personal },
     { href: '/timesheet', label: 'Hiệu quả làm việc', description: 'Xem giờ công và kết quả theo tháng.', icon: 'stats-chart-outline', roles },
     { href: '/attendance-history', label: 'Lịch sử chấm công', description: 'Tra cứu thời gian và trạng thái chấm công.', icon: 'reader-outline', roles },
   ] },

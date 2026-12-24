@@ -135,8 +135,13 @@ begin
     raise exception 'Empty reason allowed';
   exception when invalid_parameter_value then null; end;
   perform public.timesheet_set_closed(branch,month_start,false,1,'Kiểm tra lại giờ ra',null);
+  perform public.pay_rate_add(worker,month_start,25000,null);
+  if not (public.payroll_read(branch,month_start)->'rows' @> '[{"regular":330,"total":137500}]')
+    then raise exception 'Wrong reopened pay'; end if;
   perform public.attendance_correction_apply(correction,worker,branch,work_day,overnight,'CORRECTION',start_at,
     end_at-interval '30 minutes','Update',null,null);
+  if not (public.payroll_read(branch,month_start)->'rows' @> '[{"regular":300,"total":125000}]')
+    then raise exception 'Wrong corrected pay'; end if;
   totals:=jsonb_set(totals,'{credited}','300');
   set constraints all immediate;
   perform set_config('request.jwt.claim.sub',worker::text,true);

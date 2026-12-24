@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppState, ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSession } from '@/src/auth/SessionProvider';
 import type { AppRole } from '@/src/auth/rbac';
 import { ProtectedScreen } from '@/src/phase2/access';
@@ -61,7 +61,17 @@ function Page({ uid, role, mine, initial }: { uid: string; role: AppRole; mine: 
   const rows = result?.rows ?? [];
   const active = detail && rows.find(r => r.employee === detail.employee && r.branchId === detail.branchId);
   const editable = admin && report && !data.loading && !busy && (report.status === 'DRAFT' || report.status === 'INCOMPLETE');
-  const visible = rows.filter(r => (!filter || r.status === filter) &&
+  const selected = mine ? rows.find(r => r.branchId === picked) ?? rows[0] : undefined;
+  const refresh = data.refresh;
+  const polling = !data.loading && !busy && !editor && !action && rows.some(r => r.status !== 'CLOSED' && r.status !== 'PAID');
+  useFocusEffect(useCallback(() => {
+    if (!polling) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void refresh();
+    }, 60000);
+    return () => clearInterval(timer);
+  },[polling,refresh]));
+  const visible = rows.filter(r => (!mine || r === selected) && (!filter || r.status === filter) &&
     (r.name + ' ' + r.code).toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')));
   const sum = totals(visible);
   const all = totals(rows);
@@ -109,6 +119,8 @@ function Page({ uid, role, mine, initial }: { uid: string; role: AppRole; mine: 
       {mine && <RatePanel id={uid} admin={false} />}
       <View style={s.bar}>
         <MonthPicker month={month} latest={latest} years={years} select={setMonth} move={n => setMonth(shiftMonth(month,n))} />
+        {mine && !!selected && <FilterSelect label="Chi nhánh" value={selected.branchId} onChange={setPicked}
+          options={rows.map(r => ({ id:r.branchId,label:r.branch }))} />}
         {!mine && <>
           <FilterSelect label="Chi nhánh" searchable value={branchId} onChange={setPicked}
             options={(branches.data ?? []).map(b => ({ id:b.id,label:b.name }))} />
@@ -118,7 +130,7 @@ function Page({ uid, role, mine, initial }: { uid: string; role: AppRole; mine: 
             style={[s.input,{flexGrow:1,minWidth:150}]} />
         </>}
         <Action compact disabled={loading || busy} onPress={() => { setError(''); void branches.refresh(); void data.refresh(); }}>Làm mới</Action>
-        {admin && <Action compact disabled={!report?.version || !visible.length || loading || busy} onPress={() => void download()}>Xuất Excel</Action>}
+        {admin && <Action compact disabled={!report || !visible.length || loading || busy} onPress={() => void download()}>Xuất Excel</Action>}
       </View>
       {loading && <ActivityIndicator />}
       {!!(branches.error || data.error || (!action && error)) && <Text style={s.error}>{branches.error || data.error || error}</Text>}
@@ -134,23 +146,24 @@ function Page({ uid, role, mine, initial }: { uid: string; role: AppRole; mine: 
           </> : report.status !== 'PAID' && <>
             <Action disabled={!editable || !rows.length || loading} onPress={() => setEditor({ report })}>Thêm khoản cộng</Action>
             <Action disabled={busy || loading} onPress={() => open('FACTOR')}>Hệ số OT</Action>
-            <Action disabled={busy || loading || report.status !== 'DRAFT'} kind="primary" onPress={() => open('CLOSE')}>Chốt lương</Action>
+            <Action disabled={busy || loading || !report.version || report.status !== 'DRAFT'} kind="primary" onPress={() => open('CLOSE')}>Chốt lương</Action>
           </>}
         </View>}
       </View>}
-      {report?.version && all.missing>0 ? <Text style={s.error}>{all.missing} nhân viên thiếu đơn giá. Cần thiết lập lương trong hồ sơ trước khi chốt.</Text> : null}
-      {!!visible.length && <>
+      {report && all.missing>0 ? <Text style={s.error}>{all.missing} nhân viên thiếu đơn giá. Cần thiết lập lương trong hồ sơ trước khi chốt.</Text> : null}
+      {selected && <SlipDetails inline key={month + selected.branchId} row={selected} month={month} close={() => setDetail(undefined)} />}
+      {!mine && !!visible.length && <>
         <View style={[s.box,s.between]}>
           {!mine && <View style={s.grow}><Text style={s.muted}>Nhân viên</Text><Text style={s.title}>{visible.length}</Text></View>}
-          <View style={s.grow}><Text style={s.muted}>Tổng giờ công</Text><Text style={s.title}>{mine || report?.version ? hours(sum.regular+sum.ot) : '—'}</Text></View>
+          <View style={s.grow}><Text style={s.muted}>Tổng giờ công</Text><Text style={s.title}>{hours(sum.regular+sum.ot)}</Text></View>
           <View style={s.grow}><Text style={s.muted}>Tổng thưởng</Text><Text style={s.title}>{money(sum.bonus)}</Text></View>
           <View style={s.grow}><Text style={s.muted}>Tổng phụ cấp</Text><Text style={s.title}>{money(sum.allowance)}</Text></View>
-          <View><Text style={[s.muted,s.right]}>{sum.missing ? 'Thực nhận đã đủ dữ liệu' : 'Tổng thực nhận'}</Text>
+          <View><Text style={[s.muted,s.right]}>{sum.missing ? 'Quỹ lương đủ dữ liệu' : report?.closedAt ? 'Tổng quỹ lương' : 'Quỹ lương dự kiến'}</Text>
             <Text style={s.amount}>{sum.missing === visible.length ? '—' : money(sum.total)}</Text></View>
         </View>
         <PayrollList rows={visible} open={setDetail} />
       </>}
-      {result && !loading && !visible.length && <Text style={s.muted}>{mine ? 'Chưa có phiếu lương đã chốt trong tháng này.' : 'Không có nhân viên phù hợp.'}</Text>}
+      {result && !loading && !visible.length && <Text style={s.muted}>{mine ? 'Chưa có phiếu lương trong tháng này.' : 'Không có nhân viên phù hợp.'}</Text>}
     </ScrollView>
     {active && !editor && <SlipDetails row={active} month={month} close={() => setDetail(undefined)}
       edit={editable && report ? (item, cancel) => setEditor({ report, employee: active.employee, item, cancel }) : undefined} />}

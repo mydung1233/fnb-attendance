@@ -27,6 +27,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import ClientDisconnect
 
 from .attendance_ingress import read_body, signed_request
+from .enrollment_config import KEY as DUPLICATE_KEY, parse_threshold
 from .face_service import MAX_IMAGE_BYTES, EnrollmentTemplate, FaceService, VerificationError
 from .liveness import ChallengeBook, ChallengeError, FRAME_COUNT, MAX_FRAME_BYTES, TTL_SECONDS
 from .main import InMemoryMultipart, bounded_body
@@ -237,14 +238,10 @@ def _verify_review_photo_bytes(token: str, path: str, expected_hash: bytes) -> N
 
 
 def _duplicate_threshold() -> float:
-    raw = os.environ.get("FACE_ENROLLMENT_DUPLICATE_THRESHOLD")
     try:
-        threshold = float(raw) if raw is not None else math.nan
+        return parse_threshold(os.environ.get(DUPLICATE_KEY, ""))
     except ValueError:
-        threshold = math.nan
-    if not math.isfinite(threshold) or not 0 <= threshold <= 2:
-        raise VerificationError("duplicate_check_unavailable")
-    return threshold
+        raise VerificationError("duplicate_check_unavailable") from None
 
 
 def check_and_submit(actor: UUID, revision: int, candidate: EnrollmentTemplate, models: FaceService,
@@ -542,7 +539,8 @@ def create_enrollment_app(models=None, *, identify=authenticate, state=read_stat
         "localhost", "127.0.0.1", *os.environ.get("ENROLLMENT_INGRESS_HOST", "").split(),
     ])
     api.add_middleware(CORSMiddleware, allow_origins=os.environ.get("ENROLLMENT_WEB_ORIGINS", "").split(),
-                       allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "X-Face-Consent"])
+                       allow_methods=["GET", "POST"],
+                       allow_headers=["Authorization", "Content-Type", "X-Face-Consent", "ngrok-skip-browser-warning"])
 
     async def actor_state(request):
         token = bearer(request)

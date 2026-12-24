@@ -43,6 +43,14 @@ try {
       `);
       if (!baseline.legacy_writer || !baseline.template_reader) throw new Error('Unexpected pre-cutover schema');
     }
+    // Mirror the externally provisioned role in the isolated test database.
+    if (name.startsWith('202612240001_')) {
+      await db.exec(`do $fixture$ begin
+        if not exists(select from pg_roles where rolname='face_enrollment_login') then
+          create role face_enrollment_login nologin in role face_enrollment_executor;
+        end if;
+      end $fixture$;`);
+    }
     await db.exec(await readFile(new URL(name, migrations), 'utf8'));
   }
   if (process.argv[3] === '--review') {
